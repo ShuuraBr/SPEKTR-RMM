@@ -1,0 +1,31 @@
+# Dependencies
+node_modules/
+*/node_modules/
+
+# Build outputs
+dist/
+.next/
+*.exe
+*.out
+
+# Environment (NEVER commit these)
+.env
+backend/.env
+frontend/.env.local
+*.env.local
+
+# Go
+go.sum
+vendor/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+logs/
+*.log
+
+# IDE
+.vscode/
+.idea/

@@ -1,0 +1,116 @@
+version: '3.9'
+
+# Spektr RMM — Ambiente de Desenvolvimento Local
+# Sobe: MySQL 8.0 + Redis 7 + Backend API + AI Worker + Frontend
+
+services:
+
+  # ── MySQL 8.0 (simula AWS Aurora localmente) ────────────────────────────────
+  mysql:
+    image: mysql:8.0
+    container_name: spektr-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: spektr_root_dev
+      MYSQL_DATABASE: spektr
+      MYSQL_USER: spektr_app
+      MYSQL_PASSWORD: spektr_dev_pass
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --event-scheduler=ON
+      --default-authentication-plugin=mysql_native_password
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-u", "root", "-pspektr_root_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Redis 7 (Message Broker + Cache) ───────────────────────────────────────
+  redis:
+    image: redis:7-alpine
+    container_name: spektr-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      retries: 5
+
+  # ── Backend API (Fastify + WebSocket gateway) ───────────────────────────────
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: spektr-backend
+    restart: unless-stopped
+    env_file: ./backend/.env
+    ports:
+      - "3001:3001"   # REST API
+      - "3002:3002"   # WebSocket gateway
+    volumes:
+      - ./backend/src:/app/src   # hot-reload
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── AI Worker (standalone cron process) ────────────────────────────────────
+  ai-worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.dev
+    container_name: spektr-ai-worker
+    restart: unless-stopped
+    command: ["npx", "ts-node-dev", "--respawn", "src/workers/ai-worker.ts"]
+    env_file: ./backend/.env
+    environment:
+      AI_CRON_SCHEDULE: "*/5 * * * *"   # every 5 min in dev (change to "0 */6 * * *" in prod)
+    volumes:
+      - ./backend/src:/app/src
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  # ── Frontend Next.js ────────────────────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.dev
+    container_name: spektr-frontend
+    restart: unless-stopped
+    env_file: ./frontend/.env.local
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    depends_on:
+      - backend
+
+  # ── Adminer (DB GUI — dev only) ──────────────────────────────────────────────
+  adminer:
+    image: adminer:latest
+    container_name: spektr-adminer
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    depends_on:
+      - mysql
+
+volumes:
+  mysql_data:
+  redis_data:
