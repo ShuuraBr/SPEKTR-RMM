@@ -6,6 +6,7 @@ node_modules/
 dist/
 .next/
 *.exe
+*.exe.bak
 *.out
 
 # Environment (NEVER commit these)

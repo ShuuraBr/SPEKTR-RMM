@@ -1,0 +1,564 @@
+'use client';
+import { useEffect, useState, useRef } from 'react';
+import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown } from 'lucide-react';
+import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
+import * as XLSX from 'xlsx';
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+
+// ── Auth helper (injetado automaticamente) ──────────────────
+function authFetch(url: string, opts: RequestInit = {}) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
+  return fetch(url, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers ?? {}),
+    },
+  });
+}
+// ────────────────────────────────────────────────────────────
+
+const AMBER  = '#F59E0B';
+const EMERALD = '#10B981';
+const BLUE   = '#3B82F6';
+const RED    = '#EF4444';
+const PURPLE = '#8B5CF6';
+
+type ReportTab = 'overview' | 'telemetry' | 'inventory' | 'rankings' | 'compare' | 'history';
+
+interface Machine { id: string; hostname: string; status: string; }
+
+export default function ReportsPage() {
+  const [tab, setTab]             = useState<ReportTab>('overview');
+  const [machines, setMachines]   = useState<Machine[]>([]);
+  const [loading, setLoading]     = useState(false);
+  const [period, setPeriod]       = useState('24h');
+  const [selectedMachine, setSelectedMachine] = useState('');
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [historyType, setHistoryType] = useState('deploys');
+  const [historyDays, setHistoryDays] = useState('7');
+
+  const [overview, setOverview]   = useState<any>(null);
+  const [telemetry, setTelemetry] = useState<any[]>([]);
+  const [inventory, setInventory] = useState<any[]>([]);
+  const [rankings, setRankings]   = useState<any>(null);
+  const [compare, setCompare]     = useState<any[]>([]);
+  const [history, setHistory]     = useState<any[]>([]);
+
+  useEffect(() => {
+    fetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
+  }, []);
+
+  useEffect(() => { loadTab(); }, [tab, period, selectedMachine, compareIds, historyType, historyDays]);
+
+  const loadTab = async () => {
+    setLoading(true);
+    try {
+      if (tab === 'overview') {
+        const d = await fetch(`${API}/api/reports/overview`).then(r => r.json());
+        setOverview(d);
+      } else if (tab === 'telemetry') {
+        const params = new URLSearchParams({ period });
+        if (selectedMachine) params.set('machine_id', selectedMachine);
+        const d = await fetch(`${API}/api/reports/telemetry?${params}`).then(r => r.json());
+        setTelemetry(Array.isArray(d) ? d : []);
+      } else if (tab === 'inventory') {
+        const d = await fetch(`${API}/api/reports/inventory`).then(r => r.json());
+        setInventory(Array.isArray(d) ? d : []);
+      } else if (tab === 'rankings') {
+        const d = await fetch(`${API}/api/reports/rankings`).then(r => r.json());
+        setRankings(d);
+      } else if (tab === 'compare' && compareIds.length >= 2) {
+        const d = await fetch(`${API}/api/reports/compare?ids=${compareIds.join(',')}`).then(r => r.json());
+        setCompare(Array.isArray(d) ? d : []);
+      } else if (tab === 'history') {
+        const d = await fetch(`${API}/api/reports/history?type=${historyType}&days=${historyDays}`).then(r => r.json());
+        setHistory(Array.isArray(d) ? d : []);
+      }
+    } finally { setLoading(false); }
+  };
+
+  // ── Telemetry chart data ──────────────────────────────────────
+  const telChartData = (() => {
+    if (!telemetry.length) return [];
+    const byHour: Record<string, any> = {};
+    telemetry.forEach(row => {
+      const key = row.hour;
+      if (!byHour[key]) byHour[key] = { hour: key.slice(11, 16) };
+      byHour[key][row.machine_id + '_cpu'] = Number(row.cpu ?? 0).toFixed(1);
+      byHour[key][row.machine_id + '_ram'] = Number(row.ram ?? 0).toFixed(1);
+    });
+    return Object.values(byHour);
+  })();
+
+  // ── Export XLSX ───────────────────────────────────────────────
+  const exportXLSX = (data: any[], filename: string) => {
+    const ws = XLSX.utils.json_to_sheet(data);
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Dados');
+    XLSX.writeFile(wb, `${filename}_${new Date().toISOString().slice(0,10)}.xlsx`);
+  };
+
+  // ── Export PDF (via print) ─────────────────────────────────────
+  const exportPDF = () => window.print();
+
+  const fmt = (d: string) => d ? new Date(d).toLocaleString('pt-BR') : '—';
+  const pct = (v: any) => v != null ? `${Number(v).toFixed(1)}%` : '—';
+  const gb  = (mb: any) => mb ? `${(Number(mb)/1024).toFixed(1)} GB` : '—';
+
+  const tabs: [ReportTab, string][] = [
+    ['overview','Visão Geral'], ['telemetry','Telemetria'], ['inventory','Inventário'],
+    ['rankings','Rankings'], ['compare','Comparativo'], ['history','Histórico'],
+  ];
+
+  const ttStyle = { backgroundColor:'#0F1629', border:'1px solid #1E293B', borderRadius:'8px', color:'#E2E8F0', fontSize:'12px' };
+
+  return (
+    <div className="w-full space-y-5 print:bg-white print:text-black">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
+        <div>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <BarChart2 size={20} className="text-amber-400"/> Relatórios & Analytics
+          </h1>
+          <p className="text-gray-500 text-sm mt-0.5">Indicadores dinâmicos, gráficos e exportações do parque</p>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={loadTab} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
+            <RefreshCw size={13}/> Atualizar
+          </button>
+          <button onClick={exportPDF} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
+            <Download size={13}/> PDF
+          </button>
+        </div>
+      </div>
+
+      {/* Print header */}
+      <div className="hidden print:flex items-center gap-3 mb-6 pb-4 border-b border-gray-300">
+        <div className="w-10 h-10 bg-amber-500 rounded-xl flex items-center justify-center">
+          <span className="text-black font-bold text-lg">⚡</span>
+        </div>
+        <div>
+          <div className="text-2xl font-bold tracking-widest text-amber-600">SPEKTR RMM</div>
+          <div className="text-sm text-gray-500">Relatório gerado em {new Date().toLocaleString('pt-BR')}</div>
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="flex gap-1 border-b border-gray-800 overflow-x-auto print:hidden">
+        {tabs.map(([k,l]) => (
+          <button key={k} onClick={() => setTab(k)}
+            className={`px-4 py-2 text-sm whitespace-nowrap transition-colors border-b-2 -mb-px ${tab===k?'border-amber-400 text-amber-400 font-medium':'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
+        ))}
+      </div>
+
+      {loading && <div className="flex items-center justify-center h-40 text-gray-500"><RefreshCw size={20} className="animate-spin mr-2"/> Carregando dados...</div>}
+
+      {/* ── OVERVIEW ── */}
+      {!loading && tab === 'overview' && overview && (
+        <div className="space-y-5">
+          {/* KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {[
+              { label: 'Total de Máquinas', value: overview.machines?.total ?? 0, sub: `${overview.machines?.online ?? 0} online`, color: 'text-white', icon: <Server size={18}/> },
+              { label: 'CPU Média 24h', value: pct(overview.telemetry?.avg_cpu), sub: `Pico: ${pct(overview.telemetry?.max_cpu)}`, color: 'text-amber-400', icon: <Cpu size={18}/> },
+              { label: 'RAM Média 24h', value: pct(overview.telemetry?.avg_ram), sub: `Pico: ${pct(overview.telemetry?.max_ram)}`, color: 'text-blue-400', icon: <HardDrive size={18}/> },
+              { label: 'Alertas Ativos', value: overview.alerts?.total ?? 0, sub: 'Predições IA pendentes', color: overview.alerts?.total > 0 ? 'text-red-400' : 'text-emerald-400', icon: <AlertTriangle size={18}/> },
+            ].map((k,i) => (
+              <div key={i} className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-gray-500 text-xs uppercase tracking-wider">{k.label}</span>
+                  <span className="text-gray-600">{k.icon}</span>
+                </div>
+                <div className={`text-3xl font-bold ${k.color}`}>{k.value}</div>
+                <div className="text-gray-500 text-xs mt-1">{k.sub}</div>
+              </div>
+            ))}
+          </div>
+
+          {/* Deploy + Scripts stats */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <h3 className="text-white font-medium text-sm mb-3 flex items-center gap-2"><Download size={14} className="text-amber-400"/> Deploys — últimos 7 dias</h3>
+              <div className="flex gap-6">
+                <div><div className="text-2xl font-bold text-white">{overview.deploys?.total ?? 0}</div><div className="text-xs text-gray-500">Total</div></div>
+                <div><div className="text-2xl font-bold text-emerald-400">{overview.deploys?.success ?? 0}</div><div className="text-xs text-gray-500">Sucesso</div></div>
+                <div><div className="text-2xl font-bold text-red-400">{overview.deploys?.errors ?? 0}</div><div className="text-xs text-gray-500">Erros</div></div>
+              </div>
+              {(overview.deploys?.total > 0) && (
+                <div className="mt-3 bg-gray-800 rounded-full h-2 overflow-hidden">
+                  <div className="bg-emerald-500 h-full rounded-full" style={{width:`${(overview.deploys.success/overview.deploys.total)*100}%`}}/>
+                </div>
+              )}
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <h3 className="text-white font-medium text-sm mb-3 flex items-center gap-2"><BarChart2 size={14} className="text-amber-400"/> Scripts — últimos 7 dias</h3>
+              <div className="flex gap-6">
+                <div><div className="text-2xl font-bold text-white">{overview.scripts?.total ?? 0}</div><div className="text-xs text-gray-500">Total</div></div>
+                <div><div className="text-2xl font-bold text-emerald-400">{overview.scripts?.success ?? 0}</div><div className="text-xs text-gray-500">Sucesso</div></div>
+                <div><div className="text-2xl font-bold text-red-400">{overview.scripts?.errors ?? 0}</div><div className="text-xs text-gray-500">Erros</div></div>
+              </div>
+              {(overview.scripts?.total > 0) && (
+                <div className="mt-3 bg-gray-800 rounded-full h-2 overflow-hidden">
+                  <div className="bg-emerald-500 h-full rounded-full" style={{width:`${(overview.scripts.success/overview.scripts.total)*100}%`}}/>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Status pie-like */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+            <h3 className="text-white font-medium text-sm mb-4">Status do Parque</h3>
+            <div className="flex items-center gap-6">
+              {[
+                { label:'Online', value: overview.machines?.online ?? 0, color: EMERALD },
+                { label:'Offline', value: overview.machines?.offline ?? 0, color: '#64748B' },
+                { label:'Warning', value: overview.machines?.warning ?? 0, color: AMBER },
+              ].map((s,i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full" style={{background:s.color}}/>
+                  <span className="text-sm text-gray-400">{s.label}</span>
+                  <span className="text-sm font-bold text-white">{s.value}</span>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex h-4 rounded-full overflow-hidden bg-gray-800">
+              {(() => {
+                const total = (overview.machines?.total ?? 1);
+                return [
+                  {v: overview.machines?.online ?? 0, c: EMERALD},
+                  {v: overview.machines?.warning ?? 0, c: AMBER},
+                  {v: overview.machines?.offline ?? 0, c: '#475569'},
+                ].map((s,i) => s.v > 0 ? <div key={i} style={{width:`${(s.v/total)*100}%`,background:s.c}}/> : null);
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── TELEMETRY ── */}
+      {!loading && tab === 'telemetry' && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex gap-1">
+              {[['24h','24h'],['7d','7 dias'],['30d','30 dias']].map(([v,l]) => (
+                <button key={v} onClick={() => setPeriod(v)}
+                  className={`px-3 py-1.5 rounded-lg text-xs transition-colors ${period===v?'bg-amber-500/20 text-amber-400 border border-amber-500/30':'bg-gray-800 text-gray-400 hover:text-gray-200'}`}>{l}</button>
+              ))}
+            </div>
+            <select value={selectedMachine} onChange={e => setSelectedMachine(e.target.value)}
+              className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-amber-500">
+              <option value="">Todas as máquinas</option>
+              {machines.map(m => <option key={m.id} value={m.id}>{m.hostname}</option>)}
+            </select>
+            <button onClick={() => exportXLSX(telemetry, 'telemetria')} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors ml-auto">
+              <Download size={12}/> Exportar XLSX
+            </button>
+          </div>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+            <h3 className="text-white font-medium text-sm mb-4">CPU Usage (%)</h3>
+            {telChartData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={220}>
+                <AreaChart data={telChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1E293B"/>
+                  <XAxis dataKey="hour" tick={{fill:'#64748B',fontSize:11}} tickLine={false}/>
+                  <YAxis tick={{fill:'#64748B',fontSize:11}} tickLine={false} domain={[0,100]}/>
+                  <Tooltip contentStyle={ttStyle}/>
+                  {machines.filter(m => !selectedMachine || m.id === selectedMachine).map((m,i) => (
+                    <Area key={m.id} type="monotone" dataKey={`${m.id}_cpu`} name={m.hostname}
+                      stroke={[AMBER,BLUE,EMERALD,PURPLE,RED][i%5]} fill={[AMBER,BLUE,EMERALD,PURPLE,RED][i%5]+'20'} strokeWidth={2}/>
+                  ))}
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : <div className="h-40 flex items-center justify-center text-gray-600">Sem dados para o período selecionado.</div>}
+          </div>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+            <h3 className="text-white font-medium text-sm mb-4">RAM Usage (%)</h3>
+            {telChartData.length > 0 ? (
+              <ResponsiveContainer width="100%" height={220}>
+                <LineChart data={telChartData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#1E293B"/>
+                  <XAxis dataKey="hour" tick={{fill:'#64748B',fontSize:11}} tickLine={false}/>
+                  <YAxis tick={{fill:'#64748B',fontSize:11}} tickLine={false} domain={[0,100]}/>
+                  <Tooltip contentStyle={ttStyle}/>
+                  {machines.filter(m => !selectedMachine || m.id === selectedMachine).map((m,i) => (
+                    <Line key={m.id} type="monotone" dataKey={`${m.id}_ram`} name={m.hostname}
+                      stroke={[BLUE,EMERALD,AMBER,PURPLE,RED][i%5]} strokeWidth={2} dot={false}/>
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            ) : <div className="h-40 flex items-center justify-center text-gray-600">Sem dados.</div>}
+          </div>
+        </div>
+      )}
+
+      {/* ── INVENTORY ── */}
+      {!loading && tab === 'inventory' && (
+        <div className="space-y-3">
+          <div className="flex justify-end">
+            <button onClick={() => exportXLSX(inventory, 'inventario')} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors">
+              <Download size={12}/> Exportar XLSX
+            </button>
+          </div>
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-800 text-gray-500 uppercase">
+                  <th className="text-left px-4 py-3">Máquina</th>
+                  <th className="text-left px-4 py-3">Status</th>
+                  <th className="text-left px-4 py-3">CPU</th>
+                  <th className="text-left px-4 py-3">Núcleos</th>
+                  <th className="text-left px-4 py-3">RAM</th>
+                  <th className="text-left px-4 py-3">Disco Total</th>
+                  <th className="text-left px-4 py-3">Discos</th>
+                  <th className="text-left px-4 py-3">Softwares</th>
+                  <th className="text-left px-4 py-3">Agente</th>
+                  <th className="text-left px-4 py-3">Último Acesso</th>
+                </tr>
+              </thead>
+              <tbody>
+                {inventory.map((m,i) => (
+                  <tr key={i} className="border-b border-gray-800/50 hover:bg-white/5">
+                    <td className="px-4 py-3 text-white font-medium flex items-center gap-2"><Monitor size={12} className="text-gray-600"/>{m.hostname}</td>
+                    <td className="px-4 py-3"><span className={`${m.status==='online'?'text-emerald-400':'text-gray-500'}`}>● {m.status}</span></td>
+                    <td className="px-4 py-3 text-gray-400 max-w-[160px] truncate">{m.cpu_name??'—'}</td>
+                    <td className="px-4 py-3 text-gray-400">{m.cores ? `${m.cores}c/${m.logical_cores}t` : '—'}</td>
+                    <td className="px-4 py-3 text-gray-400">{gb(m.ram_total_mb)}</td>
+                    <td className="px-4 py-3 text-gray-400">{m.total_disk_gb ? `${m.total_disk_gb} GB` : '—'}</td>
+                    <td className="px-4 py-3 text-gray-400">{m.disk_count??'—'}</td>
+                    <td className="px-4 py-3 text-gray-400">{m.software_count??'—'}</td>
+                    <td className="px-4 py-3 text-gray-500">v{m.agent_version??'—'}</td>
+                    <td className="px-4 py-3 text-gray-500">{fmt(m.last_seen)}</td>
+                  </tr>
+                ))}
+                {inventory.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-gray-600">Sem dados.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── RANKINGS ── */}
+      {!loading && tab === 'rankings' && rankings && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {[
+            { title:'🔥 Top CPU (média 24h)', data: rankings.cpu, key:'value', unit:'%', color: AMBER },
+            { title:'💾 Top RAM (média 24h)', data: rankings.ram, key:'value', unit:'%', color: BLUE },
+            { title:'💿 Maior Disco Total', data: rankings.disk, key:'value', unit:' GB', color: PURPLE },
+            { title:'📦 Mais Softwares', data: rankings.software, key:'value', unit:'', color: EMERALD },
+          ].map((r,i) => (
+            <div key={i} className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <h3 className="text-white font-medium text-sm mb-3">{r.title}</h3>
+              <div className="space-y-2">
+                {(r.data??[]).slice(0,5).map((item: any, j: number) => (
+                  <div key={j} className="flex items-center gap-3">
+                    <span className="text-gray-600 text-xs w-4">{j+1}</span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex justify-between mb-1">
+                        <span className="text-xs text-gray-300 truncate">{item.hostname}</span>
+                        <span className="text-xs font-medium" style={{color:r.color}}>{Number(item[r.key]).toFixed(1)}{r.unit}</span>
+                      </div>
+                      <div className="bg-gray-800 rounded-full h-1.5 overflow-hidden">
+                        <div className="h-full rounded-full transition-all" style={{
+                          width: `${Math.min(100, (item[r.key] / ((r.data[0]?.[r.key]) || 1)) * 100)}%`,
+                          background: r.color
+                        }}/>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {(!r.data || r.data.length === 0) && <div className="text-gray-600 text-xs">Sem dados.</div>}
+              </div>
+            </div>
+          ))}
+
+          {/* Mais tempo offline */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 lg:col-span-2">
+            <h3 className="text-white font-medium text-sm mb-3">⏱️ Máquinas mais tempo offline</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(rankings.offline??[]).slice(0,6).map((m: any, i: number) => (
+                <div key={i} className="bg-gray-800 rounded-lg px-3 py-2.5 flex items-center justify-between">
+                  <div>
+                    <div className="text-gray-300 text-xs font-medium">{m.hostname}</div>
+                    <div className="text-gray-500 text-xs mt-0.5">{fmt(m.last_seen)}</div>
+                  </div>
+                  <span className="text-red-400 text-xs font-bold">{m.hours_offline}h</span>
+                </div>
+              ))}
+              {(!rankings.offline || rankings.offline.length === 0) && <div className="text-gray-600 text-xs">Nenhuma máquina offline.</div>}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── COMPARE ── */}
+      {!loading && tab === 'compare' && (
+        <div className="space-y-4">
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+            <h3 className="text-white font-medium text-sm mb-3">Selecione 2 ou mais máquinas para comparar</h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              {machines.map(m => (
+                <button key={m.id} onClick={() => setCompareIds(ids => ids.includes(m.id) ? ids.filter(x=>x!==m.id) : [...ids,m.id])}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs transition-colors ${compareIds.includes(m.id)?'bg-amber-500/15 border-amber-500/40 text-amber-300':'bg-gray-800 border-gray-700 text-gray-300 hover:border-gray-600'}`}>
+                  <span className={`text-xs ${m.status==='online'?'text-emerald-500':'text-gray-600'}`}>●</span>
+                  {m.hostname}
+                  {compareIds.includes(m.id) && <CheckCircle size={11} className="text-amber-400 ml-auto"/>}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {compare.length >= 2 && (
+            <div className="space-y-4">
+              <div className="flex justify-end">
+                <button onClick={() => exportXLSX(compare, 'comparativo')} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors">
+                  <Download size={12}/> Exportar XLSX
+                </button>
+              </div>
+
+              {/* Bar chart comparativo */}
+              <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+                <h3 className="text-white font-medium text-sm mb-4">CPU vs RAM — Média 24h (%)</h3>
+                <ResponsiveContainer width="100%" height={220}>
+                  <BarChart data={compare}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1E293B"/>
+                    <XAxis dataKey="hostname" tick={{fill:'#64748B',fontSize:11}} tickLine={false}/>
+                    <YAxis tick={{fill:'#64748B',fontSize:11}} tickLine={false} domain={[0,100]}/>
+                    <Tooltip contentStyle={ttStyle}/>
+                    <Legend wrapperStyle={{fontSize:'12px'}}/>
+                    <Bar dataKey="avg_cpu_24h" name="CPU %" fill={AMBER} radius={[4,4,0,0]}/>
+                    <Bar dataKey="avg_ram_24h" name="RAM %" fill={BLUE} radius={[4,4,0,0]}/>
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* Tabela comparativa */}
+              <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="border-b border-gray-800 text-gray-500 uppercase">
+                      <th className="text-left px-4 py-3">Máquina</th>
+                      <th className="text-left px-4 py-3">CPU</th>
+                      <th className="text-left px-4 py-3">Núcleos</th>
+                      <th className="text-left px-4 py-3">RAM</th>
+                      <th className="text-left px-4 py-3">Disco</th>
+                      <th className="text-left px-4 py-3">CPU 24h</th>
+                      <th className="text-left px-4 py-3">RAM 24h</th>
+                      <th className="text-left px-4 py-3">Softwares</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {compare.map((m,i) => (
+                      <tr key={i} className="border-b border-gray-800/50 hover:bg-white/5">
+                        <td className="px-4 py-3 text-white font-medium">{m.hostname}</td>
+                        <td className="px-4 py-3 text-gray-400 max-w-[140px] truncate">{m.cpu_name??'—'}</td>
+                        <td className="px-4 py-3 text-gray-400">{m.cores??'—'}</td>
+                        <td className="px-4 py-3 text-gray-400">{gb(m.ram_total_mb)}</td>
+                        <td className="px-4 py-3 text-gray-400">{m.total_disk_gb ? `${m.total_disk_gb} GB` : '—'}</td>
+                        <td className="px-4 py-3"><span className={Number(m.avg_cpu_24h)>80?'text-red-400':Number(m.avg_cpu_24h)>60?'text-amber-400':'text-emerald-400'}>{pct(m.avg_cpu_24h)}</span></td>
+                        <td className="px-4 py-3"><span className={Number(m.avg_ram_24h)>80?'text-red-400':Number(m.avg_ram_24h)>60?'text-amber-400':'text-emerald-400'}>{pct(m.avg_ram_24h)}</span></td>
+                        <td className="px-4 py-3 text-gray-400">{m.software_count??'—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {compare.length < 2 && compareIds.length >= 2 && (
+            <div className="text-center text-gray-600 py-8">Carregando comparativo...</div>
+          )}
+          {compareIds.length < 2 && (
+            <div className="text-center text-gray-600 py-8">Selecione pelo menos 2 máquinas para comparar.</div>
+          )}
+        </div>
+      )}
+
+      {/* ── HISTORY ── */}
+      {!loading && tab === 'history' && (
+        <div className="space-y-4">
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="flex gap-1">
+              {[['deploys','Deploys'],['scripts','Scripts']].map(([v,l]) => (
+                <button key={v} onClick={() => setHistoryType(v)}
+                  className={`px-3 py-1.5 rounded-lg text-xs transition-colors ${historyType===v?'bg-amber-500/20 text-amber-400 border border-amber-500/30':'bg-gray-800 text-gray-400 hover:text-gray-200'}`}>{l}</button>
+              ))}
+            </div>
+            <select value={historyDays} onChange={e => setHistoryDays(e.target.value)}
+              className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-amber-500">
+              <option value="7">Últimos 7 dias</option>
+              <option value="14">Últimos 14 dias</option>
+              <option value="30">Últimos 30 dias</option>
+            </select>
+            <button onClick={() => exportXLSX(history, `historico_${historyType}`)} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors ml-auto">
+              <Download size={12}/> Exportar XLSX
+            </button>
+          </div>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-800 text-gray-500 uppercase">
+                  {historyType === 'deploys' ? <>
+                    <th className="text-left px-4 py-3">Pacote</th>
+                    <th className="text-left px-4 py-3">Máquina</th>
+                    <th className="text-left px-4 py-3">Status</th>
+                    <th className="text-left px-4 py-3">Exit</th>
+                    <th className="text-left px-4 py-3">Início</th>
+                    <th className="text-left px-4 py-3">Fim</th>
+                    <th className="text-left px-4 py-3">Criado em</th>
+                  </> : <>
+                    <th className="text-left px-4 py-3">Script</th>
+                    <th className="text-left px-4 py-3">Shell</th>
+                    <th className="text-left px-4 py-3">Máquina</th>
+                    <th className="text-left px-4 py-3">Status</th>
+                    <th className="text-left px-4 py-3">Exit</th>
+                    <th className="text-left px-4 py-3">Output</th>
+                    <th className="text-left px-4 py-3">Início</th>
+                  </>}
+                </tr>
+              </thead>
+              <tbody>
+                {history.map((h,i) => (
+                  <tr key={i} className="border-b border-gray-800/50 hover:bg-white/5">
+                    {historyType === 'deploys' ? <>
+                      <td className="px-4 py-3 text-gray-200">{h.name}</td>
+                      <td className="px-4 py-3 text-gray-400">{h.hostname??'—'}</td>
+                      <td className="px-4 py-3">
+                        <span className={`flex items-center gap-1 ${h.status==='success'?'text-emerald-400':h.status==='error'?'text-red-400':'text-amber-400'}`}>
+                          {h.status==='success'?<CheckCircle size={11}/>:h.status==='error'?<XCircle size={11}/>:<Clock size={11}/>}{h.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">{h.exit_code??'—'}</td>
+                      <td className="px-4 py-3 text-gray-500">{fmt(h.started_at)}</td>
+                      <td className="px-4 py-3 text-gray-500">{fmt(h.finished_at)}</td>
+                      <td className="px-4 py-3 text-gray-500">{fmt(h.created_at)}</td>
+                    </> : <>
+                      <td className="px-4 py-3 text-gray-200">{h.script_name??'Manual'}</td>
+                      <td className="px-4 py-3"><span className={`px-1.5 py-0.5 rounded text-xs ${h.shell==='powershell'?'bg-blue-500/20 text-blue-400':'bg-gray-700 text-gray-400'}`}>{h.shell}</span></td>
+                      <td className="px-4 py-3 text-gray-400">{h.hostname??'—'}</td>
+                      <td className="px-4 py-3">
+                        <span className={`flex items-center gap-1 ${h.status==='success'?'text-emerald-400':h.status==='error'?'text-red-400':h.status==='running'?'text-amber-400':'text-gray-500'}`}>
+                          {h.status==='success'?<CheckCircle size={11}/>:h.status==='error'?<XCircle size={11}/>:<Clock size={11}/>}{h.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">{h.exit_code??'—'}</td>
+                      <td className="px-4 py-3 text-gray-500 font-mono max-w-[160px] truncate">{h.output?.split('\n')[0]?.slice(0,50)??'—'}</td>
+                      <td className="px-4 py-3 text-gray-500">{fmt(h.started_at)}</td>
+                    </>}
+                  </tr>
+                ))}
+                {history.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-600">Sem registros no período.</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

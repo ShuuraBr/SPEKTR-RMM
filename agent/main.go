@@ -1,20 +1,34 @@
-// Spektr RMM Agent v2.4.0 — Inventário Completo de Hardware
-// Build: go build -ldflags="-s -w -H=windowsgui" -o spektr-agent.exe .
+// Spektr RMM Agent v2.17.0
+// Build: go build -ldflags="-s -w" -o spektr-agent.exe .
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"image"
+	"image/jpeg"
+	"io"
 	"log"
+	"math"
+	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -22,19 +36,91 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/yusufpapurcu/wmi"
 	"golang.org/x/sys/windows/registry"
+	"golang.org/x/sys/windows/svc"
+	"golang.org/x/text/encoding/charmap"
+	"golang.org/x/text/transform"
+)
+
+// Defaults opcionais embutidos via -ldflags
+var defaultServer = ""
+var defaultKey = ""
+
+const (
+	AgentVersion     = "2.50.0"
+	TelemetryEvery   = 60 * time.Second
+	InventoryEvery   = 6 * time.Hour
+	ReconnectWait    = 15 * time.Second
+	UpdateCheckEvery = 5 * time.Minute
+)
+
+var (
+	modKernel32                      = syscall.NewLazyDLL("kernel32.dll")
+	modAdvapi32                      = syscall.NewLazyDLL("advapi32.dll")
+	modWtsapi32                      = syscall.NewLazyDLL("wtsapi32.dll")
+	procGlobalMemStatusEx            = modKernel32.NewProc("GlobalMemoryStatusEx")
+	procGetCurrentThreadId           = modKernel32.NewProc("GetCurrentThreadId")
+	procWTSGetActiveConsoleSessionId = modKernel32.NewProc("WTSGetActiveConsoleSessionId")
+	procWTSQueryUserToken            = modWtsapi32.NewProc("WTSQueryUserToken")
+	procCreateProcessAsUser          = modAdvapi32.NewProc("CreateProcessAsUserW")
+	procDuplicateTokenEx             = modAdvapi32.NewProc("DuplicateTokenEx")
+	procGetLogicalDrives             = modKernel32.NewProc("GetLogicalDrives")
+	procGetDriveTypeW                = modKernel32.NewProc("GetDriveTypeW")
+	procGetDiskFreeSpaceExW          = modKernel32.NewProc("GetDiskFreeSpaceExW")
+	procGetVolumeInformationW        = modKernel32.NewProc("GetVolumeInformationW")
+	procCreateToolhelp32Snapshot     = modKernel32.NewProc("CreateToolhelp32Snapshot")
+	procProcess32FirstW              = modKernel32.NewProc("Process32FirstW")
+	procProcess32NextW               = modKernel32.NewProc("Process32NextW")
+	procProcessIdToSessionId         = modKernel32.NewProc("ProcessIdToSessionId")
+	procOpenProcess                  = modKernel32.NewProc("OpenProcess")
+	procOpenProcessToken2            = modAdvapi32.NewProc("OpenProcessToken")
+	modUser32                        = syscall.NewLazyDLL("user32.dll")
+	modGdi32                         = syscall.NewLazyDLL("gdi32.dll")
+	procGetDC                        = modUser32.NewProc("GetDC")
+	procReleaseDC                    = modUser32.NewProc("ReleaseDC")
+	procGetSystemMetrics             = modUser32.NewProc("GetSystemMetrics")
+	procEnumDisplayMonitors          = modUser32.NewProc("EnumDisplayMonitors")
+	procCreateCompatibleDC           = modGdi32.NewProc("CreateCompatibleDC")
+	procCreateCompatibleBitmap       = modGdi32.NewProc("CreateCompatibleBitmap")
+	procSelectObject                 = modGdi32.NewProc("SelectObject")
+	procGetDIBits                    = modGdi32.NewProc("GetDIBits")
+	procDeleteDC                     = modGdi32.NewProc("DeleteDC")
+	procDeleteObject                 = modGdi32.NewProc("DeleteObject")
+	procSendInput                    = modUser32.NewProc("SendInput")
+	procWindowFromPoint              = modUser32.NewProc("WindowFromPoint")
+	procScreenToClient               = modUser32.NewProc("ScreenToClient")
+	procPostMessage                  = modUser32.NewProc("PostMessageW")
+	procMapVirtualKey                = modUser32.NewProc("MapVirtualKeyW")
+	procStretchBlt                   = modGdi32.NewProc("StretchBlt")
+	procCreateDC                     = modGdi32.NewProc("CreateDCW")
+	procSetThreadDesktop             = modUser32.NewProc("SetThreadDesktop")
+	procGetThreadDesktop             = modUser32.NewProc("GetThreadDesktop")
+	procCloseDesktop                 = modUser32.NewProc("CloseDesktop")
 )
 
 const (
-	AgentVersion   = "2.4.0"
-	TelemetryEvery = 60 * time.Second
-	InventoryEvery = 6 * time.Hour
-	ReconnectWait  = 15 * time.Second
-)
-
-// ── GlobalMemoryStatusEx (bypassa WMI — mais confiável) ────────
-var (
-	modKernel32           = syscall.NewLazyDLL("kernel32.dll")
-	procGlobalMemStatusEx = modKernel32.NewProc("GlobalMemoryStatusEx")
+	SRCCOPY                  = 0x00CC0020
+	DIB_RGB_COLORS           = 0
+	SM_CXVIRTUALSCREEN       = 78
+	SM_CYVIRTUALSCREEN       = 79
+	SM_XVIRTUALSCREEN        = 76
+	SM_YVIRTUALSCREEN        = 77
+	INPUT_MOUSE              = 0
+	INPUT_KEYBOARD           = 1
+	MOUSEEVENTF_MOVE         = 0x0001
+	MOUSEEVENTF_LEFTDOWN     = 0x0002
+	MOUSEEVENTF_LEFTUP       = 0x0004
+	MOUSEEVENTF_RIGHTDOWN    = 0x0008
+	MOUSEEVENTF_RIGHTUP      = 0x0010
+	MOUSEEVENTF_ABSOLUTE     = 0x8000
+	MOUSEEVENTF_VIRTUALDESK  = 0x4000
+	KEYEVENTF_KEYUP          = 0x0002
+	DESKTOP_ALL_ACCESS       = 0x01FF
+	WINSTA_ALL_ACCESS        = 0x037F
+	TOKEN_ALL_ACCESS         = 0xF01FF
+	SECURITY_IMPERSONATION   = 2
+	TOKEN_TYPE_PRIMARY       = 1
+	FILE_FLAG_OVERLAPPED     = 0x40000000
+	PIPE_UNLIMITED_INSTANCES = 255
 )
 
 type memoryStatusEx struct {
@@ -62,435 +148,1561 @@ func getMemoryStatus() (totalMB, usedMB uint64, pct float64) {
 	return
 }
 
-// ══════════════════════════════════════════════════════════════
-// WMI STRUCTS
-// ══════════════════════════════════════════════════════════════
-
-type Win32_BIOS struct {
-	Manufacturer       string
-	SMBIOSBIOSVersion  string
-	SerialNumber       string
-	ReleaseDate        string
-	SMBIOSMajorVersion uint16
-	SMBIOSMinorVersion uint16
+type BITMAPINFOHEADER struct {
+	BiSize, BiWidth, BiHeight        int32
+	BiPlanes, BiBitCount             uint16
+	BiCompression, BiSizeImage       uint32
+	BiXPelsPerMeter, BiYPelsPerMeter int32
+	BiClrUsed, BiClrImportant        uint32
+}
+type BITMAPINFO struct {
+	BmiHeader BITMAPINFOHEADER
+	BmiColors [1]uint32
+}
+type MOUSEINPUT struct {
+	Dx, Dy                   int32
+	MouseData, DwFlags, Time uint32
+	DwExtraInfo              uintptr
+}
+type KEYBDINPUT struct {
+	WVk, WScan    uint16
+	DwFlags, Time uint32
+	DwExtraInfo   uintptr
+	_             [8]byte
+}
+type INPUT_MOUSE_STRUCT struct {
+	Type uint32
+	_    [4]byte
+	Mi   MOUSEINPUT
+}
+type INPUT_KEY_STRUCT struct {
+	Type uint32
+	_    [4]byte
+	Ki   KEYBDINPUT
+}
+type RDPMonitorInfo struct {
+	Index  int    `json:"index"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	Width  int    `json:"width"`
+	Height int    `json:"height"`
+	Name   string `json:"name"`
 }
 
-type Win32_BaseBoard struct {
-	Manufacturer string
-	Product      string
-	SerialNumber string
-	Version      string
+// capturedFrame contém um frame JPEG com dimensões
+type capturedFrame struct {
+	data []byte
+	w, h int
 }
 
+// ── Resiliência de serviços ────────────────────────────────────────────────
+type ResilienceRule struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	ServiceName string `json:"service_name"`
+	AutoRestart bool   `json:"auto_restart"`
+}
+
+var (
+	resilienceRules []ResilienceRule
+	resilienceMu    sync.Mutex
+)
+
+// ── PROCESSENTRY32W — CreateToolhelp32Snapshot ────────────────────────────
+type processEntry32W struct {
+	dwSize              uint32
+	cntUsage            uint32
+	th32ProcessID       uint32
+	th32DefaultHeapID   uintptr
+	th32ModuleID        uint32
+	cntThreads          uint32
+	th32ParentProcessID uint32
+	pcPriClassBase      int32
+	dwFlags             uint32
+	szExeFile           [260]uint16
+}
+
+// ─── Subprocess capture state ────────────────────────────────────────────────
+type STARTUPINFOW struct {
+	Cb      uint32
+	_       *uint16
+	Desktop *uint16
+	_       *uint16
+	X, Y    uint32
+	XS, YS  uint32
+	XC, YC  uint32
+	Fill    uint32
+	Flags   uint32
+	Show    uint16
+	_       uint16
+	_       *byte
+	StdIn   uintptr
+	StdOut  uintptr
+	StdErr  uintptr
+}
+type PROC_INFO struct {
+	Process uintptr
+	Thread  uintptr
+	PID     uint32
+	TID     uint32
+}
+type captureHelperState struct {
+	ln       net.Listener
+	conn     net.Conn   // conexão TCP com subprocess (para enviar input)
+	wMu      sync.Mutex // protege escritas em conn
+	frames   chan capturedFrame
+	monitors chan []RDPMonitorInfo
+	stop     chan struct{}
+}
+
+// sendHelperCmd envia um comando ao subprocess via TCP (thread-safe)
+// Tipos: 0x03=input, 0x04=monitor_change
+func (s *captureHelperState) sendHelperCmd(msgType byte, data []byte) error {
+	s.wMu.Lock()
+	defer s.wMu.Unlock()
+	if s.conn == nil {
+		return fmt.Errorf("sem conexão TCP com helper")
+	}
+	buf := make([]byte, 5+len(data))
+	buf[0] = msgType
+	binary.BigEndian.PutUint32(buf[1:5], uint32(len(data)))
+	copy(buf[5:], data)
+	s.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+	_, err := s.conn.Write(buf)
+	return err
+}
+
+var captureHelpers sync.Map // rdp session_id → *captureHelperState
+
+type RDPSession struct {
+	ID         string
+	MonitorIdx int
+	Scale      int
+	Running    bool
+	StopChan   chan struct{}
+	HDesk      uintptr
+	Monitors   []RDPMonitorInfo // populated in subprocess mode
+}
+
+var rdpSessions = sync.Map{}
+
+func enumRDPMonitors() []RDPMonitorInfo {
+	var monitors []RDPMonitorInfo
+	idx := 0
+	type RECT struct{ Left, Top, Right, Bottom int32 }
+	cb := syscall.NewCallback(func(hMonitor, hdcMonitor uintptr, lprcMonitor *RECT, dwData uintptr) uintptr {
+		monitors = append(monitors, RDPMonitorInfo{
+			Index: idx, X: int(lprcMonitor.Left), Y: int(lprcMonitor.Top),
+			Width: int(lprcMonitor.Right - lprcMonitor.Left), Height: int(lprcMonitor.Bottom - lprcMonitor.Top),
+			Name: fmt.Sprintf("Monitor %d", idx+1),
+		})
+		idx++
+		return 1
+	})
+	procEnumDisplayMonitors.Call(0, 0, cb, 0)
+	// Ordenar por X para garantir ordem consistente (esquerda → direita)
+	sort.Slice(monitors, func(i, j int) bool { return monitors[i].X < monitors[j].X })
+	for i := range monitors {
+		monitors[i].Index = i
+		monitors[i].Name = fmt.Sprintf("Monitor %d", i+1)
+	}
+	return monitors
+}
+
+// ─── Cross-session screen capture ─────────────────────────────────────────
+// Windows services run in Session 0 and cannot directly access the user desktop.
+// We switch to WinSta0\Default before capture if possible.
+
+func (a *Agent) resilienceLoop(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			resilienceMu.Lock()
+			rules := make([]ResilienceRule, len(resilienceRules))
+			copy(rules, resilienceRules)
+			resilienceMu.Unlock()
+			for _, rule := range rules {
+				a.checkResilienceRule(rule)
+			}
+		}
+	}
+}
+
+func (a *Agent) checkResilienceRule(rule ResilienceRule) {
+	out, err := exec.Command("sc", "query", rule.ServiceName).Output()
+	isRunning := err == nil && strings.Contains(string(out), "RUNNING")
+	if !isRunning {
+		log.Printf("[RESILIENCE] Serviço %s parado", rule.ServiceName)
+		if rule.AutoRestart {
+			exec.Command("sc", "start", rule.ServiceName).Run()
+			log.Printf("[RESILIENCE] Reiniciando %s", rule.ServiceName)
+			a.send(map[string]interface{}{
+				"type": "resilience_event",
+				"payload": map[string]interface{}{
+					"rule_id": rule.ID,
+					"service": rule.ServiceName,
+					"event":   "auto_restarted",
+					"time":    time.Now().Unix(),
+				},
+			})
+		}
+	}
+}
+
+func getSessionToken(targetSession uintptr) (syscall.Handle, error) {
+	const (
+		TH32CS_SNAPPROCESS    = 0x00000002
+		PROCESS_QUERY_INFO    = 0x0400
+		SecurityImpersonation = 2
+		TokenPrimary          = 1
+	)
+
+	// Snapshot de todos os processos
+	snap, _, _ := procCreateToolhelp32Snapshot.Call(TH32CS_SNAPPROCESS, 0)
+	if snap == ^uintptr(0) {
+		return 0, fmt.Errorf("CreateToolhelp32Snapshot falhou")
+	}
+	defer syscall.CloseHandle(syscall.Handle(snap))
+
+	var pe processEntry32W
+	pe.dwSize = uint32(unsafe.Sizeof(pe))
+
+	r, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&pe)))
+	for r != 0 {
+		pid := uintptr(pe.th32ProcessID)
+		// Ignora System (4) e Idle (0)
+		if pid > 4 {
+			var sid uint32
+			procProcessIdToSessionId.Call(pid, uintptr(unsafe.Pointer(&sid)))
+			if uintptr(sid) == targetSession {
+				hProc, _, _ := procOpenProcess.Call(PROCESS_QUERY_INFO, 0, pid)
+				if hProc != 0 {
+					var impToken syscall.Handle
+					ret, _, _ := procOpenProcessToken2.Call(
+						hProc, TOKEN_ALL_ACCESS,
+						uintptr(unsafe.Pointer(&impToken)))
+					syscall.CloseHandle(syscall.Handle(hProc))
+					if ret != 0 && impToken != 0 {
+						var primary syscall.Handle
+						ret2, _, _ := procDuplicateTokenEx.Call(
+							uintptr(impToken), TOKEN_ALL_ACCESS, 0,
+							SecurityImpersonation, TokenPrimary,
+							uintptr(unsafe.Pointer(&primary)))
+						syscall.CloseHandle(impToken)
+						if ret2 != 0 && primary != 0 {
+							log.Printf("[RDP] Token via PID %d sessão %d", pid, targetSession)
+							return primary, nil
+						}
+					}
+				}
+			}
+		}
+		pe.dwSize = uint32(unsafe.Sizeof(pe))
+		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&pe)))
+	}
+	return 0, fmt.Errorf("nenhum processo acessível na sessão %d", targetSession)
+}
+
+func startCaptureHelper(rdpSID string, monitorIdx int, scale int, mode string) (*captureHelperState, error) {
+	// TCP listener on localhost — crosses session boundaries without named pipe security issues
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, fmt.Errorf("TCP listen: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	log.Printf("[RDP] TCP listener on port %d for session %s", port, rdpSID)
+
+	// Get active console session
+	conSessionID, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	if conSessionID == 0xFFFFFFFF {
+		ln.Close()
+		return nil, fmt.Errorf("no active console session")
+	}
+
+	// Obter token do usuário via enumeração de processos (evita WTSQueryUserToken)
+	dupToken, tokenErr := getSessionToken(conSessionID)
+	if tokenErr != nil {
+		// Fallback: WTSQueryUserToken com nome correto
+		log.Printf("[RDP] getSessionToken falhou (%v), tentando WTSQueryUserToken", tokenErr)
+		var rawToken uintptr
+		r1wts, _, e2 := procWTSQueryUserToken.Call(conSessionID, uintptr(unsafe.Pointer(&rawToken)))
+		if r1wts == 0 {
+			ln.Close()
+			return nil, fmt.Errorf("sem token (enum: %v, WTS: %v)", tokenErr, e2)
+		}
+		var primary uintptr
+		r2, _, e3 := procDuplicateTokenEx.Call(rawToken, TOKEN_ALL_ACCESS, 0, SECURITY_IMPERSONATION, TOKEN_TYPE_PRIMARY, uintptr(unsafe.Pointer(&primary)))
+		syscall.CloseHandle(syscall.Handle(rawToken))
+		if r2 == 0 {
+			ln.Close()
+			return nil, fmt.Errorf("DuplicateTokenEx: %v", e3)
+		}
+		dupToken = syscall.Handle(primary)
+	}
+
+	// Spawn agent as capture helper in user session, passing TCP port
+	exePath, _ := os.Executable()
+	desktopStr := "Winsta0\\Default"
+	desktopPtr, _ := syscall.UTF16PtrFromString(desktopStr)
+	cmdStr := fmt.Sprintf(`"%s" --capture-helper %d %d %d %s`, exePath, port, monitorIdx, scale, mode)
+	cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
+
+	var si STARTUPINFOW
+	si.Cb = uint32(unsafe.Sizeof(si))
+	si.Flags = 0x1 // STARTF_USESHOWWINDOW
+	si.Show = 0    // SW_HIDE
+	si.Desktop = desktopPtr
+	var pi PROC_INFO
+	r1, _, e4 := procCreateProcessAsUser.Call(
+		uintptr(dupToken), 0, uintptr(unsafe.Pointer(cmdPtr)),
+		0, 0, 0, 0x08000000, 0, 0,
+		uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
+	)
+	syscall.CloseHandle(dupToken)
+	if r1 == 0 {
+		ln.Close()
+		return nil, fmt.Errorf("CreateProcessAsUser: %v", e4)
+	}
+	syscall.CloseHandle(syscall.Handle(pi.Thread))
+	syscall.CloseHandle(syscall.Handle(pi.Process))
+	log.Printf("[RDP] Capture helper spawned (session %d), waiting TCP connect", conSessionID)
+
+	state := &captureHelperState{
+		ln:       ln,
+		frames:   make(chan capturedFrame, 3),
+		monitors: make(chan []RDPMonitorInfo, 1),
+		stop:     make(chan struct{}),
+	}
+
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[CAP] TCP goroutine panic: %v", r)
+			}
+			ln.Close()
+			log.Printf("[RDP] TCP goroutine exited session=%s", rdpSID)
+		}()
+
+		ln.(*net.TCPListener).SetDeadline(time.Now().Add(15 * time.Second))
+		conn, err := ln.Accept()
+		if err != nil {
+			log.Printf("[RDP] TCP Accept failed: %v", err)
+			return
+		}
+		defer conn.Close()
+		conn.(*net.TCPConn).SetNoDelay(true)
+		log.Printf("[RDP] Helper TCP conectado session=%s addr=%v", rdpSID, conn.RemoteAddr())
+
+		// Armazena a conn para envio de input
+		state.wMu.Lock()
+		state.conn = conn
+		state.wMu.Unlock()
+
+		// Protocolo bidirecional com prefixo de tipo:
+		// 0x01 = frame  (subprocess→service): [2-byte w][2-byte h][JPEG]
+		// 0x02 = monitors (subprocess→service): JSON []RDPMonitorInfo
+		// 0x03 = input  (service→subprocess): JSON input command
+		// 0x04 = monitor_change (service→subprocess): JSON {monitor_idx}
+		hdr := make([]byte, 5) // tipo(1) + tamanho(4)
+		for {
+			select {
+			case <-state.stop:
+				return
+			default:
+			}
+			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err := io.ReadFull(conn, hdr); err != nil {
+				if !errors.Is(err, io.EOF) && !isConnClosed(err) {
+					log.Printf("[RDP] TCP read hdr: %v", err)
+				}
+				return
+			}
+			msgType := hdr[0]
+			size := binary.BigEndian.Uint32(hdr[1:5])
+			if size > 4*1024*1024 {
+				log.Printf("[RDP] Msg muito grande: %d tipo=%d", size, msgType)
+				return
+			}
+			data := make([]byte, size)
+			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+			if _, err := io.ReadFull(conn, data); err != nil {
+				return
+			}
+			switch msgType {
+			case 0x01: // Frame JPEG com w,h
+				if len(data) < 4 {
+					continue
+				}
+				w := int(binary.BigEndian.Uint16(data[0:2]))
+				h := int(binary.BigEndian.Uint16(data[2:4]))
+				jpeg := make([]byte, len(data)-4)
+				copy(jpeg, data[4:])
+				cf := capturedFrame{data: jpeg, w: w, h: h}
+				select {
+				case state.frames <- cf:
+				default:
+					select {
+					case <-state.frames:
+					default:
+					}
+					select {
+					case state.frames <- cf:
+					default:
+					}
+				}
+			case 0x02: // Monitor info do subprocess
+				var mons []RDPMonitorInfo
+				if json.Unmarshal(data, &mons) == nil && len(mons) > 0 {
+					select {
+					case state.monitors <- mons:
+					default:
+					}
+					log.Printf("[RDP] Monitors do subprocess: %d", len(mons))
+				}
+			}
+		}
+	}()
+
+	return state, nil
+}
+
+// isConnClosed verifica se um erro é de conexão fechada (não logar como erro)
+// Constantes de mensagens Windows para PostMessage (modo silencioso)
+const (
+	WM_MOUSEMOVE     = 0x0200
+	WM_LBUTTONDOWN   = 0x0201
+	WM_LBUTTONUP     = 0x0202
+	WM_LBUTTONDBLCLK = 0x0203
+	WM_RBUTTONDOWN   = 0x0204
+	WM_RBUTTONUP     = 0x0205
+	WM_MBUTTONDOWN   = 0x0207
+	WM_MBUTTONUP     = 0x0208
+	WM_MOUSEWHEEL    = 0x020A
+	WM_KEYDOWN       = 0x0100
+	WM_KEYUP         = 0x0101
+	MK_LBUTTON       = uintptr(0x0001)
+	MK_RBUTTON       = uintptr(0x0002)
+	MK_MBUTTON       = uintptr(0x0010)
+)
+
+func isConnClosed(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "closed") || strings.Contains(s, "reset") || strings.Contains(s, "EOF")
+}
+
+func stopCaptureHelper(rdpSID string) {
+	if v, ok := captureHelpers.LoadAndDelete(rdpSID); ok {
+		state := v.(*captureHelperState)
+		close(state.stop)
+		if state.ln != nil {
+			state.ln.Close()
+		}
+	}
+}
+
+// runCaptureHelperMode: called when agent is spawned with --capture-helper
+func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode string) {
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port <= 0 || port > 65535 {
+		log.Printf("[CAP] Porta inválida: %q", portStr)
+		os.Exit(1)
+	}
+
+	// Conectar ao serviço via TCP com retry
+	var conn net.Conn
+	addr := fmt.Sprintf("127.0.0.1:%d", port)
+	for i := 0; i < 50; i++ {
+		conn, err = net.DialTimeout("tcp", addr, 200*time.Millisecond)
+		if err == nil {
+			break
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if conn == nil {
+		log.Printf("[CAP] Falha ao conectar TCP %s: %v", addr, err)
+		os.Exit(1)
+	}
+	defer conn.Close()
+	conn.(*net.TCPConn).SetNoDelay(true)
+	log.Printf("[CAP] Conectado ao serviço TCP %s", addr)
+
+	var wMu sync.Mutex
+	// sync/atomic para curMonitor (evita race condition entre goroutines)
+	var curMonitorVal int64 = int64(monitorIdx)
+	getCurMonitor := func() int { return int(atomic.LoadInt64(&curMonitorVal)) }
+	setCurMonitor := func(v int) { atomic.StoreInt64(&curMonitorVal, int64(v)) }
+
+	// sendMsg envia uma mensagem com prefixo de tipo ao serviço
+	sendMsg := func(msgType byte, data []byte) {
+		wMu.Lock()
+		defer wMu.Unlock()
+		buf := make([]byte, 5+len(data))
+		buf[0] = msgType
+		binary.BigEndian.PutUint32(buf[1:5], uint32(len(data)))
+		copy(buf[5:], data)
+		conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
+		conn.Write(buf)
+	}
+
+	// Enviar informações de monitor reais (Session 1 pode enumerar monitores)
+	mons := enumRDPMonitors()
+	if j, err := json.Marshal(mons); err == nil {
+		sendMsg(0x02, j)
+		log.Printf("[CAP] Monitors enviados: %d", len(mons))
+	}
+
+	// Goroutine: recebe comandos do serviço (input + troca de monitor)
+	go func() {
+		hdr := make([]byte, 5)
+		for {
+			// Sem deadline aqui: aguarda comandos indefinidamente enquanto o processo viver
+			conn.SetReadDeadline(time.Time{})
+			if _, err := io.ReadFull(conn, hdr); err != nil {
+				return
+			}
+			size := binary.BigEndian.Uint32(hdr[1:5])
+			if size > 4096 {
+				return
+			}
+			buf := make([]byte, size)
+			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			if _, err := io.ReadFull(conn, buf); err != nil {
+				return
+			}
+			conn.SetReadDeadline(time.Time{}) // reset
+			switch hdr[0] {
+			case 0x03: // Comando de input — executar em Session 1
+				var cmd struct {
+					InputType string                 `json:"input_type"`
+					Data      map[string]interface{} `json:"data"`
+				}
+				if json.Unmarshal(buf, &cmd) == nil {
+					sess := &RDPSession{
+						MonitorIdx: getCurMonitor(),
+						Scale:      scalePercent,
+						Monitors:   mons,
+					}
+					if mode == "silent" {
+						// Modo silencioso: PostMessage — cursor do usuário NÃO se move
+						postMessageInput(cmd.InputType, cmd.Data, sess)
+					} else {
+						// Modo autorizado: SendInput — cursor se move normalmente
+						injectInput(cmd.InputType, cmd.Data, sess)
+					}
+				}
+			case 0x04: // Troca de monitor
+				var cmd struct {
+					MonitorIdx int `json:"monitor_idx"`
+				}
+				if json.Unmarshal(buf, &cmd) == nil {
+					setCurMonitor(cmd.MonitorIdx)
+					log.Printf("[CAP] Monitor trocado para %d", cmd.MonitorIdx)
+				}
+			}
+		}
+	}()
+
+	// Loop principal: capturar frame e enviar com tipo 0x01
+	// Formato: [2-byte w big-endian][2-byte h big-endian][JPEG data]
+	ticker := time.NewTicker(67 * time.Millisecond) // ~15fps
+	defer ticker.Stop()
+	for range ticker.C {
+		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), scalePercent)
+		if ferr != nil || len(frame) == 0 {
+			continue
+		}
+		buf := make([]byte, 4+len(frame))
+		binary.BigEndian.PutUint16(buf[0:2], uint16(w))
+		binary.BigEndian.PutUint16(buf[2:4], uint16(h))
+		copy(buf[4:], frame)
+		sendMsg(0x01, buf)
+	}
+}
+
+// captureScreenInteractive captures the interactive user session's screen.
+// Used for authorized RDP mode — when there's an active RDP session with helper state,
+// reads from the named pipe. Otherwise falls back to WinSta0 switch or PowerShell.
+func captureScreenGDI(monitorIdx int, scalePercent int) ([]byte, int, int, error) {
+	vx, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
+	vy, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
+	vw, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
+	vh, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
+	x, y, w, h := int(int32(vx)), int(int32(vy)), int(vw), int(vh)
+	if monitorIdx >= 0 {
+		// Tenta enumRDPMonitors (funciona em Session 1/subprocess)
+		// Em Session 0 usa fallback do virtual screen
+		monitors := enumRDPMonitors()
+		if len(monitors) == 0 {
+			monitors = safeEnumMonitors()
+		}
+		if monitorIdx < len(monitors) {
+			m := monitors[monitorIdx]
+			x, y, w, h = m.X, m.Y, m.Width, m.Height
+		}
+	}
+	dstW, dstH := w*scalePercent/100, h*scalePercent/100
+	if dstW < 1 {
+		dstW = 1
+	}
+	if dstH < 1 {
+		dstH = 1
+	}
+	// CreateDC("DISPLAY") cobre o desktop virtual inteiro (todos os monitores)
+	// GetDC(NULL) às vezes retorna só o monitor primário em configurações multi-monitor
+	dispPtr, _ := syscall.UTF16PtrFromString("DISPLAY")
+	hdc, _, _ := procCreateDC.Call(uintptr(unsafe.Pointer(dispPtr)), 0, 0, 0)
+	if hdc == 0 {
+		// Fallback: GetDC
+		hdc, _, _ = procGetDC.Call(0)
+		if hdc == 0 {
+			return nil, 0, 0, fmt.Errorf("CreateDC/GetDC failed")
+		}
+		defer procReleaseDC.Call(0, hdc)
+	} else {
+		defer procDeleteDC.Call(hdc)
+	}
+	hdcMem, _, _ := procCreateCompatibleDC.Call(hdc)
+	defer procDeleteDC.Call(hdcMem)
+	hBmp, _, _ := procCreateCompatibleBitmap.Call(hdc, uintptr(dstW), uintptr(dstH))
+	defer procDeleteObject.Call(hBmp)
+	procSelectObject.Call(hdcMem, hBmp)
+	procStretchBlt.Call(hdcMem, 0, 0, uintptr(dstW), uintptr(dstH), hdc, uintptr(x), uintptr(y), uintptr(w), uintptr(h), SRCCOPY)
+	bi := BITMAPINFO{}
+	bi.BmiHeader.BiSize = int32(unsafe.Sizeof(bi.BmiHeader))
+	bi.BmiHeader.BiWidth = int32(dstW)
+	bi.BmiHeader.BiHeight = -int32(dstH)
+	bi.BmiHeader.BiPlanes = 1
+	bi.BmiHeader.BiBitCount = 32
+	pixels := make([]byte, dstW*dstH*4)
+	procGetDIBits.Call(hdcMem, hBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
+	img := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	for i := 0; i < len(pixels); i += 4 {
+		j := (i / 4) * 4
+		img.Pix[j], img.Pix[j+1], img.Pix[j+2], img.Pix[j+3] = pixels[i+2], pixels[i+1], pixels[i], 255
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		return nil, 0, 0, err
+	}
+	return buf.Bytes(), dstW, dstH, nil
+}
+
+func captureScreenOnDesktop(hDesk uintptr, monitorIdx int, scalePercent int) ([]byte, int, int, error) {
+	// Called from silent-mode RDP: desktop is already set up by handleRemoteDesktop.
+	// We set the thread desktop here without the OpenInputDesktop override.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	tidRet, _, _ := procGetCurrentThreadId.Call()
+	hOld, _, _ := procGetThreadDesktop.Call(tidRet)
+	procSetThreadDesktop.Call(hDesk)
+	defer func() { procSetThreadDesktop.Call(hOld) }()
+	return captureScreenGDI(monitorIdx, scalePercent)
+}
+
+func sendInputOnDesktop(hDesk uintptr, inputType string, data map[string]interface{}, sess *RDPSession) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[RDP] sendInputOnDesktop panic: %v", r)
+		}
+	}()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	tidRet, _, _ := procGetCurrentThreadId.Call()
+	hOld, _, _ := procGetThreadDesktop.Call(tidRet)
+	procSetThreadDesktop.Call(hDesk)
+	defer procSetThreadDesktop.Call(hOld)
+	injectInput(inputType, data, sess)
+}
+
+// postMessageInput envia input via PostMessage — o cursor do usuário NÃO se move.
+// Modo silencioso: interação transparente, usuário continua seu trabalho normalmente.
+func postMessageInput(inputType string, data map[string]interface{}, sess *RDPSession) {
+	defer func() { recover() }()
+	if data == nil {
+		return
+	}
+	getFloat := func(k string) float64 {
+		if v, ok := data[k]; ok {
+			if f, ok2 := v.(float64); ok2 {
+				return f
+			}
+		}
+		return 0
+	}
+
+	// Calcular coordenadas de tela a partir das coordenadas do canvas
+	var monitors []RDPMonitorInfo
+	if sess != nil && len(sess.Monitors) > 0 {
+		monitors = sess.Monitors
+	} else {
+		monitors = enumRDPMonitors()
+	}
+	var screenX, screenY int32
+	if sess != nil && sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
+		m := monitors[sess.MonitorIdx]
+		screenX = int32(m.X + int(getFloat("x"))*100/sess.Scale)
+		screenY = int32(m.Y + int(getFloat("y"))*100/sess.Scale)
+	} else {
+		screenX = int32(getFloat("x"))
+		screenY = int32(getFloat("y"))
+	}
+
+	// Encontrar janela na posição do cursor (POINT empacotado como int64 em x86-64)
+	pt := uintptr(uint32(screenX)) | (uintptr(uint32(screenY)) << 32)
+	hwnd, _, _ := procWindowFromPoint.Call(pt)
+	if hwnd == 0 {
+		return
+	}
+
+	// Coordenadas relativas à janela (cliente)
+	type POINT struct{ X, Y int32 }
+	cpt := POINT{screenX, screenY}
+	procScreenToClient.Call(hwnd, uintptr(unsafe.Pointer(&cpt)))
+	clLP := uintptr(uint16(cpt.X)) | (uintptr(uint16(cpt.Y)) << 16)
+
+	switch inputType {
+	case "mousemove":
+		procPostMessage.Call(hwnd, WM_MOUSEMOVE, 0, clLP)
+
+	case "mousedown":
+		btn := "left"
+		if v, ok := data["button"]; ok {
+			btn = fmt.Sprintf("%v", v)
+		}
+		switch btn {
+		case "right":
+			procPostMessage.Call(hwnd, WM_RBUTTONDOWN, MK_RBUTTON, clLP)
+		case "middle":
+			procPostMessage.Call(hwnd, WM_MBUTTONDOWN, MK_MBUTTON, clLP)
+		default:
+			procPostMessage.Call(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, clLP)
+		}
+
+	case "mouseup":
+		btn := "left"
+		if v, ok := data["button"]; ok {
+			btn = fmt.Sprintf("%v", v)
+		}
+		switch btn {
+		case "right":
+			procPostMessage.Call(hwnd, WM_RBUTTONUP, 0, clLP)
+		case "middle":
+			procPostMessage.Call(hwnd, WM_MBUTTONUP, 0, clLP)
+		default:
+			procPostMessage.Call(hwnd, WM_LBUTTONUP, 0, clLP)
+		}
+
+	case "scroll":
+		delta := int32(getFloat("delta") * -120) // negativo = scroll down no Windows
+		wheelWP := uintptr(uint32(delta) << 16)
+		scLP := uintptr(uint16(screenX)) | (uintptr(uint16(screenY)) << 16)
+		procPostMessage.Call(hwnd, WM_MOUSEWHEEL, wheelWP, scLP)
+
+	case "keydown":
+		vk := uint16(getFloat("keyCode"))
+		if vk != 0 {
+			procPostMessage.Call(hwnd, WM_KEYDOWN, uintptr(vk), 0x00000001)
+		}
+
+	case "keyup":
+		vk := uint16(getFloat("keyCode"))
+		if vk != 0 {
+			procPostMessage.Call(hwnd, WM_KEYUP, uintptr(vk), 0xC0000001)
+		}
+	}
+}
+
+func injectInput(inputType string, data map[string]interface{}, sess *RDPSession) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[RDP] injectInput panic recovered: %v", r)
+		}
+	}()
+	if data == nil {
+		return
+	}
+	getFloat := func(key string) float64 {
+		if v, ok := data[key]; ok {
+			if f, ok2 := v.(float64); ok2 {
+				return f
+			}
+		}
+		return 0
+	}
+	var monitors []RDPMonitorInfo
+	if sess != nil && len(sess.Monitors) > 0 {
+		monitors = sess.Monitors // monitores reais do subprocess (Session 1)
+	} else {
+		monitors = safeEnumMonitors() // fallback: hardcoded
+	}
+	switch inputType {
+	case "mousemove":
+		x := int(getFloat("x"))
+		y := int(getFloat("y"))
+		vw2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
+		vh2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
+		vx2, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
+		vy2, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
+		totalW := int(vw2)
+		totalH := int(vh2)
+		offsetX := int(int32(vx2))
+		offsetY := int(int32(vy2))
+		var realX, realY int
+		if sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
+			m := monitors[sess.MonitorIdx]
+			realX = m.X + x*100/sess.Scale
+			realY = m.Y + y*100/sess.Scale
+		} else {
+			realX = offsetX + x*100/sess.Scale
+			realY = offsetY + y*100/sess.Scale
+		}
+		absX := int(math.Round(float64(realX-offsetX) / float64(totalW) * 65535))
+		absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
+		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
+		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+	case "mousedown", "mouseup":
+		btn := "left"
+		if v, ok := data["button"]; ok {
+			btn = fmt.Sprintf("%v", v)
+		}
+		var flags uint32
+		if inputType == "mousedown" {
+			if btn == "right" {
+				flags = MOUSEEVENTF_RIGHTDOWN
+			} else {
+				flags = MOUSEEVENTF_LEFTDOWN
+			}
+		} else {
+			if btn == "right" {
+				flags = MOUSEEVENTF_RIGHTUP
+			} else {
+				flags = MOUSEEVENTF_LEFTUP
+			}
+		}
+		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{DwFlags: flags}}
+		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+	case "keydown", "keyup":
+		vk := uint16(data["keyCode"].(float64))
+		scan, _, _ := procMapVirtualKey.Call(uintptr(vk), 0)
+		var flags uint32
+		if inputType == "keyup" {
+			flags = KEYEVENTF_KEYUP
+		}
+		inp := INPUT_KEY_STRUCT{Type: INPUT_KEYBOARD, Ki: KEYBDINPUT{WVk: vk, WScan: uint16(scan), DwFlags: flags}}
+		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+	}
+}
+
+func (a *Agent) applyGeneralPolicy(policyType, action string) {
+	var script string
+	switch policyType {
+	case "firewall":
+		if action == "enable" {
+			script = "Set-NetFirewallProfile -All -Enabled True"
+		} else {
+			script = "Set-NetFirewallProfile -All -Enabled False"
+		}
+	case "screen_lock":
+		// action is timeout in seconds, e.g. "300"
+		script = fmt.Sprintf("powercfg /change monitor-timeout-ac %s; powercfg /change monitor-timeout-dc %s", action, action)
+	case "windows_update":
+		switch action {
+		case "enable_auto":
+			script = `Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'NoAutoUpdate' -Value 0 -ErrorAction SilentlyContinue`
+		case "disable_auto":
+			script = `Set-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name 'NoAutoUpdate' -Value 1 -ErrorAction SilentlyContinue`
+		}
+	case "rdp":
+		if action == "enable" {
+			script = `Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0`
+		} else {
+			script = `Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 1`
+		}
+	case "defender":
+		if action == "enable" {
+			script = `Set-MpPreference -DisableRealtimeMonitoring $false`
+		} else {
+			script = `Set-MpPreference -DisableRealtimeMonitoring $true`
+		}
+	default:
+		log.Printf("[POLICY] Unknown policy type: %s", policyType)
+		return
+	}
+	if script != "" {
+		out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+		log.Printf("[POLICY] %s/%s: %v %s", policyType, action, err, string(out))
+	}
+}
+
+func (a *Agent) restartServiceDetached() {
+	// Cria um script PowerShell que:
+	// 1. Aguarda 3 segundos (tempo para o agente fechar conexão limpa)
+	// 2. Para o serviço
+	// 3. Aguarda 2 segundos
+	// 4. Inicia o serviço novamente
+	script := `Start-Sleep -Seconds 3; sc.exe stop SpektrAgent; Start-Sleep -Seconds 2; sc.exe start SpektrAgent`
+	cmd := exec.Command("powershell.exe",
+		"-NonInteractive",
+		"-WindowStyle", "Hidden",
+		"-Command", script,
+	)
+	// CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW — processo filho independente do pai
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: 0x00000200 | 0x08000000,
+	}
+	if err := cmd.Start(); err != nil {
+		log.Printf("[RESTART] falha ao spawnar processo de reinício: %v", err)
+		return
+	}
+	log.Printf("[RESTART] processo de reinício spawned PID %d", cmd.Process.Pid)
+	// Libera o processo filho para rodar independentemente
+	cmd.Process.Release()
+}
+
+func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monitorIdx, scale int) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[RDP] PANIC in handleRemoteDesktop: %v", r)
+		}
+	}()
+	log.Printf("[RDP] Session %s mode:%s monitor:%d scale:%d%%", sessionID, mode, monitorIdx, scale)
+	log.Printf("[RDP] STEP1 goroutine started")
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[RDP] PANIC handleRemoteDesktop: %v", r)
+		}
+		log.Printf("[RDP] handleRemoteDesktop exiting session=%s", sessionID)
+	}()
+	var hDesk uintptr
+	if mode == "authorized" {
+		// Exibir diálogo de autorização com branding Spektr na máquina do usuário
+		msg := fmt.Sprintf("O operador %s solicita acesso visual remoto.\n\nDeseja autorizar?", operatorName)
+		result := windowsMessageBox(msg, "Spektr RMM — Acesso Remoto")
+		authorized := result == 6 // IDYES
+		a.send(map[string]interface{}{"type": "rdp_auth_result", "payload": map[string]interface{}{"session_id": sessionID, "authorized": authorized}})
+		if !authorized {
+			return
+		}
+		log.Printf("[RDP] Acesso autorizado pelo usuário")
+	} else {
+		log.Printf("[RDP] Modo silencioso — sem notificação ao usuário")
+	}
+	// Aguardar informações de monitor do subprocess (até 2s)
+	// O subprocess roda em Session 1 e pode enumerar monitores reais
+	var monitors []RDPMonitorInfo
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		state := v.(*captureHelperState)
+		select {
+		case m := <-state.monitors:
+			if len(m) > 0 {
+				monitors = m
+				log.Printf("[RDP] STEP2 monitors do subprocess: %d", len(monitors))
+			}
+		case <-time.After(2 * time.Second):
+			monitors = safeEnumMonitors()
+			log.Printf("[RDP] STEP2 timeout, usando monitor padrão")
+		}
+	} else {
+		monitors = safeEnumMonitors()
+		log.Printf("[RDP] STEP2 sem helper, usando monitor padrão")
+	}
+	a.send(map[string]interface{}{"type": "rdp_ready", "payload": map[string]interface{}{"session_id": sessionID, "monitors": monitors}})
+	log.Printf("[RDP] STEP3 rdp_ready sent")
+	sess := &RDPSession{ID: sessionID, MonitorIdx: monitorIdx, Scale: scale, Running: true, StopChan: make(chan struct{}), HDesk: hDesk}
+	rdpSessions.Store(sessionID, sess)
+	log.Printf("[RDP] STEP4 session stored, launching frame goroutine")
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[RDP] PANIC in frame goroutine: %v", r)
+			}
+			if hDesk != 0 {
+				procCloseDesktop.Call(hDesk)
+			}
+		}()
+		ticker := time.NewTicker(67 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-sess.StopChan:
+				return
+			case <-ticker.C:
+				if !sess.Running {
+					return
+				}
+				var frame []byte
+				var w, h int
+				var err error
+				if hDesk != 0 {
+					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, sess.Scale)
+				} else {
+					// Authorized mode: try helper subprocess first, then fallback
+					if v, ok := captureHelpers.Load(sessionID); ok {
+						state := v.(*captureHelperState)
+						select {
+						case cf := <-state.frames:
+							frame = cf.data
+							w, h = cf.w, cf.h
+						case <-time.After(200 * time.Millisecond):
+							// Helper timeout - sem frame neste ciclo
+						}
+					} else {
+						time.Sleep(50 * time.Millisecond)
+					}
+				}
+				if err != nil {
+					continue
+				}
+				fw, fh := w, h
+				if fw == 0 || fh == 0 {
+					fw = 1920 * sess.Scale / 100
+					fh = 1080 * sess.Scale / 100
+				}
+				a.send(map[string]interface{}{
+					"type": "rdp_frame",
+					"payload": map[string]interface{}{
+						"session_id": sessionID,
+						"frame":      base64.StdEncoding.EncodeToString(frame),
+						"width":      fw,
+						"height":     fh,
+					},
+				})
+			}
+		}
+	}()
+}
+
+func (a *Agent) handleRDPInput(sessionID, inputType string, data map[string]interface{}) {
+	// Prioritário: enviar ao subprocess (roda em Session 1, SendInput funciona)
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		state := v.(*captureHelperState)
+		cmd := map[string]interface{}{"input_type": inputType, "data": data}
+		if j, err := json.Marshal(cmd); err == nil {
+			if err2 := state.sendHelperCmd(0x03, j); err2 == nil {
+				return // enviado com sucesso ao subprocess em Session 1
+			}
+		}
+	}
+	// Fallback: injectInput local (Session 0 — não funciona cross-session, mantido para debug)
+	v, ok := rdpSessions.Load(sessionID)
+	if !ok {
+		return
+	}
+	sess := v.(*RDPSession)
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("[RDP] injectInput panic: %v", r)
+			}
+		}()
+		if sess.HDesk != 0 {
+			sendInputOnDesktop(sess.HDesk, inputType, data, sess)
+		} else {
+			injectInput(inputType, data, sess)
+		}
+	}()
+}
+
+func (a *Agent) stopRDPSession(sessionID string) {
+	if v, ok := rdpSessions.Load(sessionID); ok {
+		sess := v.(*RDPSession)
+		sess.Running = false
+		close(sess.StopChan)
+		rdpSessions.Delete(sessionID)
+	}
+}
+
+func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {
+	if v, ok := rdpSessions.Load(sessionID); ok {
+		v.(*RDPSession).MonitorIdx = monitorIdx
+	}
+	// Notificar subprocess para trocar o monitor capturado
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		state := v.(*captureHelperState)
+		cmd := map[string]interface{}{"monitor_idx": monitorIdx}
+		if j, err := json.Marshal(cmd); err == nil {
+			state.sendHelperCmd(0x04, j)
+		}
+	}
+}
+
+// windowsUpdatePopup exibe um popup de atualização com botões "Depois" e "Atualizar agora"
+// Retorna true se o usuário confirmou a atualização.
+
+// windowsUpdateToast mostra notificação no canto inferior direito.
+// Atualização automática ocorre em 60s mesmo sem interação.
+func windowsUpdateToast(currentVer, newVer, signalFile string) {
+	tmpFile := fmt.Sprintf(`C:\Windows\Temp\spektr_toast_%d.ps1`, time.Now().UnixNano())
+	defer os.Remove(tmpFile)
+
+	script := fmt.Sprintf(`# Spektr RMM — Toast de Atualização
+Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName WindowsBase
+
+[xml]$x = @"
+<Window xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+  Width='340' Height='110' WindowStyle='None' ResizeMode='NoResize'
+  AllowsTransparency='True' Background='Transparent'
+  Topmost='True' ShowInTaskbar='False'>
+  <Border Background='#1E293B' CornerRadius='12'
+          BorderBrush='#F59E0B' BorderThickness='1' Margin='4'>
+    <Border.Effect>
+      <DropShadowEffect ShadowDepth='3' Color='Black' Opacity='0.5' BlurRadius='8'/>
+    </Border.Effect>
+    <Grid Margin='14,12'>
+      <Grid.RowDefinitions>
+        <RowDefinition Height='Auto'/>
+        <RowDefinition Height='5'/>
+        <RowDefinition Height='Auto'/>
+        <RowDefinition Height='8'/>
+        <RowDefinition Height='Auto'/>
+      </Grid.RowDefinitions>
+      <StackPanel Grid.Row='0' Orientation='Horizontal'>
+        <TextBlock Text='Spektr RMM' FontSize='12' FontWeight='Bold' Foreground='#F59E0B'/>
+        <TextBlock Text=' — Atualizacao disponivel' FontSize='12' Foreground='#64748B'/>
+      </StackPanel>
+      <StackPanel Grid.Row='2'>
+        <TextBlock Foreground='#CBD5E1' FontSize='11'>
+          <Run Text='%s  →  %s'/>
+        </TextBlock>
+        <TextBlock Foreground='#64748B' FontSize='10' Margin='0,2,0,0' Text='Atualizando automaticamente...'/>
+      </StackPanel>
+      <StackPanel Grid.Row='4' Orientation='Horizontal'>
+        <Button Name='BtnNow' Content='Atualizar agora'
+          Background='#F59E0B' Foreground='#0A0F1E' BorderThickness='0'
+          Height='24' Padding='10,0' FontWeight='Bold' FontSize='11' Cursor='Hand'/>
+        <TextBlock Name='TxtTimer' Text='  60s' Foreground='#475569'
+          FontSize='11' VerticalAlignment='Center' Margin='8,0,0,0'/>
+      </StackPanel>
+    </Grid>
+  </Border>
+</Window>
+"@
+
+$r = New-Object System.Xml.XmlNodeReader $x
+$w = [System.Windows.Markup.XamlReader]::Load($r)
+
+# Posicionar canto inferior direito
+$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+$w.Left = $wa.Right - 356
+$w.Top  = $wa.Bottom - 128
+
+$secs = 60
+$dt = New-Object System.Windows.Threading.DispatcherTimer
+$dt.Interval = [TimeSpan]::FromSeconds(1)
+$dt.Add_Tick({
+    $secs--
+    $w.FindName('TxtTimer').Text = "  ${secs}s"
+    if ($secs -le 0) { $dt.Stop(); $w.Close() }
+})
+$dt.Start()
+
+$w.FindName('BtnNow').Add_Click({
+    $dt.Stop()
+    [System.IO.File]::WriteAllText('%s','now')
+    $w.Close()
+})
+
+$w.ShowDialog() | Out-Null
+`, currentVer, newVer, signalFile)
+
+	// Escrever com BOM UTF-8 para garantir encoding correto
+	bom := []byte{0xEF, 0xBB, 0xBF}
+	os.WriteFile(tmpFile, append(bom, []byte(script)...), 0600)
+
+	conSess, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	if conSess == 0xFFFFFFFF {
+		return
+	}
+
+	if tok, err := getSessionToken(conSess); err == nil {
+		desktopStr := "Winsta0\\Default"
+		deskPtr, _ := syscall.UTF16PtrFromString(desktopStr)
+		cmdStr := fmt.Sprintf(`powershell.exe -NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File "%s"`, tmpFile)
+		cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
+		var si STARTUPINFOW
+		si.Cb = uint32(unsafe.Sizeof(si))
+		si.Desktop = deskPtr
+		var pi PROC_INFO
+		if r3, _, _ := procCreateProcessAsUser.Call(
+			uintptr(tok), 0, uintptr(unsafe.Pointer(cmdPtr)),
+			0, 0, 0, 0x08000000, 0, 0,
+			uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
+		); r3 != 0 {
+			syscall.CloseHandle(tok)
+			syscall.CloseHandle(syscall.Handle(pi.Thread))
+			syscall.CloseHandle(syscall.Handle(pi.Process))
+		}
+		syscall.CloseHandle(tok)
+	}
+}
+
+func windowsMessageBox(message, title string) int {
+	// Exibe diálogo WPF com branding Spektr na sessão do usuário
+	tmpFile := fmt.Sprintf(`C:\Windows\Temp\spektr_popup_%d.ps1`, time.Now().UnixNano())
+	resFile := fmt.Sprintf(`C:\Windows\Temp\spektr_result_%d.txt`, time.Now().UnixNano())
+	defer os.Remove(tmpFile)
+	defer os.Remove(resFile)
+
+	// Sanitizar mensagem para XML
+	xmlMsg := strings.NewReplacer(
+		"&", "&amp;",
+		"<", "&lt;",
+		">", "&gt;",
+		`"`, "&quot;",
+		"\n", "&#10;",
+	).Replace(message)
+
+	script := `Add-Type -AssemblyName PresentationFramework
+Add-Type -AssemblyName PresentationCore
+[xml]$x = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  Title="` + title + `" Height="270" Width="440"
+  WindowStartupLocation="CenterScreen" Topmost="True"
+  ResizeMode="NoResize" Background="#0A0F1E" FontFamily="Segoe UI">
+  <Grid Margin="28,24,28,24">
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="14"/>
+      <RowDefinition Height="*"/>
+      <RowDefinition Height="20"/>
+      <RowDefinition Height="Auto"/>
+    </Grid.RowDefinitions>
+    <StackPanel Grid.Row="0" Orientation="Horizontal">
+      <Border Background="#F59E0B" Width="4" Margin="0,0,14,0" CornerRadius="2"/>
+      <StackPanel>
+        <TextBlock Text="Spektr RMM" FontSize="17" FontWeight="Bold" Foreground="#F59E0B"/>
+        <TextBlock Text="Solicitação de acesso remoto" FontSize="11" Foreground="#475569"/>
+      </StackPanel>
+    </StackPanel>
+    <Border Grid.Row="2" Background="#111827" CornerRadius="8" Padding="18,14">
+      <TextBlock Text="` + xmlMsg + `" Foreground="#CBD5E1" FontSize="13" TextWrapping="Wrap" LineHeight="22"/>
+    </Border>
+    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right">
+      <Button Name="BtnNo" Content="  Recusar  "
+        Background="#1E293B" Foreground="#94A3B8" BorderBrush="#334155" BorderThickness="1"
+        Height="38" MinWidth="110" Margin="0,0,10,0" FontSize="12" Cursor="Hand"/>
+      <Button Name="BtnYes" Content="  Autorizar  "
+        Background="#F59E0B" Foreground="#0A0F1E" BorderBrush="#F59E0B" BorderThickness="1"
+        Height="38" MinWidth="120" FontWeight="Bold" FontSize="12" Cursor="Hand"/>
+    </StackPanel>
+  </Grid>
+</Window>
+"@
+$r = New-Object System.Xml.XmlNodeReader $x
+$w = [System.Windows.Markup.XamlReader]::Load($r)
+$res = 7
+$w.FindName('BtnYes').Add_Click({ $script:res = 6; $w.Close() })
+$w.FindName('BtnNo').Add_Click({ $w.Close() })
+$w.ShowDialog() | Out-Null
+Set-Content -Path '` + resFile + `' -Value $res`
+
+	os.WriteFile(tmpFile, []byte(script), 0600)
+
+	// Usar getSessionToken para obter token do usuário (mesma abordagem do RDP)
+	conSess, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	if conSess != 0xFFFFFFFF {
+		if tok, err := getSessionToken(conSess); err == nil {
+			desktopStr := "Winsta0\\Default"
+			deskPtr, _ := syscall.UTF16PtrFromString(desktopStr)
+			cmdStr := fmt.Sprintf(`powershell.exe -NoProfile -WindowStyle Normal -ExecutionPolicy Bypass -File "%s"`, tmpFile)
+			cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
+			var si STARTUPINFOW
+			si.Cb = uint32(unsafe.Sizeof(si))
+			si.Desktop = deskPtr
+			var pi PROC_INFO
+			if r3, _, _ := procCreateProcessAsUser.Call(
+				uintptr(tok), 0, uintptr(unsafe.Pointer(cmdPtr)),
+				0, 0, 0, 0, 0, 0,
+				uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
+			); r3 != 0 {
+				syscall.CloseHandle(tok)
+				proc := syscall.Handle(pi.Process)
+				syscall.CloseHandle(syscall.Handle(pi.Thread))
+				syscall.WaitForSingleObject(proc, 60000)
+				syscall.CloseHandle(proc)
+				if data, err := os.ReadFile(resFile); err == nil {
+					var code int
+					fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &code)
+					return code
+				}
+				return 7
+			}
+			syscall.CloseHandle(tok)
+		}
+	}
+	// Fallback local (não aparece para o usuário, mas não crasha)
+	out, _ := exec.Command("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", tmpFile).Output()
+	var code int
+	fmt.Sscanf(strings.TrimSpace(string(out)), "%d", &code)
+	return code
+}
+
+// ── WMI source structs ─────────────────────────────────────────────────────
+type Win32_BIOS struct{ Manufacturer, SMBIOSBIOSVersion, SerialNumber, ReleaseDate string }
+type Win32_BaseBoard struct{ Manufacturer, Product, SerialNumber, Version string }
 type Win32_ComputerSystem struct {
-	Manufacturer string
-	Model        string
-	SystemType   string
-	PCSystemType uint16
+	Manufacturer, Model, SystemType, UserName string
+	PCSystemType                              uint16
 }
-
 type Win32_Processor struct {
-	Name                          string
-	Manufacturer                  string
-	ProcessorId                   string
-	NumberOfCores                 uint32
-	NumberOfLogicalProcessors     uint32
-	MaxClockSpeed                 uint32
-	CurrentClockSpeed             uint32
-	Architecture                  uint16
-	SocketDesignation             string
-	L2CacheSize                   uint32
-	L3CacheSize                   uint32
-	AddressWidth                  uint16
-	VirtualizationFirmwareEnabled bool
+	Name, Manufacturer, ProcessorId, SocketDesignation string
+	NumberOfCores, NumberOfLogicalProcessors           uint32
+	MaxClockSpeed, CurrentClockSpeed                   uint32
+	L2CacheSize, L3CacheSize                           uint32
+	Architecture, AddressWidth                         uint16
+	VirtualizationFirmwareEnabled                      bool
 }
-
 type Win32_PhysicalMemory struct {
-	BankLabel            string
-	DeviceLocator        string
-	Capacity             uint64
-	Speed                uint32
-	ConfiguredClockSpeed uint32
-	Manufacturer         string
-	SerialNumber         string
-	PartNumber           string
-	SMBIOSMemoryType     uint32
-	ConfiguredVoltage    uint32
-	FormFactor           uint16
-	DataWidth            uint16
-	TotalWidth           uint16
+	DeviceLocator, BankLabel, Manufacturer, SerialNumber, PartNumber string
+	Capacity                                                         uint64
+	Speed, ConfiguredClockSpeed                                      uint32
+	SMBIOSMemoryType                                                 uint32
+	FormFactor                                                       uint16
+	ConfiguredVoltage, DataWidth, TotalWidth                         uint32
 }
-
 type Win32_DiskDrive struct {
-	DeviceID         string
-	Model            string
-	SerialNumber     string
-	Size             uint64
-	InterfaceType    string
-	FirmwareRevision string
-	Partitions       uint32
+	DeviceID, Model, SerialNumber, FirmwareRevision, InterfaceType string
+	Size                                                           uint64
+	Partitions                                                     uint32
 }
-
 type MSFT_PhysicalDisk struct {
-	DeviceId     string
-	FriendlyName string
-	Manufacturer string
-	Model        string
-	Size         uint64
-	MediaType    uint16
-	BusType      uint16
-	SpindleSpeed uint32
-	HealthStatus uint16
+	FriendlyName, Manufacturer, Model string
+	Size                              uint64
+	MediaType, BusType                uint16
+	HealthStatus                      uint16
+	SpindleSpeed                      uint32
+	DeviceId                          string
 }
-
 type MSFT_StorageReliabilityCounter struct {
-	DeviceId         string
-	Temperature      uint8
-	PowerOnHours     uint32
-	Wear             uint8
-	ReadErrorsTotal  uint64
-	WriteErrorsTotal uint64
+	DeviceId                          string
+	Temperature, Wear                 uint8
+	PowerOnHours                      uint64
+	ReadErrorsTotal, WriteErrorsTotal uint64
 }
-
 type Win32_VideoController struct {
-	Name                        string
-	Caption                     string
-	AdapterRAM                  uint32
-	DriverVersion               string
-	VideoProcessor              string
-	PNPDeviceID                 string
-	CurrentHorizontalResolution uint32
-	CurrentVerticalResolution   uint32
-	CurrentRefreshRate          uint32
-	CurrentBitsPerPixel         uint32
-	AdapterDACType              string
-	Status                      string
+	Name, DriverVersion, VideoProcessor, PNPDeviceID, AdapterDACType, Status   string
+	AdapterRAM                                                                 uint64
+	CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate uint32
 }
-
 type Win32_NetworkAdapter struct {
-	Name            string
-	MACAddress      string
-	Manufacturer    string
-	Speed           uint64
-	AdapterType     string
-	NetConnectionID string
-	NetEnabled      bool
-	PhysicalAdapter bool
-	Description     string
-	AdapterTypeID   uint16
+	Name, Description, Manufacturer, MACAddress, AdapterType string
+	AdapterTypeID                                            uint16
+	Speed                                                    uint64
+	NetEnabled                                               bool
 }
-
 type Win32_NetworkAdapterConfiguration struct {
-	MACAddress           string
-	Description          string
-	IPAddress            []string
-	IPSubnet             []string
-	DefaultIPGateway     []string
-	DNSServerSearchOrder []string
-	DHCPEnabled          bool
-	DHCPServer           string
-	IPEnabled            bool
+	MACAddress, DHCPServer, Description    string
+	IPAddress, IPSubnet                    []string
+	DefaultIPGateway, DNSServerSearchOrder []string
+	DHCPEnabled                            bool
 }
-
-type Win32_SoundDevice struct {
-	Caption      string
-	Description  string
-	Manufacturer string
-	Name         string
-	Status       string
-	DeviceID     string
-}
-
+type Win32_SoundDevice struct{ Name, Manufacturer, Description, Status string }
 type Win32_DesktopMonitor struct {
-	Caption               string
-	Description           string
-	Name                  string
-	MonitorType           string
-	ScreenWidth           uint32
-	ScreenHeight          uint32
-	PixelsPerXLogicalInch uint32
-	PixelsPerYLogicalInch uint32
-	DeviceID              string
+	Name, MonitorType                            string
+	ScreenWidth, ScreenHeight                    uint32
+	PixelsPerXLogicalInch, PixelsPerYLogicalInch uint32
 }
 
+// ── Inventory result types ─────────────────────────────────────────────────
+type SystemInfo struct{ Manufacturer, Model, Type string }
+type BIOSInfo struct{ Manufacturer, Version, SerialNumber, ReleaseDate string }
+type BaseBoardInfo struct{ Manufacturer, Product, SerialNumber, Version string }
+type ChassisInfo struct{ Manufacturer, Type, SerialNumber, AssetTag string }
+type CPUInfo struct {
+	Name, Manufacturer, ProcessorId, Architecture, Socket string
+	Cores, LogicalCores                                   uint32
+	MaxClockMHz, CurrentClockMHz                          uint32
+	AddressWidth                                          uint16
+	L2CacheMB, L3CacheMB                                  float32
+	Virtualization                                        bool
+}
+type RAMSlot struct {
+	Slot, Bank, Manufacturer, SerialNumber, PartNumber, Type, FormFactor string
+	CapacityMB                                                           uint64
+	CapacityGB, VoltageV                                                 float64
+	SpeedMHz, ConfiguredMHz                                              uint32
+	ECC                                                                  bool
+}
+type DiskInfo struct {
+	DeviceID, Model, SerialNumber, Firmware, MediaType, BusType, HealthStatus, Manufacturer string
+	SizeGB                                                                                  float64
+	Partitions, SpindleRPM                                                                  uint32
+	TemperatureC, WearPct                                                                   uint8
+	PowerOnHours, ReadErrors, WriteErrors                                                   uint64
+}
+type DiskPartition struct {
+	DeviceID, Label, FileSystem, DriveType string
+	SizeGB, FreeGB, UsedGB, UsedPct        float64
+}
+type GPUInfo struct {
+	Name, DriverVersion, VideoProcessor, PNPDeviceID, AdapterDACType, Status, CurrentResolution string
+	VRAM_MB                                                                                     uint64
+	VRAM_GB                                                                                     float64
+}
+type NetworkAdapterInfo struct {
+	Name, Description, Manufacturer, MAC, AdapterType, Gateway string
+	IPs, Subnets, DNSServers                                   []string
+	SpeedMbps                                                  float64
+	Enabled, DHCPEnabled                                       bool
+}
+type AudioDevice struct{ Name, Manufacturer, Description, Status string }
+type MonitorInfoWMI struct {
+	Name, Type                    string
+	WidthPx, HeightPx, DPIX, DPIY uint32
+}
+
+// Win32_Battery source struct
 type Win32_Battery struct {
-	Description              string
-	EstimatedChargeRemaining uint16
-	EstimatedRunTime         uint32
-	BatteryStatus            uint16
-	DesignCapacity           uint32
-	FullChargeCapacity       uint32
-	Chemistry                uint16
+	Name, Description                                    string
+	EstimatedChargeRemaining                             uint16
+	EstimatedRunTime, DesignCapacity, FullChargeCapacity uint32
+	BatteryStatus, Chemistry                             uint16
 }
 
-type Win32_CDROMDrive struct {
-	Drive        string
-	Manufacturer string
-	Name         string
-	MediaType    string
-}
+// Win32_CDROMDrive source struct
+type Win32_CDROMDrive struct{ Name, Drive, Manufacturer, MediaType string }
 
+// Win32_Printer source struct
 type Win32_Printer struct {
-	Name       string
-	PortName   string
-	Default    bool
-	Network    bool
-	Shared     bool
-	ShareName  string
-	DriverName string
+	Name, DriverName, PortName string
+	Default, Network, Shared   bool
 }
 
-type Win32_OperatingSystem struct {
-	Caption        string
-	Version        string
-	OSArchitecture string
-	BuildNumber    string
-	RegisteredUser string
-}
-
-type Win32_PerfFormattedData_Tcpip_NetworkInterface struct {
-	Name                string
-	BytesSentPerSec     uint64
-	BytesReceivedPerSec uint64
-}
-
-type Win32_PerfFormattedData_PerfDisk_PhysicalDisk struct {
+// ── Licenciamento Windows ───────────────────────────────────────────────────
+type Win32_SoftwareLicensingProduct struct {
 	Name                 string
-	DiskReadBytesPersec  uint64
-	DiskWriteBytesPersec uint64
+	LicenseStatus        uint32
+	GracePeriodRemaining uint32
+	PartialProductKey    string
+	LicenseFamily        string
+	Description          string
 }
 
+type LicenseInfo struct {
+	ProductName    string `json:"product_name"`
+	LicenseStatus  uint32 `json:"license_status"`
+	StatusLabel    string `json:"status_label"`
+	StatusColor    string `json:"status_color"`
+	PartialKey     string `json:"partial_key"`
+	LicenseFamily  string `json:"license_family"`
+	GraceRemaining uint32 `json:"grace_remaining_minutes"`
+	GraceDays      int    `json:"grace_remaining_days"`
+	Description    string `json:"description"`
+	ActivationType string `json:"activation_type"`
+}
+
+// Win32_OperatingSystem source struct
+type Win32_OperatingSystem struct {
+	Caption, Version, OSArchitecture, BuildNumber, RegisteredUser string
+}
+
+// Win32 perf structs
 type Win32_PerfFormattedData_PerfOS_Processor struct {
 	Name                 string
 	PercentProcessorTime uint64
 }
-
 type Win32_LogicalDisk struct {
-	DeviceID   string
-	Size       uint64
-	FreeSpace  uint64
-	FileSystem string
-	VolumeName string
+	DeviceID        string
+	Size, FreeSpace uint64
+}
+type Win32_PerfFormattedData_Tcpip_NetworkInterface struct {
+	Name                                 string
+	BytesSentPerSec, BytesReceivedPerSec uint64
+}
+type Win32_PerfFormattedData_PerfDisk_PhysicalDisk struct {
+	Name                                      string
+	DiskReadBytesPersec, DiskWriteBytesPersec uint64
 }
 
-// ══════════════════════════════════════════════════════════════
-// DATA MODELS
-// ══════════════════════════════════════════════════════════════
-
-type SystemInfo struct {
-	Manufacturer string `json:"manufacturer"`
-	Model        string `json:"model"`
-	Type         string `json:"type"`
-}
-type BIOSInfo struct {
-	Manufacturer string `json:"manufacturer"`
-	Version      string `json:"version"`
-	SerialNumber string `json:"serial_number"`
-	ReleaseDate  string `json:"release_date"`
-}
-type BaseBoardInfo struct {
-	Manufacturer string `json:"manufacturer"`
-	Product      string `json:"product"`
-	SerialNumber string `json:"serial_number"`
-	Version      string `json:"version"`
-}
-type ChassisInfo struct {
-	Manufacturer string `json:"manufacturer"`
-	Type         string `json:"type"`
-	SerialNumber string `json:"serial_number"`
-	AssetTag     string `json:"asset_tag"`
-}
-
-type CPUInfo struct {
-	Name            string  `json:"name"`
-	Manufacturer    string  `json:"manufacturer"`
-	ProcessorId     string  `json:"processor_id"`
-	Cores           uint32  `json:"cores"`
-	LogicalCores    uint32  `json:"logical_cores"`
-	MaxClockMHz     uint32  `json:"max_clock_mhz"`
-	CurrentClockMHz uint32  `json:"current_clock_mhz"`
-	Architecture    string  `json:"architecture"`
-	AddressWidth    uint16  `json:"address_width"`
-	Socket          string  `json:"socket"`
-	L2CacheMB       float32 `json:"l2_cache_mb"`
-	L3CacheMB       float32 `json:"l3_cache_mb"`
-	Virtualization  bool    `json:"virtualization"`
-}
-
-type RAMSlot struct {
-	Slot          string  `json:"slot"`
-	Bank          string  `json:"bank"`
-	CapacityMB    uint64  `json:"capacity_mb"`
-	CapacityGB    float64 `json:"capacity_gb"`
-	SpeedMHz      uint32  `json:"speed_mhz"`
-	ConfiguredMHz uint32  `json:"configured_mhz"`
-	Manufacturer  string  `json:"manufacturer"`
-	SerialNumber  string  `json:"serial_number"`
-	PartNumber    string  `json:"part_number"`
-	Type          string  `json:"type"`
-	FormFactor    string  `json:"form_factor"`
-	VoltageV      float64 `json:"voltage_v"`
-	ECC           bool    `json:"ecc"`
-}
-
-type DiskPartition struct {
-	Letter     string  `json:"letter"`
-	SizeGB     float64 `json:"size_gb"`
-	FreeGB     float64 `json:"free_gb"`
-	UsedPct    float64 `json:"used_pct"`
-	FileSystem string  `json:"file_system"`
-	Label      string  `json:"label"`
-}
-
-type DiskInfo struct {
-	DeviceID     string          `json:"device_id"`
-	Model        string          `json:"model"`
-	Manufacturer string          `json:"manufacturer"`
-	SerialNumber string          `json:"serial_number"`
-	SizeGB       float64         `json:"size_gb"`
-	MediaType    string          `json:"media_type"`
-	BusType      string          `json:"bus_type"`
-	SpindleRPM   uint32          `json:"spindle_rpm"`
-	Partitions   uint32          `json:"partitions"`
-	Firmware     string          `json:"firmware"`
-	HealthStatus string          `json:"health_status"`
-	TemperatureC uint8           `json:"temperature_c"`
-	PowerOnHours uint32          `json:"power_on_hours"`
-	WearPct      uint8           `json:"wear_pct"`
-	ReadErrors   uint64          `json:"read_errors"`
-	WriteErrors  uint64          `json:"write_errors"`
-	Volumes      []DiskPartition `json:"volumes"`
-}
-
-type GPUInfo struct {
-	Name              string  `json:"name"`
-	VRAM_MB           uint32  `json:"vram_mb"`
-	VRAM_GB           float64 `json:"vram_gb"`
-	DriverVersion     string  `json:"driver_version"`
-	VideoProcessor    string  `json:"video_processor"`
-	PNPDeviceID       string  `json:"pnp_device_id"`
-	CurrentResolution string  `json:"current_resolution"`
-	AdapterDACType    string  `json:"adapter_dac_type"`
-	Status            string  `json:"status"`
-}
-
-type NetworkAdapterInfo struct {
-	Name         string   `json:"name"`
-	Description  string   `json:"description"`
-	Manufacturer string   `json:"manufacturer"`
-	MAC          string   `json:"mac"`
-	AdapterType  string   `json:"adapter_type"`
-	SpeedMbps    float64  `json:"speed_mbps"`
-	IPs          []string `json:"ips"`
-	Subnets      []string `json:"subnets"`
-	Gateway      string   `json:"gateway"`
-	DNSServers   []string `json:"dns_servers"`
-	DHCPEnabled  bool     `json:"dhcp_enabled"`
-	Enabled      bool     `json:"enabled"`
-}
-
-type AudioDevice struct {
-	Name         string `json:"name"`
-	Manufacturer string `json:"manufacturer"`
-	Description  string `json:"description"`
-	Status       string `json:"status"`
-}
-type MonitorInfo struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	WidthPx  uint32 `json:"width_px"`
-	HeightPx uint32 `json:"height_px"`
-	DPIX     uint32 `json:"dpi_x"`
-	DPIY     uint32 `json:"dpi_y"`
-}
-type OpticalDrive struct {
-	Name         string `json:"name"`
-	Drive        string `json:"drive"`
-	Manufacturer string `json:"manufacturer"`
-	MediaType    string `json:"media_type"`
-}
-type PrinterInfo struct {
-	Name    string `json:"name"`
-	Driver  string `json:"driver"`
-	Port    string `json:"port"`
-	Default bool   `json:"default"`
-	Network bool   `json:"network"`
-	Shared  bool   `json:"shared"`
-}
-type SoftwareEntry struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Publisher   string `json:"publisher"`
-	InstallDate string `json:"install_date"`
-}
-
+// BatteryInfo result type (full)
 type BatteryInfo struct {
-	Description string  `json:"description"`
-	ChargePct   uint16  `json:"charge_pct"`
-	StatusText  string  `json:"status"`
-	RuntimeMin  uint32  `json:"runtime_minutes"`
-	DesignMWh   uint32  `json:"design_capacity_mwh"`
-	FullMWh     uint32  `json:"full_capacity_mwh"`
-	HealthPct   float64 `json:"health_pct"`
-	Chemistry   string  `json:"chemistry"`
+	Name, Description, StatusText, Chemistry string
+	ChargePct                                uint16
+	RuntimeMin, DesignMWh, FullMWh           uint32
+	HealthPct                                float64
 }
 
+// Updated OpticalDrive with Drive + Manufacturer
+type OpticalDrive struct{ Name, Drive, Manufacturer, MediaType, DeviceID string }
+
+// Updated PrinterInfo with all fields
+type PrinterInfo struct {
+	Name, Driver, Port, Status string
+	Default, Network, Shared   bool
+}
+
+// Updated SoftwareEntry
+// LoginEntry
+type SoftwareEntry struct {
+	Name, Version, Publisher, InstallDate string
+	SizeKB                                uint32
+}
+
+type LoginEntry struct {
+	User string
+	Time time.Time
+	Type string
+}
+
+// HardwareInventory — full payload sent to backend
 type HardwareInventory struct {
-	AgentVersion   string               `json:"agent_version"`
-	CollectedAt    time.Time            `json:"collected_at"`
-	Hostname       string               `json:"hostname"`
-	OS             string               `json:"os"`
-	OSVersion      string               `json:"os_version"`
-	OSArch         string               `json:"os_arch"`
-	OSBuild        string               `json:"os_build"`
-	RegisteredUser string               `json:"registered_user"`
-	System         SystemInfo           `json:"system"`
-	BIOS           BIOSInfo             `json:"bios"`
-	BaseBoard      BaseBoardInfo        `json:"baseboard"`
-	Chassis        ChassisInfo          `json:"chassis"`
-	CPU            CPUInfo              `json:"cpu"`
-	RAM            []RAMSlot            `json:"ram"`
-	TotalRAM_MB    uint64               `json:"total_ram_mb"`
-	TotalRAM_GB    float64              `json:"total_ram_gb"`
-	Disks          []DiskInfo           `json:"disks"`
-	GPUs           []GPUInfo            `json:"gpus"`
-	Network        []NetworkAdapterInfo `json:"network"`
-	Audio          []AudioDevice        `json:"audio"`
-	Monitors       []MonitorInfo        `json:"monitors"`
-	Battery        *BatteryInfo         `json:"battery,omitempty"`
-	OpticalDrives  []OpticalDrive       `json:"optical_drives"`
-	Printers       []PrinterInfo        `json:"printers"`
-	Software       []SoftwareEntry      `json:"software"`
-	HardwareHash   string               `json:"hardware_hash"`
-	PrevHash       string               `json:"prev_hash,omitempty"`
-	HashChanged    bool                 `json:"hash_changed"`
+	AgentVersion, Hostname, OS, OSVersion, OSArch, OSBuild, RegisteredUser string
+	System                                                                 SystemInfo
+	BIOS                                                                   BIOSInfo
+	BaseBoard                                                              BaseBoardInfo
+	Chassis                                                                ChassisInfo
+	CPU                                                                    CPUInfo
+	RAM                                                                    []RAMSlot
+	TotalRAM_MB                                                            uint64
+	TotalRAM_GB                                                            float64
+	Disks                                                                  []DiskInfo
+	Volumes                                                                []DiskPartition
+	GPUs                                                                   []GPUInfo
+	Network                                                                []NetworkAdapterInfo
+	Audio                                                                  []AudioDevice
+	Monitors                                                               []MonitorInfoWMI
+	Battery                                                                *BatteryInfo
+	OpticalDrives                                                          []OpticalDrive
+	Printers                                                               []PrinterInfo
+	Software                                                               []SoftwareEntry
+	Geo                                                                    *GeoInfo
+	License                                                                *LicenseInfo
+	HardwareHash, PrevHash                                                 string
+	HashChanged                                                            bool
+	CollectedAt                                                            time.Time
 }
 
+// Telemetry snapshot
 type Telemetry struct {
-	MachineID       string             `json:"machine_id"`
-	Timestamp       time.Time          `json:"timestamp"`
-	CPUUsagePct     float64            `json:"cpu_usage_pct"`
-	RAMUsedMB       uint64             `json:"ram_used_mb"`
-	RAMTotalMB      uint64             `json:"ram_total_mb"`
-	RAMUsagePct     float64            `json:"ram_usage_pct"`
-	DiskVolumes     map[string]float64 `json:"disk_usage_pct"`
-	NetworkSentKbps float64            `json:"net_sent_kbps"`
-	NetworkRecvKbps float64            `json:"net_recv_kbps"`
-	DiskReadMbps    float64            `json:"disk_read_mbps"`
-	DiskWriteMbps   float64            `json:"disk_write_mbps"`
-	UptimeHours     float64            `json:"uptime_hours"`
-	BatteryPct      *uint16            `json:"battery_pct,omitempty"`
+	MachineID, CurrentUser           string
+	Timestamp                        time.Time
+	CPUUsagePct, RAMUsagePct         float64
+	RAMTotalMB, RAMUsedMB            uint64
+	NetworkSentKbps, NetworkRecvKbps float64
+	DiskReadMbps, DiskWriteMbps      float64
+	DiskVolumes                      map[string]float64
+	BatteryPct                       *uint16
+	LastLogins                       []LoginEntry
 }
 
-// ══════════════════════════════════════════════════════════════
-// HELPERS
-// ══════════════════════════════════════════════════════════════
+// GeoInfo
+type GeoInfo struct {
+	Source, PublicIP, City, Region, Country, CountryCode, ISP string
+	Latitude, Longitude                                       float64
+}
 
 func clean(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\x00", "")) }
 
-// ══════════════════════════════════════════════════════════════
-// WMI QUERIES
-// ══════════════════════════════════════════════════════════════
+// ── WMI queries ───────────────────────────────────────────────
 
 func querySystem() SystemInfo {
 	var r []Win32_ComputerSystem
@@ -498,10 +1710,9 @@ func querySystem() SystemInfo {
 	if len(r) == 0 {
 		return SystemInfo{}
 	}
-	typeMap := map[uint16]string{1: "Desktop", 2: "Laptop/Mobile", 3: "Workstation", 4: "Server"}
-	return SystemInfo{Manufacturer: clean(r[0].Manufacturer), Model: clean(r[0].Model), Type: typeMap[r[0].PCSystemType]}
+	m := map[uint16]string{1: "Desktop", 2: "Laptop/Mobile", 3: "Workstation", 4: "Server"}
+	return SystemInfo{Manufacturer: clean(r[0].Manufacturer), Model: clean(r[0].Model), Type: m[r[0].PCSystemType]}
 }
-
 func queryBIOS() BIOSInfo {
 	var r []Win32_BIOS
 	wmi.Query("SELECT * FROM Win32_BIOS", &r)
@@ -510,7 +1721,6 @@ func queryBIOS() BIOSInfo {
 	}
 	return BIOSInfo{Manufacturer: clean(r[0].Manufacturer), Version: clean(r[0].SMBIOSBIOSVersion), SerialNumber: clean(r[0].SerialNumber), ReleaseDate: r[0].ReleaseDate}
 }
-
 func queryBaseBoard() BaseBoardInfo {
 	var r []Win32_BaseBoard
 	wmi.Query("SELECT * FROM Win32_BaseBoard", &r)
@@ -519,22 +1729,15 @@ func queryBaseBoard() BaseBoardInfo {
 	}
 	return BaseBoardInfo{Manufacturer: clean(r[0].Manufacturer), Product: clean(r[0].Product), SerialNumber: clean(r[0].SerialNumber), Version: clean(r[0].Version)}
 }
-
 func queryChassis() ChassisInfo {
-	// Struct local sem ChassisTypes para evitar panic de tipo
-	type Enc struct {
-		Manufacturer   string
-		SerialNumber   string
-		SMBIOSAssetTag string
-	}
+	type Enc struct{ Manufacturer, SerialNumber, SMBIOSAssetTag string }
 	var r []Enc
-	wmi.Query("SELECT Manufacturer, SerialNumber, SMBIOSAssetTag FROM Win32_SystemEnclosure", &r)
+	wmi.Query("SELECT Manufacturer,SerialNumber,SMBIOSAssetTag FROM Win32_SystemEnclosure", &r)
 	if len(r) == 0 {
 		return ChassisInfo{}
 	}
 	return ChassisInfo{Manufacturer: clean(r[0].Manufacturer), Type: "Desktop", SerialNumber: clean(r[0].SerialNumber), AssetTag: clean(r[0].SMBIOSAssetTag)}
 }
-
 func queryCPU() CPUInfo {
 	var r []Win32_Processor
 	wmi.Query("SELECT * FROM Win32_Processor", &r)
@@ -542,28 +1745,19 @@ func queryCPU() CPUInfo {
 		return CPUInfo{}
 	}
 	p := r[0]
-	archMap := map[uint16]string{0: "x86", 5: "ARM", 9: "x64", 12: "ARM64"}
-	arch := archMap[p.Architecture]
+	arch := map[uint16]string{0: "x86", 5: "ARM", 9: "x64", 12: "ARM64"}[p.Architecture]
 	if arch == "" {
 		arch = "Unknown"
 	}
-	return CPUInfo{
-		Name: clean(p.Name), Manufacturer: clean(p.Manufacturer), ProcessorId: clean(p.ProcessorId),
-		Cores: p.NumberOfCores, LogicalCores: p.NumberOfLogicalProcessors,
-		MaxClockMHz: p.MaxClockSpeed, CurrentClockMHz: p.CurrentClockSpeed,
-		Architecture: arch, AddressWidth: p.AddressWidth, Socket: clean(p.SocketDesignation),
-		L2CacheMB: float32(p.L2CacheSize) / 1024, L3CacheMB: float32(p.L3CacheSize) / 1024,
-		Virtualization: p.VirtualizationFirmwareEnabled,
-	}
+	return CPUInfo{Name: clean(p.Name), Manufacturer: clean(p.Manufacturer), ProcessorId: clean(p.ProcessorId), Cores: p.NumberOfCores, LogicalCores: p.NumberOfLogicalProcessors, MaxClockMHz: p.MaxClockSpeed, CurrentClockMHz: p.CurrentClockSpeed, Architecture: arch, AddressWidth: p.AddressWidth, Socket: clean(p.SocketDesignation), L2CacheMB: float32(p.L2CacheSize) / 1024, L3CacheMB: float32(p.L3CacheSize) / 1024, Virtualization: p.VirtualizationFirmwareEnabled}
 }
-
 func queryRAM() ([]RAMSlot, uint64) {
 	var r []Win32_PhysicalMemory
 	wmi.Query("SELECT * FROM Win32_PhysicalMemory", &r)
 	typeMap := map[uint32]string{20: "DDR", 21: "DDR2", 24: "DDR3", 26: "DDR4", 29: "LPDDR3", 30: "LPDDR4", 34: "DDR5", 35: "LPDDR4", 36: "LPDDR5"}
 	ffMap := map[uint16]string{7: "SIMM", 8: "DIMM", 9: "TSOP", 12: "SO-DIMM", 13: "SRIMM"}
 	var total uint64
-	slots := make([]RAMSlot, 0, len(r))
+	slots := make([]RAMSlot, 0)
 	for _, m := range r {
 		capMB := m.Capacity / (1024 * 1024)
 		total += capMB
@@ -579,24 +1773,15 @@ func queryRAM() ([]RAMSlot, uint64) {
 		if cfg == 0 {
 			cfg = m.Speed
 		}
-		slots = append(slots, RAMSlot{
-			Slot: clean(m.DeviceLocator), Bank: clean(m.BankLabel),
-			CapacityMB: capMB, CapacityGB: float64(capMB) / 1024,
-			SpeedMHz: m.Speed, ConfiguredMHz: cfg,
-			Manufacturer: clean(m.Manufacturer), SerialNumber: clean(m.SerialNumber), PartNumber: clean(m.PartNumber),
-			Type: mt, FormFactor: ff, VoltageV: float64(m.ConfiguredVoltage) / 1000.0,
-			ECC: m.DataWidth == 72 || m.TotalWidth == 72,
-		})
+		slots = append(slots, RAMSlot{Slot: clean(m.DeviceLocator), Bank: clean(m.BankLabel), CapacityMB: capMB, CapacityGB: float64(capMB) / 1024, SpeedMHz: m.Speed, ConfiguredMHz: cfg, Manufacturer: clean(m.Manufacturer), SerialNumber: clean(m.SerialNumber), PartNumber: clean(m.PartNumber), Type: mt, FormFactor: ff, VoltageV: float64(m.ConfiguredVoltage) / 1000, ECC: m.DataWidth == 72 || m.TotalWidth == 72})
 	}
 	return slots, total
 }
-
 func queryDisks() []DiskInfo {
 	var drives []Win32_DiskDrive
 	if err := wmi.Query("SELECT * FROM Win32_DiskDrive", &drives); err != nil {
 		return nil
 	}
-
 	var physDisks []MSFT_PhysicalDisk
 	wmi.QueryNamespace("SELECT * FROM MSFT_PhysicalDisk", &physDisks, "root/Microsoft/Windows/Storage")
 	physMap := make(map[string]MSFT_PhysicalDisk)
@@ -604,23 +1789,18 @@ func queryDisks() []DiskInfo {
 		physMap[clean(pd.FriendlyName)] = pd
 		physMap[clean(pd.Model)] = pd
 	}
-
 	var smart []MSFT_StorageReliabilityCounter
 	wmi.QueryNamespace("SELECT * FROM MSFT_StorageReliabilityCounter", &smart, "root/Microsoft/Windows/Storage")
 	smartMap := make(map[string]MSFT_StorageReliabilityCounter)
 	for _, s := range smart {
 		smartMap[s.DeviceId] = s
 	}
-
 	busMap := map[uint16]string{3: "ATA", 7: "USB", 10: "SAS", 11: "SATA", 17: "NVMe"}
 	healthMap := map[uint16]string{0: "Healthy", 1: "Warning", 2: "Unhealthy"}
-
-	disks := make([]DiskInfo, 0, len(drives))
+	disks := make([]DiskInfo, 0)
 	for _, d := range drives {
 		model := clean(d.Model)
-		di := DiskInfo{DeviceID: d.DeviceID, Model: model, SerialNumber: clean(d.SerialNumber),
-			SizeGB: float64(d.Size) / 1_073_741_824, Firmware: clean(d.FirmwareRevision),
-			Partitions: d.Partitions, HealthStatus: "Healthy", MediaType: "Unknown", BusType: clean(d.InterfaceType)}
+		di := DiskInfo{DeviceID: d.DeviceID, Model: model, SerialNumber: clean(d.SerialNumber), SizeGB: float64(d.Size) / 1_073_741_824, Firmware: clean(d.FirmwareRevision), Partitions: d.Partitions, HealthStatus: "Healthy", MediaType: "Unknown", BusType: clean(d.InterfaceType)}
 		if pd, ok := physMap[model]; ok {
 			di.Manufacturer = clean(pd.Manufacturer)
 			di.SpindleRPM = pd.SpindleSpeed
@@ -634,10 +1814,10 @@ func queryDisks() []DiskInfo {
 					di.MediaType = "SSD"
 				}
 			}
-			if bt, ok := busMap[pd.BusType]; ok {
+			if bt, ok2 := busMap[pd.BusType]; ok2 {
 				di.BusType = bt
 			}
-			if h, ok := healthMap[pd.HealthStatus]; ok {
+			if h, ok2 := healthMap[pd.HealthStatus]; ok2 {
 				di.HealthStatus = h
 			}
 		}
@@ -658,23 +1838,92 @@ func queryDisks() []DiskInfo {
 	}
 	return disks
 }
-
+func queryVolumes() []DiskPartition {
+	// Use Win32 API directly — 100% reliable, no WMI/PowerShell dependency
+	mask, _, _ := procGetLogicalDrives.Call()
+	if mask == 0 {
+		return nil
+	}
+	var vols []DiskPartition
+	for i := 0; i < 26; i++ {
+		if mask&(1<<uint(i)) == 0 {
+			continue
+		}
+		driveLetter := string(rune('A'+i)) + ":\\"
+		drivePtr, _ := syscall.UTF16PtrFromString(driveLetter)
+		driveType, _, _ := procGetDriveTypeW.Call(uintptr(unsafe.Pointer(drivePtr)))
+		// 1=no root, 2=removable, 3=fixed, 4=remote, 5=cdrom, 6=ramdisk
+		if driveType == 1 {
+			continue
+		}
+		var freeToCaller, totalBytes, totalFreeBytes uint64
+		procGetDiskFreeSpaceExW.Call(
+			uintptr(unsafe.Pointer(drivePtr)),
+			uintptr(unsafe.Pointer(&freeToCaller)),
+			uintptr(unsafe.Pointer(&totalBytes)),
+			uintptr(unsafe.Pointer(&totalFreeBytes)),
+		)
+		if totalBytes == 0 {
+			continue // no media (empty CD, etc.)
+		}
+		volName := make([]uint16, 261)
+		fsName := make([]uint16, 261)
+		procGetVolumeInformationW.Call(
+			uintptr(unsafe.Pointer(drivePtr)),
+			uintptr(unsafe.Pointer(&volName[0])), 261,
+			0, 0, 0,
+			uintptr(unsafe.Pointer(&fsName[0])), 261,
+		)
+		label := syscall.UTF16ToString(volName)
+		fs := clean(syscall.UTF16ToString(fsName))
+		if label == "" {
+			switch driveType {
+			case 2:
+				label = "Removível"
+			case 4:
+				label = "Rede"
+			case 5:
+				label = "CD/DVD"
+			default:
+				label = strings.TrimSuffix(driveLetter, "\\")
+			}
+		}
+		dtypes := map[uintptr]string{2: "removivel", 3: "local", 4: "rede", 5: "cdrom", 6: "ramdisk"}
+		dtype := dtypes[driveType]
+		if dtype == "" {
+			dtype = "local"
+		}
+		sizeGB := float64(totalBytes) / 1_073_741_824
+		freeGB := float64(freeToCaller) / 1_073_741_824
+		usedGB := sizeGB - freeGB
+		usedPct := 0.0
+		if sizeGB > 0 {
+			usedPct = usedGB / sizeGB * 100
+		}
+		vols = append(vols, DiskPartition{
+			DeviceID:   strings.TrimSuffix(driveLetter, "\\"),
+			Label:      clean(label),
+			FileSystem: fs,
+			DriveType:  dtype,
+			SizeGB:     sizeGB,
+			FreeGB:     freeGB,
+			UsedGB:     usedGB,
+			UsedPct:    usedPct,
+		})
+	}
+	log.Printf("[VOL] queryVolumes found %d drives", len(vols))
+	return vols
+}
 func queryGPUs() []GPUInfo {
 	var r []Win32_VideoController
 	wmi.Query("SELECT * FROM Win32_VideoController", &r)
-	gpus := make([]GPUInfo, 0, len(r))
+	gpus := make([]GPUInfo, 0)
 	for _, g := range r {
 		vramMB := g.AdapterRAM / (1024 * 1024)
-		gpus = append(gpus, GPUInfo{
-			Name: clean(g.Name), VRAM_MB: vramMB, VRAM_GB: float64(vramMB) / 1024,
-			DriverVersion: clean(g.DriverVersion), VideoProcessor: clean(g.VideoProcessor),
-			PNPDeviceID: clean(g.PNPDeviceID), AdapterDACType: clean(g.AdapterDACType), Status: clean(g.Status),
-			CurrentResolution: fmt.Sprintf("%dx%d@%dHz %dbit", g.CurrentHorizontalResolution, g.CurrentVerticalResolution, g.CurrentRefreshRate, g.CurrentBitsPerPixel),
-		})
+		gpus = append(gpus, GPUInfo{Name: clean(g.Name), VRAM_MB: vramMB, VRAM_GB: float64(vramMB) / 1024, DriverVersion: clean(g.DriverVersion), VideoProcessor: clean(g.VideoProcessor), PNPDeviceID: clean(g.PNPDeviceID), AdapterDACType: clean(g.AdapterDACType), Status: clean(g.Status), CurrentResolution: fmt.Sprintf("%dx%d@%dHz", g.CurrentHorizontalResolution, g.CurrentVerticalResolution, g.CurrentRefreshRate)})
 	}
 	return gpus
 }
-
 func queryNetwork() []NetworkAdapterInfo {
 	var adapters []Win32_NetworkAdapter
 	wmi.Query("SELECT * FROM Win32_NetworkAdapter WHERE PhysicalAdapter=TRUE", &adapters)
@@ -686,18 +1935,15 @@ func queryNetwork() []NetworkAdapterInfo {
 			cfgMap[c.MACAddress] = c
 		}
 	}
-	adapterTypeMap := map[uint16]string{0: "Ethernet", 71: "Wi-Fi"}
 	result := make([]NetworkAdapterInfo, 0)
 	for _, a := range adapters {
 		if clean(a.MACAddress) == "" {
 			continue
 		}
-		at := adapterTypeMap[a.AdapterTypeID]
+		at := map[uint16]string{0: "Ethernet", 71: "Wi-Fi"}[a.AdapterTypeID]
 		if at == "" {
-			if strings.Contains(strings.ToLower(a.Description), "wireless") || strings.Contains(strings.ToLower(a.Name), "wi-fi") {
+			if strings.Contains(strings.ToLower(a.Description), "wireless") {
 				at = "Wi-Fi"
-			} else if strings.Contains(strings.ToLower(a.Description), "bluetooth") {
-				at = "Bluetooth"
 			} else {
 				at = clean(a.AdapterType)
 			}
@@ -716,30 +1962,27 @@ func queryNetwork() []NetworkAdapterInfo {
 	}
 	return result
 }
-
 func queryAudio() []AudioDevice {
 	var r []Win32_SoundDevice
 	wmi.Query("SELECT * FROM Win32_SoundDevice", &r)
-	devices := make([]AudioDevice, 0, len(r))
+	out := make([]AudioDevice, 0)
 	for _, d := range r {
-		devices = append(devices, AudioDevice{Name: clean(d.Name), Manufacturer: clean(d.Manufacturer), Description: clean(d.Description), Status: clean(d.Status)})
+		out = append(out, AudioDevice{Name: clean(d.Name), Manufacturer: clean(d.Manufacturer), Description: clean(d.Description), Status: clean(d.Status)})
 	}
-	return devices
+	return out
 }
-
-func queryMonitors() []MonitorInfo {
+func queryMonitors() []MonitorInfoWMI {
 	var r []Win32_DesktopMonitor
 	wmi.Query("SELECT * FROM Win32_DesktopMonitor", &r)
-	monitors := make([]MonitorInfo, 0)
+	out := make([]MonitorInfoWMI, 0)
 	for _, m := range r {
 		if m.ScreenWidth == 0 {
 			continue
 		}
-		monitors = append(monitors, MonitorInfo{Name: clean(m.Name), Type: clean(m.MonitorType), WidthPx: m.ScreenWidth, HeightPx: m.ScreenHeight, DPIX: m.PixelsPerXLogicalInch, DPIY: m.PixelsPerYLogicalInch})
+		out = append(out, MonitorInfoWMI{Name: clean(m.Name), Type: clean(m.MonitorType), WidthPx: m.ScreenWidth, HeightPx: m.ScreenHeight, DPIX: m.PixelsPerXLogicalInch, DPIY: m.PixelsPerYLogicalInch})
 	}
-	return monitors
+	return out
 }
-
 func queryBattery() *BatteryInfo {
 	var r []Win32_Battery
 	wmi.Query("SELECT * FROM Win32_Battery", &r)
@@ -747,46 +1990,39 @@ func queryBattery() *BatteryInfo {
 		return nil
 	}
 	b := r[0]
-	statusMap := map[uint16]string{1: "Discharging", 2: "Charging (AC)", 3: "Fully Charged", 4: "Low", 5: "Critical"}
-	chemMap := map[uint16]string{3: "Lead Acid", 6: "NiMH", 7: "Li-Ion", 9: "Lithium Polymer"}
 	hp := 0.0
 	if b.DesignCapacity > 0 {
 		hp = float64(b.FullChargeCapacity) / float64(b.DesignCapacity) * 100
 	}
-	return &BatteryInfo{Description: clean(b.Description), ChargePct: b.EstimatedChargeRemaining, StatusText: statusMap[b.BatteryStatus], RuntimeMin: b.EstimatedRunTime, DesignMWh: b.DesignCapacity, FullMWh: b.FullChargeCapacity, HealthPct: hp, Chemistry: chemMap[b.Chemistry]}
+	return &BatteryInfo{Description: clean(b.Description), ChargePct: b.EstimatedChargeRemaining, StatusText: map[uint16]string{1: "Discharging", 2: "Charging", 3: "Full", 4: "Low", 5: "Critical"}[b.BatteryStatus], RuntimeMin: b.EstimatedRunTime, DesignMWh: b.DesignCapacity, FullMWh: b.FullChargeCapacity, HealthPct: hp, Chemistry: map[uint16]string{3: "Lead Acid", 6: "NiMH", 7: "Li-Ion", 9: "LiPoly"}[b.Chemistry]}
 }
-
 func queryOpticalDrives() []OpticalDrive {
 	var r []Win32_CDROMDrive
 	wmi.Query("SELECT * FROM Win32_CDROMDrive", &r)
-	drives := make([]OpticalDrive, 0, len(r))
+	out := make([]OpticalDrive, 0)
 	for _, d := range r {
-		drives = append(drives, OpticalDrive{Name: clean(d.Name), Drive: clean(d.Drive), Manufacturer: clean(d.Manufacturer), MediaType: clean(d.MediaType)})
+		out = append(out, OpticalDrive{Name: clean(d.Name), Drive: clean(d.Drive), Manufacturer: clean(d.Manufacturer), MediaType: clean(d.MediaType)})
 	}
-	return drives
+	return out
 }
-
 func queryPrinters() []PrinterInfo {
 	var r []Win32_Printer
 	wmi.Query("SELECT * FROM Win32_Printer", &r)
-	printers := make([]PrinterInfo, 0, len(r))
+	out := make([]PrinterInfo, 0)
 	for _, p := range r {
-		printers = append(printers, PrinterInfo{Name: clean(p.Name), Driver: clean(p.DriverName), Port: clean(p.PortName), Default: p.Default, Network: p.Network, Shared: p.Shared})
+		out = append(out, PrinterInfo{Name: clean(p.Name), Driver: clean(p.DriverName), Port: clean(p.PortName), Default: p.Default, Network: p.Network, Shared: p.Shared})
 	}
-	return printers
+	return out
 }
-
 func querySoftware() []SoftwareEntry {
-	// HKLM + HKCU para capturar todos os softwares instalados
-	type regQuery struct {
+	type rq struct {
 		hive registry.Key
 		path string
 	}
-	paths := []regQuery{
+	paths := []rq{
 		{registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`},
 		{registry.LOCAL_MACHINE, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`},
 		{registry.CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`},
-		{registry.CURRENT_USER, `SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall`},
 	}
 	var entries []SoftwareEntry
 	seen := make(map[string]bool)
@@ -805,48 +2041,141 @@ func querySoftware() []SoftwareEntry {
 			version, _, _ := sk.GetStringValue("DisplayVersion")
 			publisher, _, _ := sk.GetStringValue("Publisher")
 			date, _, _ := sk.GetStringValue("InstallDate")
+			sizeKB, _, _ := sk.GetIntegerValue("EstimatedSize") // KB
 			sk.Close()
 			if name == "" || seen[name+version] {
 				continue
 			}
 			seen[name+version] = true
-			entries = append(entries, SoftwareEntry{Name: clean(name), Version: clean(version), Publisher: clean(publisher), InstallDate: clean(date)})
+			entries = append(entries, SoftwareEntry{Name: clean(name), Version: clean(version), Publisher: clean(publisher), InstallDate: clean(date), SizeKB: uint32(sizeKB)})
 		}
 		k.Close()
 	}
 	return entries
 }
-
-// ══════════════════════════════════════════════════════════════
-// HARDWARE HASH
-// ══════════════════════════════════════════════════════════════
-
 func generateHardwareHash(inv *HardwareInventory) string {
 	parts := []string{"BIOS:" + inv.BIOS.SerialNumber, "BB:" + inv.BaseBoard.SerialNumber, "CPU:" + inv.CPU.ProcessorId}
-	ramParts := []string{}
+	var rp, dp []string
 	for _, r := range inv.RAM {
-		sn := clean(r.SerialNumber)
-		if sn != "" && sn != "00000000" {
-			ramParts = append(ramParts, fmt.Sprintf("RAM:%s|%s", r.Slot, sn))
+		if sn := clean(r.SerialNumber); sn != "" && sn != "00000000" {
+			rp = append(rp, fmt.Sprintf("RAM:%s|%s", r.Slot, sn))
 		}
 	}
-	sort.Strings(ramParts)
-	diskParts := []string{}
 	for _, d := range inv.Disks {
 		if d.SerialNumber != "" {
-			diskParts = append(diskParts, "DISK:"+d.SerialNumber)
+			dp = append(dp, "DISK:"+d.SerialNumber)
 		}
 	}
-	sort.Strings(diskParts)
-	parts = append(parts, ramParts...)
-	parts = append(parts, diskParts...)
+	sort.Strings(rp)
+	sort.Strings(dp)
+	parts = append(parts, rp...)
+	parts = append(parts, dp...)
 	h := sha256.Sum256([]byte(strings.Join(parts, "|")))
 	return hex.EncodeToString(h[:])
 }
 
-// ══════════════════════════════════════════════════════════════
-// COLLECT INVENTORY
-// ══════════════════════════════════════════════════════════════
+func queryLicense() *LicenseInfo {
+	statusLabels := map[uint32]string{
+		0: "Não licenciado",
+		1: "Ativado",
+		2: "Grace (fora da caixa)",
+		3: "Grace (fora da tolerância)",
+		4: "Grace (não genuíno)",
+		5: "Notificação",
+		6: "Grace estendido",
+	}
+	statusColors := map[uint32]string{
+		0: "red", 1: "green", 2: "yellow",
+		3: "orange", 4: "red", 5: "orange", 6: "yellow",
+	}
+
+	var prods []Win32_SoftwareLicensingProduct
+	query := `SELECT Name, LicenseStatus, GracePeriodRemaining, PartialProductKey, LicenseFamily, Description FROM SoftwareLicensingProduct WHERE PartialProductKey IS NOT NULL`
+	if err := wmi.Query(query, &prods); err != nil || len(prods) == 0 {
+		// Fallback: slmgr /dli
+		out, err2 := exec.Command("cscript", "//NoLogo",
+			`C:\Windows\System32\slmgr.vbs`, "/dli").Output()
+		if err2 != nil {
+			return nil
+		}
+		info := &LicenseInfo{StatusLabel: "Desconhecido", StatusColor: "gray"}
+		for _, line := range strings.Split(decodeWindows(out), "\n") {
+			line = strings.TrimSpace(line)
+			if strings.HasPrefix(line, "Nome:") || strings.HasPrefix(line, "Name:") {
+				info.ProductName = strings.TrimSpace(strings.SplitN(line, ":", 2)[1])
+			}
+			if strings.Contains(line, "Status da licença") || strings.Contains(line, "License Status") {
+				if strings.Contains(line, "Licenciado") || strings.Contains(line, "Licensed") {
+					info.LicenseStatus = 1
+					info.StatusLabel = "Ativado"
+					info.StatusColor = "green"
+				} else {
+					info.StatusLabel = strings.TrimSpace(strings.SplitN(line, ":", 2)[1])
+					info.StatusColor = "red"
+				}
+			}
+			if strings.Contains(line, "Chave") || strings.Contains(line, "Key") {
+				parts := strings.SplitN(line, ":", 2)
+				if len(parts) == 2 {
+					info.PartialKey = strings.TrimSpace(parts[1])
+				}
+			}
+		}
+		return info
+	}
+
+	// Priorizar produto Windows (filtrar Office, VS, etc.)
+	var prod *Win32_SoftwareLicensingProduct
+	for i := range prods {
+		if strings.Contains(strings.ToLower(prods[i].Name), "windows") {
+			prod = &prods[i]
+			break
+		}
+	}
+	if prod == nil {
+		prod = &prods[0]
+	}
+
+	lbl := statusLabels[prod.LicenseStatus]
+	if lbl == "" {
+		lbl = "Desconhecido"
+	}
+	clr := statusColors[prod.LicenseStatus]
+	if clr == "" {
+		clr = "gray"
+	}
+
+	graceDays := int(prod.GracePeriodRemaining) / 60 / 24
+
+	// Determinar tipo de ativação pela descrição/família
+	actType := "Desconhecido"
+	desc := strings.ToUpper(prod.Description + " " + prod.LicenseFamily)
+	switch {
+	case strings.Contains(desc, "VOLUME_KMSCLIENT") || strings.Contains(desc, "KMS"):
+		actType = "Volume (KMS)"
+	case strings.Contains(desc, "VOLUME_MAK") || strings.Contains(desc, "MAK"):
+		actType = "Volume (MAK)"
+	case strings.Contains(desc, "OEM") || strings.Contains(desc, "OEMSLP"):
+		actType = "OEM"
+	case strings.Contains(desc, "RETAIL") || strings.Contains(desc, "PKGOD"):
+		actType = "Retail / Digital"
+	case strings.Contains(desc, "EVALUATION"):
+		actType = "Avaliação"
+	}
+
+	return &LicenseInfo{
+		ProductName:    clean(prod.Name),
+		LicenseStatus:  prod.LicenseStatus,
+		StatusLabel:    lbl,
+		StatusColor:    clr,
+		PartialKey:     prod.PartialProductKey,
+		LicenseFamily:  prod.LicenseFamily,
+		GraceRemaining: prod.GracePeriodRemaining,
+		GraceDays:      graceDays,
+		Description:    clean(prod.Description),
+		ActivationType: actType,
+	}
+}
 
 func collectInventory(prevHash string) *HardwareInventory {
 	hostname, _ := os.Hostname()
@@ -859,6 +2188,7 @@ func collectInventory(prevHash string) *HardwareInventory {
 	inv.RAM, inv.TotalRAM_MB = queryRAM()
 	inv.TotalRAM_GB = float64(inv.TotalRAM_MB) / 1024
 	inv.Disks = queryDisks()
+	inv.Volumes = queryVolumes()
 	inv.GPUs = queryGPUs()
 	inv.Network = queryNetwork()
 	inv.Audio = queryAudio()
@@ -866,7 +2196,9 @@ func collectInventory(prevHash string) *HardwareInventory {
 	inv.Battery = queryBattery()
 	inv.OpticalDrives = queryOpticalDrives()
 	inv.Printers = queryPrinters()
+	inv.Geo = collectGeoLocation()
 	inv.Software = querySoftware()
+	inv.License = queryLicense()
 	var osInfo []Win32_OperatingSystem
 	if wmi.Query("SELECT * FROM Win32_OperatingSystem", &osInfo) == nil && len(osInfo) > 0 {
 		inv.OS = clean(osInfo[0].Caption)
@@ -879,36 +2211,122 @@ func collectInventory(prevHash string) *HardwareInventory {
 	inv.HashChanged = prevHash != "" && prevHash != inv.HardwareHash
 	return inv
 }
+func collectCurrentUser() string {
+	// Method 1: WMI Win32_ComputerSystem.UserName
+	var r []Win32_ComputerSystem
+	if wmi.Query("SELECT UserName FROM Win32_ComputerSystem", &r) == nil && len(r) > 0 && r[0].UserName != "" {
+		return clean(r[0].UserName)
+	}
+	// Method 2: "query user" — USERNAME is fields[0], strip leading >
+	out2, err2 := exec.Command("query", "user").Output()
+	if err2 == nil {
+		lines := strings.Split(decodeWindows(out2), "\n")
+		for _, line := range lines[1:] {
+			fields := strings.Fields(line)
+			if len(fields) > 3 && (strings.Contains(line, "Active") || strings.Contains(line, "Ativo")) {
+				user := strings.TrimPrefix(fields[0], ">")
+				if user != "" && !strings.EqualFold(user, "console") {
+					return user
+				}
+			}
+		}
+	}
+	// Method 2b: "qwinsta" — SESSIONNAME is fields[0], USERNAME is fields[1]
+	out2b, err2b := exec.Command("qwinsta").Output()
+	if err2b == nil {
+		lines := strings.Split(decodeWindows(out2b), "\n")
+		for _, line := range lines[1:] {
+			fields := strings.Fields(line)
+			if len(fields) > 3 && (strings.Contains(line, "Active") || strings.Contains(line, "Ativo")) {
+				// fields[1] = username, skip if it looks like a session type
+				if len(fields) > 1 && fields[1] != "" && !strings.EqualFold(fields[1], "console") {
+					return fields[1]
+				}
+				// fields[0] stripped of > is username in some Windows versions
+				user := strings.TrimPrefix(fields[0], ">")
+				if user != "" && !strings.EqualFold(user, "console") && !strings.EqualFold(user, "rdp-tcp") {
+					return user
+				}
+			}
+		}
+	}
+	// Method 3: PowerShell - mais confiável em domínio
+	for _, script := range []string{
+		"(Get-WmiObject Win32_ComputerSystem).UserName",
+		`(Get-WmiObject -Query 'SELECT * FROM Win32_LoggedOnUser' | Select-Object -First 1 | ForEach-Object { $_.Antecedent } | ForEach-Object { ($_ -split '"')[1] }`,
+		"[System.Security.Principal.WindowsIdentity]::GetCurrent().Name",
+	} {
+		out2, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+		if err == nil {
+			u := strings.TrimSpace(decodeWindows(out2))
+			if u != "" && !strings.EqualFold(u, "null") && !strings.Contains(strings.ToUpper(u), "SYSTEM") && !strings.Contains(strings.ToUpper(u), "SERVICE") {
+				return u
+			}
+		}
+	}
+	return ""
+}
 
-// ══════════════════════════════════════════════════════════════
-// TELEMETRIA — usa GlobalMemoryStatusEx para RAM (confiável)
-// ══════════════════════════════════════════════════════════════
+func collectLastLogins(max int) []LoginEntry {
+	// PowerShell: last N interactive logins from Security event log
+	script := `Get-WinEvent -FilterHashtable @{LogName='Security';Id=4624} -MaxEvents 50 -ErrorAction SilentlyContinue |
+		Where-Object { $_.Properties[8].Value -in @(2,10,11) } |
+		Select-Object -First ` + fmt.Sprintf("%d", max) + ` |
+		ForEach-Object { "$($_.Properties[5].Value)|$($_.Properties[6].Value)|$($_.Properties[8].Value)|$($_.TimeCreated.ToString('o'))" }`
+	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	if err != nil {
+		return nil
+	}
+	var entries []LoginEntry
+	for _, line := range strings.Split(strings.TrimSpace(decodeWindows(out)), "\n") {
+		parts := strings.Split(strings.TrimSpace(line), "|")
+		if len(parts) < 4 {
+			continue
+		}
+		user := clean(parts[0])
+		domain := clean(parts[1])
+		logonType := clean(parts[2])
+		timeStr := clean(parts[3])
+		if user == "" || strings.ToUpper(user) == "SYSTEM" || strings.ToUpper(user) == "ANONYMOUS LOGON" {
+			continue
+		}
+		t, err := time.Parse(time.RFC3339Nano, timeStr)
+		if err != nil {
+			continue
+		}
+		typeLabel := "interactive"
+		switch logonType {
+		case "10":
+			typeLabel = "remote"
+		case "11":
+			typeLabel = "unlock"
+		}
+		name := user
+		if domain != "" && !strings.EqualFold(domain, "NT AUTHORITY") && !strings.EqualFold(domain, "WINDOW MANAGER") {
+			name = domain + "\\" + user
+		}
+		entries = append(entries, LoginEntry{User: name, Time: t, Type: typeLabel})
+	}
+	return entries
+}
 
 func collectTelemetry(machineID string) Telemetry {
 	tel := Telemetry{MachineID: machineID, Timestamp: time.Now().UTC(), DiskVolumes: make(map[string]float64)}
-
-	// CPU
 	var procs []Win32_PerfFormattedData_PerfOS_Processor
-	if wmi.Query(`SELECT Name, PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'`, &procs) == nil && len(procs) > 0 {
+	if wmi.Query(`SELECT Name,PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'`, &procs) == nil && len(procs) > 0 {
 		tel.CPUUsagePct = float64(procs[0].PercentProcessorTime)
 	}
-
-	// RAM via GlobalMemoryStatusEx
 	tel.RAMTotalMB, tel.RAMUsedMB, tel.RAMUsagePct = getMemoryStatus()
-
-	// Disco — uso por volume (C:, D:)
 	var disks []Win32_LogicalDisk
-	if wmi.Query("SELECT DeviceID, Size, FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3", &disks) == nil {
+	if wmi.Query("SELECT DeviceID,Size,FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3", &disks) == nil {
 		for _, d := range disks {
 			if d.Size > 0 {
 				tel.DiskVolumes[d.DeviceID] = float64(d.Size-d.FreeSpace) / float64(d.Size) * 100
 			}
 		}
 	}
-
-	// Rede — KB/s enviados e recebidos (soma todos os adaptadores ativos)
 	var nics []Win32_PerfFormattedData_Tcpip_NetworkInterface
-	if wmi.Query("SELECT Name, BytesSentPerSec, BytesReceivedPerSec FROM Win32_PerfFormattedData_Tcpip_NetworkInterface", &nics) == nil {
+	if wmi.Query("SELECT Name,BytesSentPerSec,BytesReceivedPerSec FROM Win32_PerfFormattedData_Tcpip_NetworkInterface", &nics) == nil {
 		var sent, recv uint64
 		for _, n := range nics {
 			if strings.Contains(n.Name, "Loopback") || strings.Contains(n.Name, "Teredo") || strings.Contains(n.Name, "isatap") {
@@ -920,55 +2338,153 @@ func collectTelemetry(machineID string) Telemetry {
 		tel.NetworkSentKbps = float64(sent) / 1024
 		tel.NetworkRecvKbps = float64(recv) / 1024
 	}
-
-	// Disco I/O — MB/s leitura e escrita
 	var diskIO []Win32_PerfFormattedData_PerfDisk_PhysicalDisk
-	if wmi.Query(`SELECT Name, DiskReadBytesPersec, DiskWriteBytesPersec FROM Win32_PerfFormattedData_PerfDisk_PhysicalDisk WHERE Name='_Total'`, &diskIO) == nil && len(diskIO) > 0 {
+	if wmi.Query(`SELECT Name,DiskReadBytesPersec,DiskWriteBytesPersec FROM Win32_PerfFormattedData_PerfDisk_PhysicalDisk WHERE Name='_Total'`, &diskIO) == nil && len(diskIO) > 0 {
 		tel.DiskReadMbps = float64(diskIO[0].DiskReadBytesPersec) / (1024 * 1024)
 		tel.DiskWriteMbps = float64(diskIO[0].DiskWriteBytesPersec) / (1024 * 1024)
 	}
-
-	// Bateria
 	var bat []Win32_Battery
 	if wmi.Query("SELECT EstimatedChargeRemaining FROM Win32_Battery", &bat) == nil && len(bat) > 0 {
 		pct := bat[0].EstimatedChargeRemaining
 		tel.BatteryPct = &pct
 	}
-
-	log.Printf("[TEL] CPU:%.0f%% RAM:%.0f%% Net:↑%.1f↓%.1f KB/s Disk:R%.2f W%.2f MB/s",
-		tel.CPUUsagePct, tel.RAMUsagePct, tel.NetworkSentKbps, tel.NetworkRecvKbps, tel.DiskReadMbps, tel.DiskWriteMbps)
+	// Usuário logado + últimos logins (coletado a cada telemetria)
+	tel.CurrentUser = collectCurrentUser()
+	tel.LastLogins = collectLastLogins(5)
+	log.Printf("[TEL] CPU:%.0f%% RAM:%.0f%% Net:%.1f/%.1f KB/s user:%s", tel.CPUUsagePct, tel.RAMUsagePct, tel.NetworkSentKbps, tel.NetworkRecvKbps, tel.CurrentUser)
 	return tel
 }
-
-// ══════════════════════════════════════════════════════════════
-// USB CONTROL
-// ══════════════════════════════════════════════════════════════
-
 func setUSBStorage(block bool) {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\USBSTOR`, registry.SET_VALUE)
-	if err != nil {
+	val, action := "3", "desbloqueado"
+	if block {
+		val, action = "4", "bloqueado"
+	}
+	taskName := "SpektrUSBControl"
+	regCmd := fmt.Sprintf(`reg add "HKLM\SYSTEM\CurrentControlSet\Services\USBSTOR" /v Start /t REG_DWORD /d %s /f`, val)
+	c := exec.Command("schtasks", "/create", "/tn", taskName, "/tr", regCmd, "/sc", "once", "/st", "00:00", "/ru", "SYSTEM", "/f")
+	if out, err := c.CombinedOutput(); err != nil {
+		log.Printf("[USB] create: %v | %s", err, out)
 		return
 	}
-	defer k.Close()
-	start := uint32(3)
-	if block {
-		start = 4
+	if out, err := exec.Command("schtasks", "/run", "/tn", taskName).CombinedOutput(); err != nil {
+		log.Printf("[USB] run: %v | %s", err, out)
+		return
 	}
-	k.SetDWordValue("Start", start)
+	time.Sleep(2 * time.Second)
+	exec.Command("schtasks", "/delete", "/tn", taskName, "/f").Run()
+	log.Printf("[USB] %s", action)
+}
+func decodeWindows(b []byte) string {
+	r := transform.NewReader(bytes.NewReader(b), charmap.CodePage850.NewDecoder())
+	out, err := io.ReadAll(r)
+	if err != nil {
+		return string(b)
+	}
+	return string(out)
 }
 
-// ══════════════════════════════════════════════════════════════
-// AGENT
-// ══════════════════════════════════════════════════════════════
+// ── Remote Shell ──────────────────────────────────────────────
+
+var activeSessions = sync.Map{}
+
+func (a *Agent) handleRemoteShell(sessionID, shell, mode, operatorName string) {
+	if mode == "authorized" {
+		result := windowsMessageBox(fmt.Sprintf("O operador %s solicita acesso ao terminal remoto.\n\nDeseja autorizar?", operatorName), "Spektr RMM")
+		authorized := result == 6
+		a.send(map[string]interface{}{"type": "remote_shell_auth_result", "payload": map[string]interface{}{"session_id": sessionID, "authorized": authorized}})
+		if !authorized {
+			return
+		}
+	}
+	activeSessions.Store(sessionID, shell)
+	a.send(map[string]interface{}{"type": "remote_shell_ready", "payload": map[string]interface{}{"session_id": sessionID, "shell": shell}})
+}
+func (a *Agent) executeCommand(sessionID, command string, sequence int) {
+	shellVal, ok := activeSessions.Load(sessionID)
+	if !ok {
+		a.send(map[string]interface{}{"type": "remote_command_output", "payload": map[string]interface{}{"session_id": sessionID, "sequence": sequence, "output": "Sessão não encontrada.", "exit_code": -1}})
+		return
+	}
+	shell := fmt.Sprintf("%v", shellVal)
+	start := time.Now()
+	psScript := command
+	if shell != "powershell" {
+		psScript = `cmd /c "` + strings.ReplaceAll(command, `"`, `\"`) + `" 2>&1`
+	}
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	output, err := cmd.CombinedOutput()
+	duration := time.Since(start).Milliseconds()
+	exitCode := 0
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		}
+	}
+	out := strings.TrimPrefix(decodeWindows(output), "\xef\xbb\xbf")
+	a.send(map[string]interface{}{"type": "remote_command_output", "payload": map[string]interface{}{"session_id": sessionID, "sequence": sequence, "output": out, "exit_code": exitCode, "duration_ms": duration}})
+}
+func (a *Agent) endRemoteSession(sessionID string) { activeSessions.Delete(sessionID) }
+
+// ── Deploy ────────────────────────────────────────────────────
+
+func (a *Agent) handleDeploy(jobID, _, sourceURL, args string) {
+	a.send(map[string]interface{}{"type": "deploy_progress", "payload": map[string]interface{}{"job_id": jobID, "status": "downloading"}})
+	ext := ".exe"
+	if strings.HasSuffix(strings.ToLower(sourceURL), ".msi") {
+		ext = ".msi"
+	}
+	filePath := filepath.Join(os.TempDir(), "spektr_deploy_"+jobID+ext)
+	resp, err := http.Get(sourceURL)
+	if err != nil {
+		a.send(map[string]interface{}{"type": "deploy_result", "payload": map[string]interface{}{"job_id": jobID, "status": "error", "error_msg": err.Error()}})
+		return
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if err := os.WriteFile(filePath, data, 0755); err != nil {
+		a.send(map[string]interface{}{"type": "deploy_result", "payload": map[string]interface{}{"job_id": jobID, "status": "error", "error_msg": err.Error()}})
+		return
+	}
+	a.send(map[string]interface{}{"type": "deploy_progress", "payload": map[string]interface{}{"job_id": jobID, "status": "installing"}})
+	var cmd *exec.Cmd
+	if ext == ".msi" {
+		if args != "" {
+			cmd = exec.Command("msiexec", "/i", filePath, "/quiet", "/norestart", args)
+		} else {
+			cmd = exec.Command("msiexec", "/i", filePath, "/quiet", "/norestart")
+		}
+	} else {
+		if args != "" {
+			cmd = exec.Command(filePath, strings.Fields(args)...)
+		} else {
+			cmd = exec.Command(filePath, "/S")
+		}
+	}
+	err = cmd.Run()
+	exitCode := 0
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		}
+	}
+	os.Remove(filePath)
+	status := "success"
+	errMsg := ""
+	if exitCode != 0 && exitCode != 3010 {
+		status = "error"
+		errMsg = fmt.Sprintf("exit %d", exitCode)
+	}
+	a.send(map[string]interface{}{"type": "deploy_result", "payload": map[string]interface{}{"job_id": jobID, "status": status, "exit_code": exitCode, "error_msg": errMsg}})
+}
+
+// ── Agent core ────────────────────────────────────────────────
 
 type Agent struct {
-	serverURL string
-	machineID string
-	apiKey    string
-	mu        sync.Mutex
-	conn      *websocket.Conn
-	prevHash  string
-	offlineQ  [][]byte
+	serverURL, machineID, apiKey string
+	mu                           sync.Mutex
+	conn                         *websocket.Conn
+	prevHash                     string
+	offlineQ                     [][]byte
 }
 
 func (a *Agent) send(msg interface{}) {
@@ -983,7 +2499,6 @@ func (a *Agent) send(msg interface{}) {
 	}
 	a.conn.WriteMessage(websocket.TextMessage, data)
 }
-
 func (a *Agent) connect(ctx context.Context) {
 	for {
 		select {
@@ -994,7 +2509,7 @@ func (a *Agent) connect(ctx context.Context) {
 		hdr := http.Header{"X-Machine-ID": {a.machineID}, "X-API-Key": {a.apiKey}, "X-Agent-Ver": {AgentVersion}}
 		conn, _, err := websocket.DefaultDialer.DialContext(ctx, a.serverURL, hdr)
 		if err != nil {
-			log.Printf("[WS] failed, retry in %s: %v", ReconnectWait, err)
+			log.Printf("[WS] retry in %s: %v", ReconnectWait, err)
 			time.Sleep(ReconnectWait)
 			continue
 		}
@@ -1004,8 +2519,8 @@ func (a *Agent) connect(ctx context.Context) {
 		queue := a.offlineQ
 		a.offlineQ = nil
 		a.mu.Unlock()
-		for _, msg := range queue {
-			conn.WriteMessage(websocket.TextMessage, msg)
+		for _, m := range queue {
+			conn.WriteMessage(websocket.TextMessage, m)
 		}
 		a.readLoop(ctx, conn)
 		a.mu.Lock()
@@ -1014,15 +2529,14 @@ func (a *Agent) connect(ctx context.Context) {
 		time.Sleep(ReconnectWait)
 	}
 }
-
-func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
+func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 	for {
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
 			return
 		}
 		var cmd map[string]json.RawMessage
-		if err := json.Unmarshal(msg, &cmd); err != nil {
+		if json.Unmarshal(msg, &cmd) != nil {
 			continue
 		}
 		var t string
@@ -1030,31 +2544,231 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 		switch t {
 		case "block_usb":
 			setUSBStorage(true)
-			log.Println("[CMD] USB bloqueado")
+			a.send(map[string]interface{}{"type": "usb_blocked", "payload": map[string]interface{}{"machine_id": a.machineID}})
 		case "unblock_usb":
 			setUSBStorage(false)
-			log.Println("[CMD] USB desbloqueado")
+			a.send(map[string]interface{}{"type": "usb_unblocked", "payload": map[string]interface{}{"machine_id": a.machineID}})
 		case "ping":
 			a.send(map[string]string{"type": "pong"})
+		case "remote_shell_request":
+			var p struct {
+				SessionID    string `json:"session_id"`
+				Shell        string `json:"shell"`
+				Mode         string `json:"mode"`
+				OperatorName string `json:"operator_name"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleRemoteShell(p.SessionID, p.Shell, p.Mode, p.OperatorName)
+		case "remote_command":
+			var p struct {
+				SessionID string `json:"session_id"`
+				Command   string `json:"command"`
+				Sequence  int    `json:"sequence"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.executeCommand(p.SessionID, p.Command, p.Sequence)
+		case "remote_shell_end":
+			var p struct {
+				SessionID string `json:"session_id"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			a.endRemoteSession(p.SessionID)
+		case "deploy":
+			var p struct {
+				JobID     string `json:"job_id"`
+				Name      string `json:"name"`
+				SourceURL string `json:"source_url"`
+				Args      string `json:"args"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleDeploy(p.JobID, p.Name, p.SourceURL, p.Args)
+		case "run_script":
+			var p struct {
+				ExecID  string `json:"exec_id"`
+				Shell   string `json:"shell"`
+				Content string `json:"content"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleRunScript(p.ExecID, p.Shell, p.Content)
+		case "install_patches":
+			var p struct {
+				JobID     string   `json:"job_id"`
+				KBNumbers []string `json:"kb_numbers"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleInstallPatches(p.JobID, p.KBNumbers)
+		case "check_update":
+			log.Printf("[UPDATE] Verificação solicitada pelo backend")
+			go a.checkUpdate()
+		case "rdp_start":
+			var p struct {
+				SessionID    string `json:"session_id"`
+				Mode         string `json:"mode"`
+				OperatorName string `json:"operator_name"`
+				MonitorIdx   int    `json:"monitor_idx"`
+				Scale        int    `json:"scale"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			if p.Scale == 0 {
+				p.Scale = 100
+			}
+			pSID := p.SessionID
+			// Rodamos startCaptureHelper em goroutine protegida para não derrubar o readLoop
+			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("[RDP] PANIC em startCaptureHelper: %v", r)
+						a.send(map[string]interface{}{"type": "rdp_debug", "payload": map[string]interface{}{"session_id": pSID, "status": "helper_failed", "error": fmt.Sprintf("panic: %v", r)}})
+					}
+				}()
+				if p.Mode == "authorized" || p.Mode == "silent" || p.Mode == "" {
+					if state, errH := startCaptureHelper(pSID, p.MonitorIdx, p.Scale, "authorized"); errH == nil {
+						captureHelpers.Store(pSID, state)
+						log.Printf("[RDP] Helper OK session=%s", pSID)
+						a.send(map[string]interface{}{"type": "rdp_debug", "payload": map[string]interface{}{"session_id": pSID, "status": "helper_ok"}})
+					} else {
+						log.Printf("[RDP] Helper FAILED: %v", errH)
+						a.send(map[string]interface{}{"type": "rdp_debug", "payload": map[string]interface{}{"session_id": pSID, "status": "helper_failed", "error": errH.Error()}})
+					}
+				}
+				go a.handleRemoteDesktop(pSID, p.Mode, p.OperatorName, p.MonitorIdx, p.Scale)
+			}()
+		case "rdp_input":
+			var p struct {
+				SessionID string                 `json:"session_id"`
+				InputType string                 `json:"input_type"`
+				Data      map[string]interface{} `json:"data"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleRDPInput(p.SessionID, p.InputType, p.Data)
+
+		case "get_processes":
+			var preq struct {
+				ReqID string `json:"req_id"`
+			}
+			json.Unmarshal(cmd["payload"], &preq)
+			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("[PROC] panic: %v", r)
+					}
+				}()
+				type WProc struct {
+					ProcessId      uint32
+					Name           string
+					ExecutablePath string
+					WorkingSetSize uint64
+					ThreadCount    uint32
+					HandleCount    uint32
+					KernelModeTime uint64
+					UserModeTime   uint64
+					Priority       uint32
+				}
+				var procs []WProc
+				wmi.Query(`SELECT ProcessId,Name,ExecutablePath,WorkingSetSize,ThreadCount,HandleCount,KernelModeTime,UserModeTime,Priority FROM Win32_Process`, &procs)
+				type ProcEntry struct {
+					PID      uint32  `json:"pid"`
+					Name     string  `json:"name"`
+					Path     string  `json:"path"`
+					MemMB    float64 `json:"mem_mb"`
+					Threads  uint32  `json:"threads"`
+					Handles  uint32  `json:"handles"`
+					Priority uint32  `json:"priority"`
+				}
+				result := make([]ProcEntry, 0, len(procs))
+				for _, p := range procs {
+					result = append(result, ProcEntry{
+						PID:      p.ProcessId,
+						Name:     p.Name,
+						Path:     p.ExecutablePath,
+						MemMB:    math.Round(float64(p.WorkingSetSize)/1024/1024*10) / 10,
+						Threads:  p.ThreadCount,
+						Handles:  p.HandleCount,
+						Priority: p.Priority,
+					})
+				}
+				a.send(map[string]interface{}{
+					"type": "process_list",
+					"payload": map[string]interface{}{
+						"req_id":    preq.ReqID,
+						"processes": result,
+					},
+				})
+			}()
+
+		case "kill_process":
+			var kreq struct {
+				ReqID string `json:"req_id"`
+				PID   int    `json:"pid"`
+			}
+			json.Unmarshal(cmd["payload"], &kreq)
+			go func() {
+				var success bool
+				if p, err := os.FindProcess(kreq.PID); err == nil {
+					success = p.Kill() == nil
+				}
+				a.send(map[string]interface{}{
+					"type": "kill_ack",
+					"payload": map[string]interface{}{
+						"req_id":  kreq.ReqID,
+						"pid":     kreq.PID,
+						"success": success,
+					},
+				})
+			}()
+
+		case "set_resilience_rules":
+			// Receber regras de resiliência do backend
+			var rules []ResilienceRule
+			if json.Unmarshal(cmd["payload"], &rules) == nil {
+				resilienceMu.Lock()
+				resilienceRules = rules
+				resilienceMu.Unlock()
+				log.Printf("[RESILIENCE] %d regras carregadas", len(rules))
+			}
+		case "rdp_stop":
+			var p struct {
+				SessionID string `json:"session_id"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			a.stopRDPSession(p.SessionID)
+			stopCaptureHelper(p.SessionID)
+		case "rdp_monitor":
+			var p struct {
+				SessionID  string `json:"session_id"`
+				MonitorIdx int    `json:"monitor_idx"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			a.changeRDPMonitor(p.SessionID, p.MonitorIdx)
+
+		case "restart_service":
+			// Spawna processo filho detachado — terminal não perde conexão
+			go a.restartServiceDetached()
+
+		case "apply_policy":
+			var pp struct {
+				PolicyType string `json:"policy_type"`
+				Action     string `json:"action"`
+			}
+			json.Unmarshal(cmd["payload"], &pp)
+			go a.applyGeneralPolicy(pp.PolicyType, pp.Action)
 		}
 	}
 }
-
 func (a *Agent) inventoryLoop(ctx context.Context) {
 	send := func() {
-		log.Println("[INV] Coletando inventário completo...")
 		inv := collectInventory(a.prevHash)
 		if inv.HashChanged {
-			log.Printf("[HASH] hardware alterado: %s -> %s", a.prevHash[:8], inv.HardwareHash[:8])
+			log.Printf("[HASH] %s -> %s", a.prevHash[:8], inv.HardwareHash[:8])
 		}
 		a.prevHash = inv.HardwareHash
 		a.send(map[string]interface{}{"type": "inventory", "payload": inv})
+		go a.scanPatches()
 		ramType := ""
 		if len(inv.RAM) > 0 {
 			ramType = inv.RAM[0].Type
 		}
-		log.Printf("[INV] OK — %s | %s | RAM: %.0fGB %s | GPU: %d | Net: %d | Audio: %d | Discos: %d | Software: %d",
-			inv.Hostname, inv.System.Model, inv.TotalRAM_GB, ramType, len(inv.GPUs), len(inv.Network), len(inv.Audio), len(inv.Disks), len(inv.Software))
+		log.Printf("[INV] %s | %s | RAM:%.0fGB %s | GPU:%d | Disk:%d | SW:%d", inv.Hostname, inv.System.Model, inv.TotalRAM_GB, ramType, len(inv.GPUs), len(inv.Disks), len(inv.Software))
 	}
 	send()
 	tick := time.NewTicker(InventoryEvery)
@@ -1068,19 +2782,294 @@ func (a *Agent) inventoryLoop(ctx context.Context) {
 		}
 	}
 }
-
 func (a *Agent) telemetryLoop(ctx context.Context) {
 	tick := time.NewTicker(TelemetryEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-tick.C:
-			tel := collectTelemetry(a.machineID)
-			a.send(map[string]interface{}{"type": "telemetry", "payload": tel})
+			a.send(map[string]interface{}{"type": "telemetry", "payload": collectTelemetry(a.machineID)})
 		case <-ctx.Done():
 			return
 		}
 	}
+}
+func (a *Agent) updateLoop(ctx context.Context) {
+	select {
+	case <-time.After(10 * time.Second):
+	case <-ctx.Done():
+		return
+	}
+	a.checkUpdate()
+	tick := time.NewTicker(UpdateCheckEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			a.checkUpdate()
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+// updateCooldown prevents update loop: after updating, wait before rechecking
+var (
+	updateAttemptedAt  time.Time
+	updateAttemptCount int
+)
+
+func (a *Agent) checkUpdate() {
+	// Guard: if we updated less than 10 minutes ago, skip
+	if !updateAttemptedAt.IsZero() && time.Since(updateAttemptedAt) < 10*time.Minute {
+		return
+	}
+	base := strings.Replace(strings.Replace(strings.TrimSuffix(a.serverURL, "/ws"), "ws://", "http://", 1), "wss://", "https://", 1)
+	resp, err := http.Get(base + "/api/agent/version")
+	if err != nil {
+		return
+	}
+	defer resp.Body.Close()
+	var info struct {
+		Version     string `json:"version"`
+		DownloadURL string `json:"download_url"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&info) != nil || info.Version == AgentVersion {
+		updateAttemptCount = 0 // versions match, reset counter
+		return
+	}
+	updateAttemptCount++
+	if updateAttemptCount > 2 {
+		// Same version mismatch 3+ times — server version may not exist yet, back off 30 min
+		log.Printf("[UPDATE] Versão %s → %s falhou 3x, aguardando 30min", AgentVersion, info.Version)
+		updateAttemptedAt = time.Now().Add(20 * time.Minute) // extra 20min
+		return
+	}
+	log.Printf("[UPDATE] %s → %s — mostrando toast, aguardando 60s", AgentVersion, info.Version)
+	// Toast informativo no canto inferior direito; atualização automática após 60s
+	signalFile := fmt.Sprintf(`C:\Windows\Temp\spektr_upd_%d.flag`, time.Now().UnixNano())
+	go windowsUpdateToast(AgentVersion, info.Version, signalFile)
+	// Aguardar até 60s (reduz se usuário clicar "Atualizar agora")
+	deadline := time.Now().Add(60 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, statErr := os.Stat(signalFile); statErr == nil {
+			os.Remove(signalFile)
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+	// Notificar backend
+	a.send(map[string]interface{}{
+		"type": "agent_update_available",
+		"payload": map[string]interface{}{
+			"current": AgentVersion, "latest": info.Version,
+		},
+	})
+	updateAttemptedAt = time.Now()
+	a.doUpdate(info.DownloadURL)
+}
+func (a *Agent) doUpdate(url string) {
+	exePath, err := os.Executable()
+	if err != nil {
+		log.Printf("[UPDATE] Erro ao obter caminho do executável: %v", err)
+		return
+	}
+	exePath, _ = filepath.Abs(exePath)
+
+	// ── 1. Baixar novo binário para %TEMP% (sempre gravável, evita bloqueio de Program Files) ──
+	tmpExe := filepath.Join(os.TempDir(), "spektr-agent-update.exe")
+	resp, err := http.Get(url)
+	if err != nil {
+		log.Printf("[UPDATE] Falha no download: %v", err)
+		return
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if err := os.WriteFile(tmpExe, data, 0755); err != nil {
+		log.Printf("[UPDATE] Falha ao gravar em temp: %v", err)
+		return
+	}
+	log.Printf("[UPDATE] Binário baixado: %s (%d bytes)", tmpExe, len(data))
+
+	// ── 2. Criar script .bat que roda DEPOIS que o serviço parar ──
+	// O script para o serviço, copia o novo exe, e reinicia.
+	// Usando ping como sleep (funciona em qualquer Windows sem dependências).
+	batch := fmt.Sprintf(
+		"@echo off\r\n" +
+			"ping 127.0.0.1 -n 6 > nul\r\n" +
+			"sc stop SpektrAgent\r\n" +
+			"ping 127.0.0.1 -n 8 > nul\r\n" +
+			"copy /y \"%%1\" \"%%2\"\r\n" +
+			"sc start SpektrAgent\r\n" +
+			"del \"%%~f0\"\r\n",
+	)
+	batchPath := filepath.Join(os.TempDir(), "spektr_update.bat")
+	if err := os.WriteFile(batchPath, []byte(batch), 0755); err != nil {
+		log.Printf("[UPDATE] Falha ao criar script: %v", err)
+		return
+	}
+
+	// ── 3. Executar o .bat em background com permissões elevadas ──
+	psScript := fmt.Sprintf(
+		`Start-Process cmd.exe -ArgumentList '/c "%s" "%s" "%s"' -Verb RunAs -WindowStyle Hidden`,
+		batchPath, tmpExe, exePath,
+	)
+	cmd := exec.Command("powershell.exe",
+		"-NonInteractive", "-WindowStyle", "Hidden",
+		"-Command", psScript,
+	)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+	if startErr := cmd.Start(); startErr != nil {
+		// Fallback: tentar direto sem RunAs (pode funcionar se serviço já tem admin)
+		log.Printf("[UPDATE] PowerShell RunAs falhou (%v), tentando fallback direto", startErr)
+		fallback := exec.Command("cmd.exe", "/c", "start", "/min", "/b",
+			batchPath, tmpExe, exePath)
+		fallback.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
+		fallback.Start()
+	} else {
+		cmd.Process.Release()
+	}
+
+	log.Printf("[UPDATE] Script de atualização iniciado — encerrando serviço para reinício")
+	os.Exit(0)
+}
+
+// ── Script execution ──────────────────────────────────────────
+
+func (a *Agent) handleRunScript(execID, shell, content string) {
+	a.send(map[string]interface{}{"type": "script_progress", "payload": map[string]interface{}{"exec_id": execID}})
+	start := time.Now()
+	var cmd *exec.Cmd
+	if shell == "powershell" {
+		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", content)
+	} else {
+		cmd = exec.Command("cmd", "/C", content)
+	}
+	output, err := cmd.CombinedOutput()
+	exitCode := 0
+	if err != nil {
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		}
+	}
+	status := "success"
+	if exitCode != 0 {
+		status = "error"
+	}
+	a.send(map[string]interface{}{"type": "script_result", "payload": map[string]interface{}{"exec_id": execID, "status": status, "output": strings.TrimPrefix(decodeWindows(output), "ï»¿"), "exit_code": exitCode, "duration_ms": time.Since(start).Milliseconds()}})
+}
+
+// ── Patch management ──────────────────────────────────────────
+
+func (a *Agent) scanPatches() {
+	script := `Import-Module PSWindowsUpdate -ErrorAction SilentlyContinue
+$updates=Get-WindowsUpdate -ErrorAction SilentlyContinue
+$result=@()
+foreach($u in $updates){$result+=@{kb=($u.KBArticleIDs|Select-Object -First 1);title=$u.Title;severity=$u.MsrcSeverity;size_mb=[math]::Round($u.Size/1MB,2);category=($u.Categories|Select-Object -First 1 -ExpandProperty Name);is_mandatory=($u.IsMandatory -eq $true)}}
+$result|ConvertTo-Json -Depth 3`
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	output, err := cmd.Output()
+	if err != nil {
+		return
+	}
+	out := strings.TrimSpace(string(output))
+	if out == "" || out == "null" {
+		a.send(map[string]interface{}{"type": "patch_inventory", "payload": map[string]interface{}{"patches": []interface{}{}}})
+		return
+	}
+	if !strings.HasPrefix(out, "[") {
+		out = "[" + out + "]"
+	}
+	var patches []interface{}
+	if json.Unmarshal([]byte(out), &patches) != nil {
+		return
+	}
+	a.send(map[string]interface{}{"type": "patch_inventory", "payload": map[string]interface{}{"patches": patches}})
+}
+func (a *Agent) handleInstallPatches(jobID string, kbNumbers []string) {
+	for _, kb := range kbNumbers {
+		script := fmt.Sprintf(`Import-Module PSWindowsUpdate -ErrorAction SilentlyContinue
+$r=Install-WindowsUpdate -KBArticleID '%s' -AcceptAll -IgnoreReboot -ErrorAction SilentlyContinue
+$reboot=(Get-WURebootStatus -Silent -ErrorAction SilentlyContinue)
+@{success=($r -ne $null);reboot_required=($reboot -eq $true);output=($r|Out-String)}|ConvertTo-Json`, kb)
+		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+		output, err := cmd.CombinedOutput()
+		exitCode := 0
+		if err != nil {
+			if exitErr, ok := err.(*exec.ExitError); ok {
+				exitCode = exitErr.ExitCode()
+			}
+		}
+		out := decodeWindows(output)
+		status := "success"
+		reboot := false
+		var result struct {
+			Success        bool   `json:"success"`
+			RebootRequired bool   `json:"reboot_required"`
+			Output         string `json:"output"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(out)), &result) == nil {
+			if !result.Success {
+				status = "error"
+			}
+			reboot = result.RebootRequired
+			out = result.Output
+		} else if exitCode != 0 {
+			status = "error"
+		}
+		a.send(map[string]interface{}{"type": "patch_result", "payload": map[string]interface{}{"job_id": jobID, "kb_number": kb, "status": status, "output": out, "exit_code": exitCode, "reboot_required": reboot}})
+	}
+	time.Sleep(5 * time.Second)
+	a.scanPatches()
+}
+
+// ── Geolocation ───────────────────────────────────────────────
+
+func collectGeoLocation() *GeoInfo {
+	script := `try{Add-Type -AssemblyName System.Device;$g=[System.Device.Location.GeoCoordinateWatcher]::new('High');$g.Start();$t=0;while($g.Status -ne 'Ready' -and $t -lt 30){Start-Sleep -ms 500;$t++};if(-not $g.Position.Location.IsUnknown){@{source='gps';lat=$g.Position.Location.Latitude;lon=$g.Position.Location.Longitude}|ConvertTo-Json}else{'{"source":"unavailable"}'};$g.Stop()}catch{'{"source":"error"}'}`
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	if output, err := cmd.Output(); err == nil {
+		var r struct {
+			Source string  `json:"source"`
+			Lat    float64 `json:"lat"`
+			Lon    float64 `json:"lon"`
+		}
+		if json.Unmarshal([]byte(strings.TrimSpace(string(output))), &r) == nil && r.Source == "gps" && r.Lat != 0 {
+			geo := collectGeoByIP()
+			if geo != nil {
+				geo.Latitude = r.Lat
+				geo.Longitude = r.Lon
+				geo.Source = "gps"
+				return geo
+			}
+			return &GeoInfo{Latitude: r.Lat, Longitude: r.Lon, Source: "gps"}
+		}
+	}
+	return collectGeoByIP()
+}
+func collectGeoByIP() *GeoInfo {
+	resp, err := http.Get("https://api.ipify.org?format=json")
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	var ip struct {
+		IP string `json:"ip"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&ip) != nil {
+		return nil
+	}
+	geo, err := http.Get(fmt.Sprintf("http://ip-api.com/json/%s?fields=city,regionName,country,countryCode,lat,lon,isp", ip.IP))
+	if err != nil {
+		return &GeoInfo{Source: "ip", PublicIP: ip.IP}
+	}
+	defer geo.Body.Close()
+	var g struct {
+		City, Region, Country, CountryCode, ISP string
+		Lat, Lon                                float64
+	}
+	json.NewDecoder(geo.Body).Decode(&g)
+	return &GeoInfo{Source: "ip", PublicIP: ip.IP, City: g.City, Region: g.Region, Country: g.Country, CountryCode: g.CountryCode, Latitude: g.Lat, Longitude: g.Lon, ISP: g.ISP}
 }
 
 func getEnv(key, fallback string) string {
@@ -1090,26 +3079,272 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
+// ── Config ────────────────────────────────────────────────────
+
+const (
+	installDir         = `C:\Program Files\Spektr`
+	configPath         = `C:\Program Files\Spektr\agent.conf`
+	serviceName        = "SpektrAgent"
+	serviceDisplayName = "Spektr RMM Agent"
+)
+
+type AgentConfig struct {
+	ServerURL string `json:"server_url"`
+	APIKey    string `json:"api_key"`
+	MachineID string `json:"machine_id"`
+}
+
+func loadConfig() (*AgentConfig, error) {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return nil, err
+	}
+	var cfg AgentConfig
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+func saveConfig(cfg *AgentConfig) error {
+	os.MkdirAll(installDir, 0755)
+	data, _ := json.MarshalIndent(cfg, "", "  ")
+	return os.WriteFile(configPath, data, 0600)
+}
+func generateMachineID() string {
+	hostname, _ := os.Hostname()
+	h := sha256.Sum256([]byte(hostname))
+	return strings.ToUpper(hostname) + "-" + hex.EncodeToString(h[:4])
+}
+
+// loadEmbeddedConfig lê config JSON embutida no final do próprio binário.
+// O servidor anexa o marcador 0x00SPEKTR: + JSON antes de servir o .exe para download.
+func loadEmbeddedConfig() *AgentConfig {
+	exePath, err := os.Executable()
+	if err != nil {
+		return nil
+	}
+	exePath, _ = filepath.Abs(exePath)
+	data, err := os.ReadFile(exePath)
+	if err != nil {
+		return nil
+	}
+	// Marcador: bytes {0x00, 'S', 'P', 'E', 'K', 'T', 'R', ':'}
+	marker := []byte{0x00, 0x53, 0x50, 0x45, 0x4B, 0x54, 0x52, 0x3A}
+	idx := bytes.LastIndex(data, marker)
+	if idx < 0 {
+		return nil
+	}
+	cfgData := data[idx+len(marker):]
+	var cfg AgentConfig
+	if err := json.Unmarshal(cfgData, &cfg); err != nil {
+		return nil
+	}
+	if cfg.ServerURL == "" || cfg.APIKey == "" {
+		return nil
+	}
+	log.Printf("[EMBED] Config embutida: machine=%s server=%s", cfg.MachineID, cfg.ServerURL)
+	return &cfg
+}
+
+// ── Service handler ───────────────────────────────────────────
+
+type windowsService struct{ agent *Agent }
+
+func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s chan<- svc.Status) (bool, uint32) {
+	s <- svc.Status{State: svc.StartPending}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go ws.agent.connect(ctx)
+	go ws.agent.inventoryLoop(ctx)
+	go ws.agent.telemetryLoop(ctx)
+	go ws.agent.resilienceLoop(ctx)
+	go ws.agent.updateLoop(ctx)
+	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
+	for c := range r {
+		switch c.Cmd {
+		case svc.Stop, svc.Shutdown:
+			s <- svc.Status{State: svc.StopPending}
+			cancel()
+			time.Sleep(2 * time.Second)
+			return false, 0
+		}
+	}
+	return false, 0
+}
+
+func installService(serverURL, apiKey string) {
+	exePath, err := os.Executable()
+	if err != nil {
+		log.Fatalf("[INSTALL] %v", err)
+	}
+	exePath, _ = filepath.Abs(exePath)
+	os.MkdirAll(installDir, 0755)
+	destPath := filepath.Join(installDir, "spektr-agent.exe")
+	if exePath != destPath {
+		input, _ := os.ReadFile(exePath)
+		if err := os.WriteFile(destPath, input, 0755); err != nil {
+			log.Fatalf("[INSTALL] copiar: %v", err)
+		}
+	}
+	machineID := generateMachineID()
+	if err := saveConfig(&AgentConfig{ServerURL: serverURL, APIKey: apiKey, MachineID: machineID}); err != nil {
+		log.Fatalf("[INSTALL] config: %v", err)
+	}
+	exec.Command("sc", "stop", serviceName).Run()
+	exec.Command("sc", "delete", serviceName).Run()
+	time.Sleep(2 * time.Second)
+	out, err := exec.Command("sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, destPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem").CombinedOutput()
+	if err != nil {
+		log.Fatalf("[INSTALL] sc create: %v | %s", err, out)
+	}
+	exec.Command("sc", "description", serviceName, "Spektr Remote Monitoring Agent").Run()
+	exec.Command("sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000").Run()
+	if out, err = exec.Command("sc", "start", serviceName).CombinedOutput(); err != nil {
+		log.Printf("[INSTALL] start: %v | %s", err, out)
+	}
+	fmt.Printf("Spektr Agent instalado!\n  MachineID: %s\n  Servidor : %s\n  Config   : %s\n", machineID, serverURL, configPath)
+}
+
+func uninstallService() {
+	exec.Command("sc", "stop", serviceName).Run()
+	time.Sleep(2 * time.Second)
+	exec.Command("sc", "delete", serviceName).Run()
+	os.Remove(configPath)
+	fmt.Println("Spektr Agent desinstalado.")
+}
+
+// ── Main ──────────────────────────────────────────────────────
+
+// safeEnumMonitors returns a default monitor without calling any desktop API.
+// EnumDisplayMonitors (user32.dll) causes SEH exceptions in Session 0 (service)
+// that cannot be caught by Go's recover(). Never call any display API here.
+func safeEnumMonitors() []RDPMonitorInfo {
+	return []RDPMonitorInfo{{Index: 0, Width: 1920, Height: 1080, Name: "Display 1"}}
+}
+
 func main() {
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
-	log.Printf("Spektr Agent v%s starting", AgentVersion)
-	agent := &Agent{
-		serverURL: getEnv("SPEKTR_SERVER", "wss://api.spektr.io/ws"),
-		machineID: getEnv("SPEKTR_MACHINE_ID", ""),
-		apiKey:    getEnv("SPEKTR_API_KEY", ""),
+	// Log para arquivo — visível mesmo em serviço Windows
+	if lf, lerr := os.OpenFile(`C:\Windows\Temp\spektr_agent.log`,
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); lerr == nil {
+		log.SetOutput(io.MultiWriter(os.Stderr, lf))
 	}
-	if agent.machineID == "" || agent.apiKey == "" {
-		log.Fatal("SPEKTR_MACHINE_ID e SPEKTR_API_KEY sao obrigatorios")
+	// Log para arquivo para diagnóstico (mesmo rodando como serviço)
+	if lf, err := os.OpenFile(`C:\Windows\Temp\spektr_agent.log`,
+		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
+		log.SetOutput(io.MultiWriter(os.Stderr, lf))
+		// Não fechar lf — precisa permanecer aberto
 	}
+
+	// Capture helper mode — verificado ANTES do isService
+	// O subprocesso não é serviço, cai aqui diretamente
+	for i, arg := range os.Args {
+		if arg == "--capture-helper" && i+3 < len(os.Args) {
+			monitor, _ := strconv.Atoi(os.Args[i+2])
+			scale, _ := strconv.Atoi(os.Args[i+3])
+			helperMode2 := "authorized"
+			if i+4 < len(os.Args) {
+				helperMode2 = os.Args[i+4]
+			}
+			runCaptureHelperMode(os.Args[i+1], monitor, scale, helperMode2)
+			return
+		}
+	}
+
+	// Detecta serviço Windows
+	isService, _ := svc.IsWindowsService()
+	if isService {
+		cfg, err := loadConfig()
+		if err != nil {
+			log.Fatalf("[SVC] config: %v", err)
+		}
+		if err := svc.Run(serviceName, &windowsService{
+			agent: &Agent{serverURL: cfg.ServerURL, machineID: cfg.MachineID, apiKey: cfg.APIKey},
+		}); err != nil {
+			log.Fatalf("[SVC] run: %v", err)
+		}
+		return
+	}
+
+	// Comandos CLI
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "--install", "-install":
+			var serverURL, apiKey string
+			for i := 2; i < len(os.Args)-1; i++ {
+				switch os.Args[i] {
+				case "--server", "-server":
+					serverURL = os.Args[i+1]
+				case "--key", "-key":
+					apiKey = os.Args[i+1]
+				}
+			}
+			if serverURL == "" || apiKey == "" {
+				fmt.Println("Uso: spektr-agent.exe --install --server http://IP:3001 --key CHAVE")
+				os.Exit(1)
+			}
+			wsURL := strings.Replace(strings.Replace(serverURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
+			installService(wsURL, apiKey)
+			return
+		case "--uninstall", "-uninstall":
+			uninstallService()
+			return
+		case "--status", "-status":
+			out, _ := exec.Command("sc", "query", serviceName).CombinedOutput()
+			fmt.Println(string(out))
+			return
+		}
+	}
+
+	log.Printf("Spektr Agent v%s", AgentVersion)
+
+	// Prioridade: agent.conf -> config embutida -> env -> defaults compile-time
+	var serverURL, machineID, apiKey string
+
+	if cfg, err := loadConfig(); err == nil {
+		serverURL = cfg.ServerURL
+		apiKey = cfg.APIKey
+		machineID = cfg.MachineID
+		log.Printf("[CONFIG] arquivo: %s", machineID)
+	} else if cfg := loadEmbeddedConfig(); cfg != nil {
+		log.Printf("[EMBED] auto-instalando como servico...")
+		wsURL := cfg.ServerURL
+		if !strings.HasPrefix(wsURL, "ws") {
+			wsURL = strings.Replace(strings.Replace(wsURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
+		}
+		installService(wsURL, cfg.APIKey)
+		return
+	} else {
+		serverURL = getEnv("SPEKTR_SERVER", defaultServer)
+		apiKey = getEnv("SPEKTR_API_KEY", defaultKey)
+		machineID = getEnv("SPEKTR_MACHINE_ID", "")
+		if serverURL != "" && !strings.HasPrefix(serverURL, "ws") {
+			serverURL = strings.Replace(strings.Replace(serverURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
+		}
+	}
+
+	if machineID == "" {
+		machineID = generateMachineID()
+	}
+	if apiKey == "" {
+		log.Fatal("API Key nao configurada. Use --install ou defina SPEKTR_API_KEY")
+	}
+	if serverURL == "" {
+		log.Fatal("Server URL nao configurada. Use --install ou defina SPEKTR_SERVER")
+	}
+
+	agent := &Agent{serverURL: serverURL, machineID: machineID, apiKey: apiKey}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go agent.connect(ctx)
 	go agent.inventoryLoop(ctx)
 	go agent.telemetryLoop(ctx)
+	go agent.resilienceLoop(ctx)
+	go agent.updateLoop(ctx)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
-	log.Println("Spektr Agent shutting down gracefully")
+	log.Println("shutting down")
 	cancel()
 	time.Sleep(2 * time.Second)
 }

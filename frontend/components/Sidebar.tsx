@@ -1,0 +1,162 @@
+'use client';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { authFetch } from '@/lib/auth';
+import PlanModal from './PlanModal';
+import { Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code, BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import UpgradeModal from './UpgradeModal';
+
+const links = [
+  { href: '/',          label: 'Máquinas',      icon: Monitor,     feature: 'machines'   },
+  { href: '/inventory', label: 'Inventário',    icon: Cpu,         feature: 'inventory'  },
+  { href: '/telemetry', label: 'Telemetria',    icon: Activity,    feature: 'telemetry'  },
+  { href: '/ai',        label: 'IA Preditiva',  icon: Zap,         feature: 'ai'         },
+  { href: '/policies',  label: 'Políticas',     icon: Shield,      feature: 'usb'        },
+  { href: '/deploy',    label: 'Deploy',        icon: Package,     feature: 'deploy'     },
+  { href: '/reports',   label: 'Relatórios',    icon: BarChart2,   feature: 'reports'    },
+  { href: '/audit',     label: 'Auditoria',     icon: FileText,    feature: 'audit'      },
+  { href: '/scripts',   label: 'Scripts',       icon: Code,        feature: 'scripts'    },
+  { href: '/patches',   label: 'Patches',       icon: Shield,      feature: 'patches'    },
+  { href: '/map',       label: 'Mapa',          icon: Globe,       feature: 'map'        },
+  { href: '/processes',  label: 'Processos',     icon: Activity,    feature: 'processes'  },
+  { href: '/resilience', label: 'Resiliência',   icon: Shield,      feature: 'resilience' },
+  { href: '/rdp',        label: 'Acesso Visual', icon: MonitorPlay, feature: 'rdp'        },
+  { href: '/settings',  label: 'Config',        icon: Settings,    feature: 'machines'   },
+];
+
+export default function Sidebar() {
+  const path   = usePathname();
+  const router = useRouter();
+  const [user, setUser] = useState<any>(null);
+  const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [features, setFeatures] = useState<string[]>(['machines','inventory','telemetry','map']);
+  const [upgradeFeature, setUpgradeFeature] = useState('');
+  const [showPlanModal, setShowPlanModal] = useState(false);
+
+  useEffect(() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('spektr_user') ?? 'null');
+      if (u) { setUser(u); setIsSuperAdmin(u?.role === 'superadmin'); }
+    } catch {}
+    const token = localStorage.getItem('spektr_token');
+    if (!token) return;
+    authFetch('/api/auth/me')
+      .then(r => r.ok ? r.json() : null).then(u => {
+      if (!u) return;
+      setUser(u);
+      setIsSuperAdmin(u.role === 'superadmin');
+      const all = ['machines','inventory','telemetry','map','terminal','deploy','scripts','patches','usb','rdp','ai','reports','audit','processes','resilience'];
+      setFeatures(u.role === 'superadmin' ? all : (u.features?.length ? u.features : ['machines','inventory','telemetry','map']));
+      localStorage.setItem('spektr_user', JSON.stringify(u));
+    }).catch(() => {});
+  }, []);
+
+  const logout = () => {
+    localStorage.removeItem('spektr_token');
+    localStorage.removeItem('spektr_user');
+    localStorage.removeItem('spektr_client');
+    document.cookie = 'spektr_token=; path=/; max-age=0';
+    router.push('/login');
+  };
+
+  const isActive = (href: string) => {
+    if (href === '/') return path === '/';
+    return path === href || path.startsWith(href + '/');
+  };
+
+  return (
+    <aside className="w-56 bg-gray-900 border-r border-gray-800 flex flex-col">
+      {/* Logo */}
+      <div className="p-5 border-b border-gray-800">
+        <span className="text-xl font-bold tracking-widest text-amber-400">SPEKTR</span>
+        <p className="text-xs text-gray-500 mt-0.5">RMM Platform</p>
+      </div>
+
+      {/* Nav */}
+      <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+        {upgradeFeature && (
+          <UpgradeModal
+            currentPlan={user?.plan ?? 'Básico'}
+            requiredFeature={upgradeFeature}
+            onClose={() => setUpgradeFeature('')}
+          />
+        )}
+        {links.map(({ href, label, icon: Icon, feature }) => {
+          const hasAccess = isSuperAdmin || features.includes(feature);
+          const active = isActive(href);
+          if (!hasAccess) {
+            return (
+              <button key={href} onClick={() => setUpgradeFeature(label)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-gray-600 hover:text-gray-500 transition-colors">
+                <Icon size={15} className="opacity-40"/>
+                <span className="flex-1 text-left">{label}</span>
+                <Zap size={11} className="text-amber-600 opacity-60"/>
+              </button>
+            );
+          }
+          return (
+            <Link key={href} href={href}
+              className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors
+                ${active
+                  ? 'bg-amber-500/20 text-amber-400 font-medium'
+                  : 'text-gray-400 hover:bg-gray-800 hover:text-gray-100'}`}>
+              <Icon size={16} className={active ? 'text-amber-400' : ''}/>
+              {label}
+            </Link>
+          );
+        })}
+
+        {/* SuperAdmin link */}
+        {isSuperAdmin && (
+          <div className="pt-2 mt-2 border-t border-gray-800">
+            <Link href="/admin"
+              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors text-amber-500/70 hover:bg-amber-500/10 hover:text-amber-400">
+              <ShieldCheck size={16}/>
+              Painel Admin
+            </Link>
+          </div>
+        )}
+      </nav>
+
+      {/* Footer */}
+      <div className="p-4 border-t border-gray-800 space-y-2">
+        {user && (
+          <div className="flex items-center gap-2 mb-2">
+            <div className="w-6 h-6 bg-amber-500/20 rounded-full flex items-center justify-center flex-shrink-0">
+              <span className="text-amber-400 text-xs font-bold">{user.name?.[0]}</span>
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs text-gray-300 truncate font-medium">{user.name}</p>
+              <p className="text-xs text-gray-600 truncate">{user.role}</p>
+              {user.plan && (
+                <button onClick={() => setShowPlanModal(true)}
+                  className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold hover:opacity-80 transition-opacity cursor-pointer"
+                  style={{background: user.plan==='Premium'?'#f59e0b':user.plan==='Intermediário'?'#3b82f6':'#6b7280', color:'#0a0f1e'}}
+                  title="Clique para ver planos disponíveis">
+                  {user.plan} ↗
+                </button>
+              )}
+              {showPlanModal && (
+                <PlanModal
+                  currentPlan={user.plan ?? 'Básico'}
+                  onClose={() => setShowPlanModal(false)}
+                  onPlanChanged={(plan, feats) => {
+                    setUser((u: any) => ({ ...u, plan }));
+                    setFeatures(feats);
+                    localStorage.setItem('spektr_user', JSON.stringify({ ...user, plan }));
+                  }}
+                />
+              )}
+            </div>
+          </div>
+        )}
+        <div className="text-xs text-gray-600">v2.50.0 — Spektr RMM</div>
+        <button onClick={logout}
+          className="w-full flex items-center gap-2 text-xs text-gray-500 hover:text-red-400 transition-colors py-1">
+          <LogOut size={11}/> Sair da conta
+        </button>
+      </div>
+    </aside>
+  );
+}

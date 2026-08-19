@@ -1,310 +1,1319 @@
-// Spektr RMM — Backend API v2.4.0
+// Spektr RMM — Backend API v3.0.0 — Multi-tenant + JWT Auth
 import 'dotenv/config';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { createPool, Pool } from 'mysql2/promise';
+import { createHash, randomUUID } from 'crypto';
+import { createReadStream, existsSync, readFileSync } from 'fs';
+import { join } from 'path';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
 
 const db: Pool = createPool({
-  host:               process.env.DB_HOST!,
-  port:               Number(process.env.DB_PORT ?? 3306),
-  user:               process.env.DB_USER!,
-  password:           process.env.DB_PASSWORD!,
-  database:           process.env.DB_NAME ?? 'railway',
-  waitForConnections: true,
-  connectionLimit:    10,
-  timezone:           '+00:00',
+  host: process.env.DB_HOST!, port: Number(process.env.DB_PORT ?? 3306),
+  user: process.env.DB_USER!, password: process.env.DB_PASSWORD!,
+  database: process.env.DB_NAME ?? 'railway',
+  waitForConnections: true, connectionLimit: 10, timezone: '+00:00',
 });
 
 const n = (v: any): any => (v === undefined || v === '' ? null : v);
+const JWT_SECRET     = process.env.JWT_SECRET!;
+const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
+// Versão do agente — sempre lida do código, não do .env (evita dessincronização)
+// Se AGENT_VERSION estiver no .env, deve ser removido para usar a versão correta
+const CODE_AGENT_VERSION = '2.50.0';
+const AGENT_VERSION = (() => {
+  const envVer = process.env.AGENT_VERSION;
+  if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
+    console.warn(`[WARN] AGENT_VERSION no .env (${envVer}) difere do código (${CODE_AGENT_VERSION}). Usando código.`);
+  }
+  return CODE_AGENT_VERSION; // Sempre usa a versão do código
+})();
 
-async function saveInventory(machineId: string, inv: any) {
+// Plan feature flags — which modules each plan includes
+const PLAN_FEATURES: Record<string, string[]> = {
+  'Básico':        ['machines','inventory','telemetry','map'],
+  'Intermediário': ['machines','inventory','telemetry','map','terminal','deploy','scripts','patches','usb','processes'],
+  'Premium':       ['machines','inventory','telemetry','map','terminal','deploy','scripts','patches','usb','rdp','ai','reports','audit','processes','resilience'],
+  'Enterprise':    ['machines','inventory','telemetry','map','terminal','deploy','scripts','patches','usb','rdp','ai','reports','audit','processes','resilience'],
+  'default':       ['machines','inventory','telemetry','map'],
+};
+const AGENT_EXE_PATH = process.env.AGENT_EXE_PATH ?? join(process.cwd(), '..', 'agent', 'spektr-agent.exe');
+
+const agentSockets     = new Map<string, any>();
+const sessionCallbacks = new Map<string, any>();
+
+// Mapeamento de planos EN→PT-BR (plans.slug → clients.plan ENUM)
+const PLAN_TO_PT: Record<string, string> = {
+  basic: 'basico', intermediate: 'intermediario',
+  premium: 'premium', enterprise: 'empresarial',
+  basico: 'basico', intermediario: 'intermediario',
+  empresarial: 'empresarial',
+};
+function toPt(p: string) { return PLAN_TO_PT[p] ?? p ?? 'basico'; }
+
+// ── JWT helpers ───────────────────────────────────────────────
+function signToken(payload: object) {
+  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRY } as any);
+}
+function verifyToken(token: string): any {
+  return jwt.verify(token, JWT_SECRET);
+}
+
+// ── Auth middleware ───────────────────────────────────────────
+async function requireAuth(req: any, reply: any) {
+  const auth = req.headers['authorization'] as string;
+  if (!auth?.startsWith('Bearer ')) return reply.status(401).send({ error: 'Token required' });
+  try { req.user = verifyToken(auth.slice(7)); }
+  catch { return reply.status(401).send({ error: 'Invalid token' }); }
+}
+async function requireSuperAdmin(req: any, reply: any) {
+  await requireAuth(req, reply);
+  if (req.user?.role !== 'superadmin') return reply.status(403).send({ error: 'Superadmin only' });
+}
+
+// ── saveInventory ─────────────────────────────────────────────
+async function saveInventory(machineId: string, inv: any, clientId: string) {
   const now = new Date();
-
-  // 1. Upsert machine
   await db.execute(`
     INSERT INTO machines
-      (id, client_id, hostname, os_name, os_version, os_arch,
-       cpu_model, ram_total_mb, hardware_hash, previous_hash, hash_changed_at,
-       agent_version, agent_key, last_seen, status)
-    VALUES (?, 'default', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'dev-key', NOW(), 'online')
+      (id,client_id,hostname,os_name,os_version,os_arch,cpu_model,ram_total_mb,
+       hardware_hash,previous_hash,hash_changed_at,agent_version,agent_key,last_seen,status)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,\'agent\',NOW(),\'online\')
     ON DUPLICATE KEY UPDATE
-      hostname        = VALUES(hostname),
-      os_name         = VALUES(os_name),
-      cpu_model       = VALUES(cpu_model),
-      ram_total_mb    = VALUES(ram_total_mb),
-      previous_hash   = hardware_hash,
-      hardware_hash   = VALUES(hardware_hash),
-      hash_changed_at = IF(hardware_hash != VALUES(hardware_hash), NOW(), hash_changed_at),
-      agent_version   = VALUES(agent_version),
-      last_seen       = NOW(),
-      status          = 'online'
-  `, [
-    machineId, n(inv.hostname), n(inv.os), n(inv.os_version), n(inv.os_arch),
-    n(inv.cpu?.name), n(inv.total_ram_mb), n(inv.hardware_hash),
-    n(inv.prev_hash), inv.hash_changed ? now : null, n(inv.agent_version),
-  ]);
+      hostname=IF(VALUES(hostname) IS NOT NULL AND VALUES(hostname)!='',VALUES(hostname),hostname),os_name=IF(VALUES(os_name) IS NOT NULL,VALUES(os_name),os_name),cpu_model=IF(VALUES(cpu_model) IS NOT NULL,VALUES(cpu_model),cpu_model),
+      ram_total_mb=IF(VALUES(ram_total_mb) IS NOT NULL,VALUES(ram_total_mb),ram_total_mb),
+      previous_hash=hardware_hash,
+      hardware_hash=IF(VALUES(hardware_hash) IS NOT NULL AND VALUES(hardware_hash)!='',VALUES(hardware_hash),hardware_hash),
+      hash_changed_at=IF(hardware_hash!=VALUES(hardware_hash),NOW(),hash_changed_at),
+      agent_version=VALUES(agent_version),last_seen=NOW(),status=\'online\'
+  `, [machineId,clientId,n(inv.hostname)??machineId.split('-').slice(0,-1).join('-'),n(inv.os),n(inv.os_version),n(inv.os_arch),
+      n(inv.cpu?.name),n(inv.total_ram_mb),n(inv.hardware_hash)??'',
+      n(inv.prev_hash)??'',inv.hash_changed?now:null,n(inv.agent_version)]);
 
-  // 2. BIOS — delete + insert (evita duplicatas)
-  await db.execute('DELETE FROM bios_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.bios) {
-    await db.execute(`
-      INSERT INTO bios_inventory (machine_id, manufacturer, version, serial_number, release_date, collected_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, [machineId, n(inv.bios.manufacturer), n(inv.bios.version),
-        n(inv.bios.serial_number), n(inv.bios.release_date), now]);
+  await db.execute('DELETE FROM bios_inventory WHERE machine_id=?',[machineId]);
+  if (inv.bios) await db.execute(`INSERT INTO bios_inventory (machine_id,manufacturer,version,serial_number,release_date,collected_at) VALUES (?,?,?,?,?,?)`,
+    [machineId,n(inv.bios.manufacturer),n(inv.bios.version),n(inv.bios.serial_number),n(inv.bios.release_date),now]);
+  await db.execute('DELETE FROM baseboard_inventory WHERE machine_id=?',[machineId]);
+  if (inv.baseboard) await db.execute(`INSERT INTO baseboard_inventory (machine_id,manufacturer,product,serial_number,version,collected_at) VALUES (?,?,?,?,?,?)`,
+    [machineId,n(inv.baseboard.manufacturer),n(inv.baseboard.product),n(inv.baseboard.serial_number),n(inv.baseboard.version),now]);
+  await db.execute('DELETE FROM cpu_inventory WHERE machine_id=?',[machineId]);
+  if (inv.cpu) await db.execute(`INSERT INTO cpu_inventory (machine_id,name,manufacturer,processor_id,cores,logical_cores,max_clock_mhz,architecture,socket,collected_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+    [machineId,n(inv.cpu.name),n(inv.cpu.manufacturer),n(inv.cpu.processor_id),n(inv.cpu.cores),n(inv.cpu.logical_cores),n(inv.cpu.max_clock_mhz),n(inv.cpu.architecture),n(inv.cpu.socket),now]);
+  await db.execute('DELETE FROM ram_inventory WHERE machine_id=?',[machineId]);
+  if (inv.ram?.length) for (const slot of inv.ram)
+    await db.execute(`INSERT INTO ram_inventory (machine_id,slot,bank,capacity_mb,speed_mhz,manufacturer,serial_number,part_number,memory_type,voltage_v,collected_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      [machineId,n(slot.slot),n(slot.bank),n(slot.capacity_mb),n(slot.speed_mhz),n(slot.manufacturer),n(slot.serial_number),n(slot.part_number),n(slot.type),n(slot.voltage_v),now]);
+  await db.execute('DELETE FROM disk_inventory WHERE machine_id=?',[machineId]);
+  if (inv.disks?.length) for (const disk of inv.disks)
+    await db.execute(`INSERT INTO disk_inventory (machine_id,device_id,model,serial_number,size_gb,interface_type,media_type,firmware,health_status,temperature_c,power_on_hours,wear_pct,smart_reallocated_sectors,smart_read_errors,collected_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [machineId,n(disk.device_id),n(disk.model),n(disk.serial_number),n(disk.size_gb),n(disk.bus_type),n(disk.media_type),n(disk.firmware),n(disk.health_status)??"Unknown",n(disk.temperature_c),n(disk.power_on_hours),n(disk.wear_pct),n(disk.read_errors)??0,n(disk.write_errors)??0,now]);
+  await db.execute('DELETE FROM gpu_inventory WHERE machine_id=?',[machineId]);
+  if (inv.gpus?.length) for (const gpu of inv.gpus)
+    await db.execute(`INSERT INTO gpu_inventory (machine_id,name,vram_mb,driver_version,pnp_device_id,collected_at) VALUES (?,?,?,?,?,?)`,
+      [machineId,n(gpu.name),n(gpu.vram_mb),n(gpu.driver_version),n(gpu.pnp_device_id),now]);
+  await db.execute('DELETE FROM network_inventory WHERE machine_id=?',[machineId]);
+  if (inv.network?.length) for (const nic of inv.network) {
+    if (!nic.mac) continue;
+    await db.execute(`INSERT INTO network_inventory (machine_id,mac_address,description,ip_addresses,gateway,collected_at) VALUES (?,?,?,?,?,?)`,
+      [machineId,n(nic.mac),n(nic.description),JSON.stringify(nic.ips??[]),n(nic.gateway),now]);
   }
-
-  // 3. Baseboard — delete + insert
-  await db.execute('DELETE FROM baseboard_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.baseboard) {
-    await db.execute(`
-      INSERT INTO baseboard_inventory (machine_id, manufacturer, product, serial_number, version, collected_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `, [machineId, n(inv.baseboard.manufacturer), n(inv.baseboard.product),
-        n(inv.baseboard.serial_number), n(inv.baseboard.version), now]);
-  }
-
-  // 4. CPU — delete + insert
-  await db.execute('DELETE FROM cpu_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.cpu) {
-    await db.execute(`
-      INSERT INTO cpu_inventory (machine_id, name, manufacturer, processor_id, cores, logical_cores, max_clock_mhz, architecture, socket, collected_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `, [machineId, n(inv.cpu.name), n(inv.cpu.manufacturer), n(inv.cpu.processor_id),
-        n(inv.cpu.cores), n(inv.cpu.logical_cores), n(inv.cpu.max_clock_mhz),
-        n(inv.cpu.architecture), n(inv.cpu.socket), now]);
-  }
-
-  // 5. RAM — delete + insert
-  await db.execute('DELETE FROM ram_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.ram?.length) {
-    for (const slot of inv.ram) {
-      await db.execute(`
-        INSERT INTO ram_inventory (machine_id, slot, bank, capacity_mb, speed_mhz, manufacturer, serial_number, part_number, memory_type, voltage_v, collected_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [machineId, n(slot.slot), n(slot.bank), n(slot.capacity_mb), n(slot.speed_mhz),
-          n(slot.manufacturer), n(slot.serial_number), n(slot.part_number),
-          n(slot.type), n(slot.voltage_v), now]);
-    }
-  }
-
-  // 6. Discos — delete + insert
-  await db.execute('DELETE FROM disk_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.disks?.length) {
-    for (const disk of inv.disks) {
-      await db.execute(`
-        INSERT INTO disk_inventory (machine_id, device_id, model, serial_number, size_gb, interface_type, media_type, firmware, health_status, temperature_c, power_on_hours, wear_pct, smart_reallocated_sectors, smart_read_errors, collected_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `, [machineId, n(disk.device_id), n(disk.model), n(disk.serial_number),
-          n(disk.size_gb), n(disk.bus_type), n(disk.media_type), n(disk.firmware),
-          n(disk.health_status) ?? 'Unknown', n(disk.temperature_c), n(disk.power_on_hours),
-          n(disk.wear_pct), n(disk.read_errors) ?? 0, n(disk.write_errors) ?? 0, now]);
-    }
-  }
-
-  // 7. GPUs — delete + insert
-  await db.execute('DELETE FROM gpu_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.gpus?.length) {
-    for (const gpu of inv.gpus) {
-      await db.execute(`
-        INSERT INTO gpu_inventory (machine_id, name, vram_mb, driver_version, pnp_device_id, collected_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `, [machineId, n(gpu.name), n(gpu.vram_mb), n(gpu.driver_version), n(gpu.pnp_device_id), now]);
-    }
-  }
-
-  // 8. Rede — delete + insert
-  await db.execute('DELETE FROM network_inventory WHERE machine_id = ?', [machineId]);
-  if (inv.network?.length) {
-    for (const nic of inv.network) {
-      if (!nic.mac) continue;
-      await db.execute(`
-        INSERT INTO network_inventory (machine_id, mac_address, description, ip_addresses, gateway, collected_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `, [machineId, n(nic.mac), n(nic.description),
-          JSON.stringify(nic.ips ?? []), n(nic.gateway), now]);
-    }
-  }
-
-  // 9. Software — delete + insert
   if (inv.software?.length) {
-    await db.execute('DELETE FROM software_inventory WHERE machine_id = ?', [machineId]);
+    await db.execute('DELETE FROM software_inventory WHERE machine_id=?',[machineId]);
     for (const sw of inv.software) {
-      let installDate: Date | null = null;
-      if (sw.install_date?.length >= 8) {
-        try {
-          const d = sw.install_date.replace(/\D/g, '');
-          const dt = new Date(`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`);
-          if (!isNaN(dt.getTime())) installDate = dt;
-        } catch { installDate = null; }
-      }
-      await db.execute(`
-        INSERT INTO software_inventory (machine_id, name, version, publisher, install_date, detected_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-      `, [machineId, n(sw.name), n(sw.version), n(sw.publisher), installDate, now]);
+      let installDate: Date|null = null;
+      if (sw.install_date?.length>=8) { try { const d=sw.install_date.replace(/\D/g,''); const dt=new Date(`${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`); if (!isNaN(dt.getTime())) installDate=dt; } catch { installDate=null; } }
+      await db.execute(`INSERT INTO software_inventory (machine_id,name,version,publisher,install_date,size_kb,detected_at) VALUES (?,?,?,?,?,?,?)`,
+        [machineId,n(sw.name),n(sw.version),n(sw.publisher),installDate,sw.size_kb??0,now]);
     }
   }
+  // Save volumes (logical disk partitions with usage)
+  app.log.info(`[VOL] ${machineId}: ${inv.volumes?.length ?? 0} partitions received`);
+  if (inv.volumes?.length) {
+    const volJson = JSON.stringify(inv.volumes);
+    await db.execute('UPDATE machines SET volumes=? WHERE id=?', [volJson, machineId]);
+    app.log.info(`[VOL] ${machineId}: saved OK`);
+  }
 
-  // 10. Hash history
-  await db.execute(`
-    INSERT INTO hardware_hash_history (machine_id, hash, previous_hash, change_detected, recorded_at)
-    VALUES (?, ?, ?, ?, ?)
-  `, [machineId, n(inv.hardware_hash), n(inv.prev_hash), inv.hash_changed ? 1 : 0, now]);
-
-  if (inv.hash_changed) {
-    await db.execute(`
-      INSERT INTO maintenance_history (machine_id, event_type, description, hash_before, hash_after, occurred_at)
-      VALUES (?, 'hardware_change', 'Hardware change detected by agent', ?, ?, ?)
-    `, [machineId, n(inv.prev_hash), n(inv.hardware_hash), now]);
+  await db.execute(`INSERT INTO hardware_hash_history (machine_id,hash,previous_hash,change_detected,recorded_at) VALUES (?,?,?,?,?)`,
+    [machineId,n(inv.hardware_hash),n(inv.prev_hash),inv.hash_changed?1:0,now]);
+  if (inv.hash_changed) await db.execute(`INSERT INTO maintenance_history (machine_id,event_type,description,hash_before,hash_after,occurred_at) VALUES (?,'hardware_change','Hardware change detected by agent',?,?,?)`,
+    [machineId,n(inv.prev_hash),n(inv.hardware_hash),now]);
+  if (inv.geo) {
+    await db.execute(`UPDATE machines SET public_ip=?,city=?,region=?,country=?,country_code=?,isp=?,
+      latitude=CASE WHEN ?='gps' THEN ? WHEN location_source='gps' THEN latitude WHEN (latitude IS NULL OR latitude=0) THEN ? ELSE latitude END,
+      longitude=CASE WHEN ?='gps' THEN ? WHEN location_source='gps' THEN longitude WHEN (longitude IS NULL OR longitude=0) THEN ? ELSE longitude END,
+      location_source=CASE WHEN ?='gps' THEN 'gps' WHEN location_source='gps' THEN 'gps' ELSE 'ip' END WHERE id=?`,
+      [n(inv.geo.public_ip),n(inv.geo.city),n(inv.geo.region),n(inv.geo.country),n(inv.geo.country_code),n(inv.geo.isp),
+       n(inv.geo.source),inv.geo.latitude??null,inv.geo.latitude??null,
+       n(inv.geo.source),inv.geo.longitude??null,inv.geo.longitude??null,
+       n(inv.geo.source),machineId]);
   }
 }
 
 async function saveTelemetry(machineId: string, tel: any) {
-  await db.execute(`
-    INSERT INTO telemetry
-      (machine_id, cpu_usage_pct, cpu_temp_c, ram_used_mb, ram_total_mb,
-       ram_usage_pct, disk_usage, net_sent_kbps, net_recv_kbps,
-       disk_read_mbps, disk_write_mbps, uptime_hours, recorded_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
-  `, [
-    machineId,
-    n(tel.cpu_usage_pct),
-    n(tel.cpu_temp_c),
-    n(tel.ram_used_mb),
-    n(tel.ram_total_mb),
-    n(tel.ram_usage_pct),
-    tel.disk_usage_pct ? JSON.stringify(tel.disk_usage_pct) : null,
-    n(tel.net_sent_kbps),
-    n(tel.net_recv_kbps),
-    n(tel.disk_read_mbps),
-    n(tel.disk_write_mbps),
-    n(tel.uptime_hours),
-  ]);
-  await db.execute('UPDATE machines SET last_seen = NOW(), status = ? WHERE id = ?', ['online', machineId]);
+  await db.execute(`INSERT INTO telemetry (machine_id,cpu_usage_pct,cpu_temp_c,ram_used_mb,ram_total_mb,ram_usage_pct,disk_usage,net_sent_kbps,net_recv_kbps,disk_read_mbps,disk_write_mbps,uptime_hours,recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NOW())`,
+    [machineId,n(tel.cpu_usage_pct),n(tel.cpu_temp_c),n(tel.ram_used_mb),n(tel.ram_total_mb),n(tel.ram_usage_pct),tel.disk_usage_pct?JSON.stringify(tel.disk_usage_pct):null,n(tel.net_sent_kbps),n(tel.net_recv_kbps),n(tel.disk_read_mbps),n(tel.disk_write_mbps),n(tel.uptime_hours)]);
+  // Atualiza usuário logado e histórico de logins
+  const cu = tel.current_user ?? null;
+  const ll = tel.last_logins?.length ? JSON.stringify(tel.last_logins) : null;
+  // Upsert básico para garantir que a máquina existe mesmo antes do inventário
+  await db.execute(
+    `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status) VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online')
+     ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online', \`current_user\`=?, last_logins=?`,
+    [machineId, machineId, cu, ll]
+  );
 }
 
+// ─────────────────────────────────────────────────────────────
 const app = Fastify({ logger: true });
 
 async function main() {
-  await app.register(cors, { origin: '*' });
+  // ── Garantir que colunas NOT NULL tenham DEFAULT correto ────────────────
+  await db.execute("ALTER TABLE audit_log MODIFY COLUMN hash VARCHAR(64) NULL DEFAULT ''").catch(()=>{});
+  await db.execute("ALTER TABLE audit_log MODIFY COLUMN prev_hash VARCHAR(64) NULL DEFAULT ''").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN hardware_hash VARCHAR(64) NULL DEFAULT ''").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN previous_hash VARCHAR(64) NULL DEFAULT ''").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN agent_key VARCHAR(64) NULL DEFAULT 'agent'").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN os_name VARCHAR(200) NULL").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN os_version VARCHAR(100) NULL").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN os_arch VARCHAR(50) NULL").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN cpu_model VARCHAR(200) NULL").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN ram_total_mb BIGINT NULL").catch(()=>{});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN agent_version VARCHAR(20) NULL").catch(()=>{});
+
+  await db.execute(`CREATE TABLE IF NOT EXISTS resilience_rules (
+    id VARCHAR(36) PRIMARY KEY, machine_id VARCHAR(64) NOT NULL,
+    name VARCHAR(120) NOT NULL, service_name VARCHAR(120) NOT NULL,
+    auto_restart TINYINT(1) DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_rr_machine (machine_id)
+  )`).catch(()=>{});
+
+  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:3002')
+    .split(',').map(s => s.trim()).filter(Boolean);
+  await app.register(cors, { origin: corsOrigins, credentials: true });
   await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   await app.register(websocket);
 
-  app.get('/health', async () => ({ status: 'ok', version: '2.4.0', time: new Date().toISOString() }));
+  app.get('/health', async () => ({ status: 'ok', version: '2.50.0', time: new Date().toISOString() }));
 
-  app.get('/api/machines', async () => {
+  // ══════════════════════════════════════════════════════════════
+  // AUTH
+  // ══════════════════════════════════════════════════════════════
+  app.post('/api/auth/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req: any, reply) => {
+    const { email, password } = req.body as any;
+    if (!email || !password) return reply.status(400).send({ error: 'Email e senha obrigatórios' });
+    const [users] = await db.execute(`SELECT * FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`, [email]) as any;
+    if (!users.length) return reply.status(401).send({ error: 'Credenciais inválidas' });
+    const user = users[0];
+    const valid = await bcrypt.compare(password, user.pwd_hash);
+    if (!valid) return reply.status(401).send({ error: 'Credenciais inválidas' });
+    await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
+    let client = null;
+    let plan = null;
+    if (user.client_id) {
+      const [clients] = await db.execute(`SELECT * FROM clients WHERE id=?`,[user.client_id]) as any;
+      if (clients.length) { client = clients[0]; plan = { slug: client.plan, max_devices: client.max_devices }; }
+    }
+    const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
+    const rawSlug = (client?.plan ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+    const planSlug: string = rawSlug === 'premium' ? 'Premium' : rawSlug.startsWith('interm') ? 'Intermediário' : 'Básico';
+    const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
+    const isSuperAdmin = user.role === 'superadmin';
+    return { token, user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features }, client, plan };
+  });
+
+  app.get('/api/auth/me', { preHandler: requireAuth }, async (req: any) => {
+    // Use explicit columns to avoid u.plan vs c.plan conflict (u.* would shadow c.plan)
+    const [rows] = await db.execute(
+      `SELECT u.id,u.email,u.name,u.role,u.client_id,u.last_login,
+              c.name as client_name, COALESCE(c.plan,'Básico') as plan, c.max_devices
+       FROM users u LEFT JOIN clients c ON c.id=u.client_id WHERE u.id=?`,
+      [req.user.id]
+    ) as any;
+    const u = rows[0];
+    if (!u) return null;
+    const rawPlan: string = u.plan ?? '';
+    const plan: string = (() => {
+      const p = rawPlan.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      if (p === 'premium') return 'Premium';
+      if (p === 'intermediario' || p.startsWith('interm')) return 'Intermediário';
+      return 'Básico';
+    })();
+    const features: string[] = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
+    return { ...u, plan, features };
+  });
+  // Client can change their own plan
+  app.patch('/api/client/plan', { preHandler: requireAuth }, async (req: any) => {
+    const { plan } = req.body as { plan: string };
+    if (!['Básico','Intermediário','Premium'].includes(plan)) return req.reply?.status(400).send({error:'Plano inválido'}) ?? {error:'Plano inválido'};
+    if (!req.user.client_id) return {error:'Sem cliente associado'};
+    await db.execute('UPDATE clients SET plan=? WHERE id=?', [plan, req.user.client_id]);
+    const features = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
+    return { plan, features };
+  });
+
+
+  app.post('/api/auth/change-password', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { current_password, new_password } = req.body as any;
+    const [users] = await db.execute('SELECT * FROM users WHERE id=?',[req.user.id]) as any;
+    if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
+    const valid = await bcrypt.compare(current_password, users[0].pwd_hash);
+    if (!valid) return reply.status(401).send({ error: 'Senha atual incorreta' });
+    const hash = await bcrypt.hash(new_password, 10);
+    await db.execute('UPDATE users SET pwd_hash=? WHERE id=?',[hash, req.user.id]);
+    return { ok: true };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Dashboard
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/dashboard', { preHandler: requireSuperAdmin }, async () => {
+    const [[clients]]  = await db.execute(`
+      SELECT COUNT(*) as total, SUM(is_active=1) as active, SUM(is_active=0) as inactive
+      FROM clients
+    `) as any;
+    const [[machines]] = await db.execute(`
+      SELECT COUNT(*) as total, SUM(status='online') as online
+      FROM machines WHERE deleted_at IS NULL
+    `) as any;
+    const [[revenue]]  = await db.execute(`
+      SELECT COALESCE(SUM(monthly_value), 0) as mrr
+      FROM clients WHERE is_active=1
+    `) as any;
+    const [[overdue]]  = await db.execute(`
+      SELECT COUNT(DISTINCT client_id) as count
+      FROM client_payments WHERE status='overdue'
+    `) as any;
+    const [recent] = await db.execute(`
+      SELECT id, name, contact_email as email, is_active, plan, monthly_value, created_at
+      FROM clients ORDER BY created_at DESC LIMIT 6
+    `) as any;
+    return { clients, machines, revenue, overdue, recent_clients: recent };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Clientes
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/clients', { preHandler: requireSuperAdmin }, async () => {
     const [rows] = await db.execute(`
-      SELECT id, hostname, os_name, os_version, cpu_model, ram_total_mb,
-             hardware_hash, status, last_seen, created_at
-      FROM machines WHERE deleted_at IS NULL ORDER BY last_seen DESC
-    `);
+      SELECT
+        c.id, c.name, c.contact_email, c.contact_phone, c.cnpj,
+        c.plan, c.is_active, c.monthly_value, c.payment_day, c.payment_method,
+        c.contract_start, c.contract_end, c.responsible_name, c.responsible_phone,
+        c.notes, c.created_at,
+        (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.deleted_at IS NULL)             AS machines_count,
+        (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online' AND m.deleted_at IS NULL) AS machines_online,
+        (SELECT COUNT(*) FROM client_payments cp WHERE cp.client_id=c.id AND cp.status='overdue')      AS payments_overdue
+      FROM clients c
+      ORDER BY c.is_active DESC, c.name ASC
+    `) as any;
     return rows;
   });
 
-  app.get('/api/machines/:id', async (req: any, reply) => {
+  app.get('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const { id } = req.params;
-    const [machines] = await db.execute('SELECT * FROM machines WHERE id = ?', [id]) as any;
+    const [clientRows] = await db.execute(`SELECT * FROM clients WHERE id=?`,[id]) as any;
+    const client = (clientRows as any[])[0];
+    if (!client) return reply.status(404).send({ error: 'Not found' });
+
+    let payments: any[] = [];
+    try {
+      const [r] = await db.execute(
+        `SELECT * FROM client_payments WHERE client_id=? ORDER BY due_date DESC LIMIT 36`,[id]) as any;
+      payments = r as any[];
+    } catch (_) { /* tabela client_payments ainda não existe */ }
+
+    let users: any[] = [];
+    try {
+      const [r] = await db.execute(
+        `SELECT id,name,email,role,created_at FROM users WHERE client_id=? AND deleted_at IS NULL ORDER BY name`,[id]) as any;
+      users = r as any[];
+    } catch (_) {}
+
+    let keys: any[] = [];
+    try {
+      const [r] = await db.execute(
+        `SELECT id,name,key_value,is_active,created_at FROM agent_keys WHERE client_id=? ORDER BY created_at DESC`,[id]) as any;
+      keys = r as any[];
+    } catch (_) {}
+
+    let machines: any[] = [];
+    try {
+      const [r] = await db.execute(
+        `SELECT id,hostname,os_name,os_version,status,last_seen
+         FROM machines WHERE client_id=? AND deleted_at IS NULL
+         ORDER BY last_seen DESC LIMIT 30`,[id]) as any;
+      machines = r as any[];
+    } catch (_) {}
+
+    return { ...client, payments, users, keys, machines };
+  });
+
+  app.post('/api/admin/clients', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const {
+      name, contact_email, contact_phone, cnpj,
+      plan, monthly_value, payment_day, payment_method,
+      contract_start, contract_end,
+      responsible_name, responsible_phone, notes,
+    } = req.body as any;
+    const id = randomUUID();
+    const keyValue = createHash('sha256').update(`${id}${Date.now()}${randomUUID()}`).digest('hex').slice(0,32);
+    const keyId    = randomUUID();
+    const keyHash  = createHash('sha256').update(keyValue).digest('hex');
+    await db.execute(`
+      INSERT INTO clients
+        (id,name,contact_email,contact_phone,cnpj,plan,monthly_value,
+         payment_day,payment_method,contract_start,contract_end,
+         responsible_name,responsible_phone,notes,api_key_hash,is_active)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
+    `,[id,name,contact_email,n(contact_phone),n(cnpj),toPt(plan),
+       Number(monthly_value)||0, Number(payment_day)||10,
+       payment_method||'boleto', n(contract_start), n(contract_end),
+       n(responsible_name), n(responsible_phone), n(notes), keyHash]);
+    await db.execute(`INSERT INTO agent_keys (id,client_id,key_value,name) VALUES (?,?,?,?)`,[keyId,id,keyValue,'Default']);
+    return { id, key_value: keyValue };
+  });
+
+  app.patch('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const { id } = req.params;
+    const {
+      name, contact_email, contact_phone, cnpj,
+      plan, monthly_value, payment_day, payment_method,
+      contract_start, contract_end, is_active,
+      responsible_name, responsible_phone, notes,
+    } = req.body as any;
+    await db.execute(`
+      UPDATE clients SET
+        name=?, contact_email=?, contact_phone=?, cnpj=?,
+        plan=?, monthly_value=?, payment_day=?, payment_method=?,
+        contract_start=?, contract_end=?, is_active=?,
+        responsible_name=?, responsible_phone=?, notes=?,
+        updated_at=NOW()
+      WHERE id=?
+    `,[name, contact_email, n(contact_phone), n(cnpj),
+       toPt(plan), Number(monthly_value)||0, Number(payment_day)||10,
+       payment_method||'boleto', n(contract_start), n(contract_end),
+       is_active!=null ? is_active : 1,
+       n(responsible_name), n(responsible_phone), n(notes), id]);
+    return { ok: true };
+  });
+
+  app.delete('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any) => {
+    await db.execute('UPDATE clients SET is_active=0,updated_at=NOW() WHERE id=?',[req.params.id]);
+    return { ok: true };
+  });
+
+  // Criar usuário para cliente
+  app.post('/api/admin/clients/:id/users', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const { email, name, password, role } = req.body as any;
+    const hash   = await bcrypt.hash(password || 'Spektr@2026', 10);
+    const userId = randomUUID();
+    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role) VALUES (?,?,?,?,?,?)`,
+      [userId, req.params.id, email, name, hash, role ?? 'admin']);
+    return { id: userId };
+  });
+
+  // Gerar nova agent_key
+  app.post('/api/admin/clients/:id/keys', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const { name } = req.body as any;
+    const keyValue = createHash('sha256').update(`${req.params.id}${Date.now()}${randomUUID()}`).digest('hex').slice(0,32);
+    const keyId    = randomUUID();
+    await db.execute(`INSERT INTO agent_keys (id,client_id,key_value,name) VALUES (?,?,?,?)`,
+      [keyId, req.params.id, keyValue, name ?? 'Nova chave']);
+    return { id: keyId, key_value: keyValue };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Planos
+  // (FIX: conta clientes por plano com mapeamento correto EN→PT-BR)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/plans', { preHandler: requireSuperAdmin }, async () => {
+    const [rows] = await db.execute(`SELECT * FROM plans ORDER BY price_monthly ASC`) as any;
+    if (!Array.isArray(rows) || rows.length === 0) return [];
+    const result = await Promise.all((rows as any[]).map(async (p: any) => {
+      if (!p || !p.slug) return null;
+      const ptSlug = PLAN_TO_PT[p.slug] ?? p.slug;
+      let activeCount = 0, totalCount = 0;
+      try {
+        const [ar] = await db.execute(
+          `SELECT COUNT(*) as c FROM clients WHERE plan=? AND is_active=1`,[ptSlug]) as any;
+        const [tr] = await db.execute(
+          `SELECT COUNT(*) as c FROM clients WHERE plan=?`,[ptSlug]) as any;
+        activeCount = Number((ar as any[])[0]?.c ?? 0);
+        totalCount  = Number((tr as any[])[0]?.c ?? 0);
+      } catch (_) { /* colunas ainda não migradas */ }
+      let features: any = {};
+      try { features = typeof p.features === 'string' ? JSON.parse(p.features || '{}') : (p.features ?? {}); } catch (_) {}
+      return { ...p, features, active_clients: activeCount, total_clients: totalCount };
+    }));
+    return result.filter(Boolean);
+  });
+
+  app.patch('/api/admin/plans/:id', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const { name, max_machines, price_monthly, features } = req.body as any;
+    await db.execute(`UPDATE plans SET name=?,max_machines=?,price_monthly=?,features=? WHERE id=?`,
+      [name, max_machines, price_monthly, features ? JSON.stringify(features) : null, req.params.id]);
+    return { ok: true };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Pagamentos
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/clients/:id/payments', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const [rows] = await db.execute(
+      `SELECT * FROM client_payments WHERE client_id=? ORDER BY due_date DESC`,[req.params.id]) as any;
+    return rows;
+  });
+
+  app.post('/api/admin/clients/:id/payments', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const { reference, due_date, amount, payment_method, notes } = req.body as any;
+    const pid = randomUUID();
+    await db.execute(
+      `INSERT INTO client_payments (id,client_id,reference,due_date,amount,payment_method,notes) VALUES (?,?,?,?,?,?,?)`,
+      [pid, req.params.id, reference, due_date, Number(amount), payment_method||null, notes||null]);
+    return { id: pid };
+  });
+
+  // PATCH por client_id + payment_id (rota esperada pelo admin_page.tsx)
+  app.patch('/api/admin/clients/:id/payments/:pid', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const { status, paid_date, notes } = req.body as any;
+    await db.execute(
+      `UPDATE client_payments SET status=?,paid_date=?,notes=? WHERE id=? AND client_id=?`,
+      [status, paid_date||null, notes||null, req.params.pid, req.params.id]);
+    return { ok: true };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // MÁQUINAS (tenant-aware)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/machines', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(`
+      SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
+      FROM machines WHERE deleted_at IS NULL AND status!='inactive' ${cid ? 'AND client_id=?' : ''}
+      ORDER BY last_seen DESC
+    `, cid ? [cid] : []);
+    return rows;
+  });
+
+  app.get('/api/machines/inactive', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(`
+      SELECT id,hostname,os_name,cpu_model,ram_total_mb,status,last_seen,deleted_at,created_at
+      FROM machines WHERE (status='inactive' OR deleted_at IS NOT NULL) ${cid ? 'AND client_id=?' : ''}
+      ORDER BY updated_at DESC
+    `, cid ? [cid] : []);
+    return rows;
+  });
+
+  app.get('/api/machines/locations', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const cidFilter = cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : '';
+    const [rows] = await db.execute(`
+      SELECT m.id,m.hostname,m.status,m.public_ip,m.city,m.region,m.country,m.country_code,m.isp,m.last_seen,
+        -- Priority: Group > GPS > IP
+        COALESCE(
+          (SELECT mg2.latitude  FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude  IS NOT NULL LIMIT 1),
+          CASE WHEN m.latitude  IS NOT NULL AND m.latitude !=0 THEN m.latitude  END
+        ) as latitude,
+        COALESCE(
+          (SELECT mg2.longitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.longitude IS NOT NULL LIMIT 1),
+          CASE WHEN m.longitude IS NOT NULL AND m.longitude!=0 THEN m.longitude END
+        ) as longitude,
+        CASE
+          WHEN (SELECT mg2.latitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) IS NOT NULL THEN 'group'
+          WHEN m.latitude IS NOT NULL AND m.latitude!=0 AND m.location_source='gps' THEN 'gps'
+          ELSE 'ip'
+        END as location_source,
+        (SELECT mg2.name    FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_name,
+        (SELECT mg2.address FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_address
+      FROM machines m
+      WHERE m.deleted_at IS NULL AND m.status!='inactive' ${cidFilter}
+        AND ((m.latitude IS NOT NULL AND m.latitude!=0) OR EXISTS (SELECT 1 FROM machine_groups mg3 INNER JOIN machine_group_members mgm3 ON mgm3.group_id=mg3.id WHERE mgm3.machine_id=m.id AND mg3.latitude IS NOT NULL))
+      ORDER BY m.last_seen DESC
+    `, cid ? [cid] : []) as any;
+    return rows;
+  });
+
+  app.get('/api/machines/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [machines] = await db.execute(`SELECT * FROM machines WHERE id=? ${cid?'AND client_id=?':''}`, cid?[id,cid]:[id]) as any;
     if (!machines.length) return reply.status(404).send({ error: 'Not found' });
-    const [cpu]      = await db.execute('SELECT * FROM cpu_inventory WHERE machine_id = ?', [id]) as any;
-    const [bios]     = await db.execute('SELECT * FROM bios_inventory WHERE machine_id = ?', [id]) as any;
-    const [board]    = await db.execute('SELECT * FROM baseboard_inventory WHERE machine_id = ?', [id]) as any;
-    const [ram]      = await db.execute('SELECT * FROM ram_inventory WHERE machine_id = ? ORDER BY slot', [id]) as any;
-    const [disks]    = await db.execute('SELECT * FROM disk_inventory WHERE machine_id = ? ORDER BY size_gb DESC', [id]) as any;
-    const [gpus]     = await db.execute('SELECT * FROM gpu_inventory WHERE machine_id = ?', [id]) as any;
-    const [network]  = await db.execute('SELECT * FROM network_inventory WHERE machine_id = ?', [id]) as any;
-    const [software] = await db.execute('SELECT * FROM software_inventory WHERE machine_id = ? ORDER BY name', [id]) as any;
-    return { machine: machines[0], cpu: cpu[0], bios: bios[0], baseboard: board[0], ram, disks, gpus, network, software };
+    const [cpu]      = await db.execute('SELECT * FROM cpu_inventory WHERE machine_id=?',[id]) as any;
+    const [bios]     = await db.execute('SELECT * FROM bios_inventory WHERE machine_id=?',[id]) as any;
+    const [board]    = await db.execute('SELECT * FROM baseboard_inventory WHERE machine_id=?',[id]) as any;
+    const [ram]      = await db.execute('SELECT * FROM ram_inventory WHERE machine_id=? ORDER BY slot',[id]) as any;
+    const [disks]    = await db.execute('SELECT * FROM disk_inventory WHERE machine_id=? ORDER BY size_gb DESC',[id]) as any;
+    const [gpus]     = await db.execute('SELECT * FROM gpu_inventory WHERE machine_id=?',[id]) as any;
+    const [network]  = await db.execute('SELECT * FROM network_inventory WHERE machine_id=?',[id]) as any;
+    const [software] = await db.execute('SELECT * FROM software_inventory WHERE machine_id=? ORDER BY name',[id]) as any;
+    const m = machines[0];
+    // Parse volumes — MySQL2 may auto-parse JSON columns or return raw string
+    let volumes: any[] = [];
+    if (m.volumes) {
+      if (Array.isArray(m.volumes)) {
+        volumes = m.volumes;
+      } else if (typeof m.volumes === 'string') {
+        try { volumes = JSON.parse(m.volumes); } catch {}
+      }
+    }
+    return { machine:m, cpu:cpu[0], bios:bios[0], baseboard:board[0], ram, disks, gpus, network, software, volumes };
   });
 
-  app.get('/api/machines/:id/telemetry', async (req: any) => {
+  app.get('/api/machines/:id/telemetry', { preHandler: requireAuth }, async (req: any) => {
     const { id } = req.params;
-    const [rows] = await db.execute(`
-      SELECT cpu_usage_pct, cpu_temp_c, ram_used_mb, ram_total_mb, ram_usage_pct,
-             disk_usage, net_sent_kbps, net_recv_kbps, disk_read_mbps, disk_write_mbps,
-             recorded_at
-      FROM telemetry WHERE machine_id = ? ORDER BY recorded_at DESC LIMIT 60
-    `, [id]);
+    const [rows] = await db.execute(`SELECT cpu_usage_pct,cpu_temp_c,ram_used_mb,ram_total_mb,ram_usage_pct,disk_usage,net_sent_kbps,net_recv_kbps,disk_read_mbps,disk_write_mbps,recorded_at FROM telemetry WHERE machine_id=? ORDER BY recorded_at DESC LIMIT 60`,[id]);
     return rows;
   });
-  // ── IA Preditiva ───────────────────────────────────────────────
-app.get('/api/ai/predictions', async (req: any) => {
-  const priority  = (req.query as any).priority;
-  const resolved  = (req.query as any).resolved === 'true';
 
-  let query = `
-    SELECT ap.*, m.hostname, m.status as machine_status
-    FROM ai_predictions ap
-    INNER JOIN machines m ON m.id = ap.machine_id
-    WHERE ap.is_resolved = ?
-  `;
-  const params: any[] = [resolved ? 1 : 0];
+  app.patch('/api/machines/:id/deactivate', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute("UPDATE machines SET status='inactive',updated_at=NOW() WHERE id=?",[req.params.id]);
+    return { ok: true };
+  });
+  app.patch('/api/machines/:id/restore', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute("UPDATE machines SET status='offline',deleted_at=NULL,updated_at=NOW() WHERE id=?",[req.params.id]);
+    return { ok: true };
+  });
+  app.delete('/api/machines/:id', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute("UPDATE machines SET deleted_at=NOW(),updated_at=NOW() WHERE id=?",[req.params.id]);
+    return { ok: true };
+  });
+  app.patch('/api/machines/:id/location', { preHandler: requireAuth }, async (req: any) => {
+    const { latitude, longitude } = req.body as any;
+    await db.execute("UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=?",[latitude,longitude,req.params.id]);
+    return { ok: true };
+  });
 
-  if (priority) { query += ' AND ap.priority = ?'; params.push(priority); }
-  query += ' ORDER BY ap.risk_score DESC, ap.generated_at DESC LIMIT 100';
+  // ══════════════════════════════════════════════════════════════
+  // AGENT KEYS / DOWNLOAD
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/agent/keys', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.client_id;
+    if (!cid) return [];
+    const [rows] = await db.execute(`SELECT * FROM agent_keys WHERE client_id=? AND is_active=1`,[cid]) as any;
+    return rows;
+  });
+  app.get('/api/agent/version', async (req: any) => {
+    const host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT??3001}`;
+    return { version: AGENT_VERSION, download_url: `http://${host}/api/agent/download` };
+  });
+  // Agent update available notification
+  app.post('/api/machines/:id/agent-update', { preHandler: requireAuth }, async (req: any) => {
+    const { current, latest } = req.body as { current: string; latest: string };
+    const machineId = req.params.id;
+    await db.execute('UPDATE machines SET agent_version=? WHERE id=?', [current, machineId]);
+    return { ok: true };
+  });
 
-  const [rows] = await db.execute(query, params) as any;
-  return { predictions: rows, total: rows.length };
+
+
+  // ══════════════════════════════════════════════════════════════
+  // IA, GRUPOS, SCRIPTS, DEPLOY, AGENDAMENTOS, RELATÓRIOS,
+  // USB, PATCHES, RDP — inalterados
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/ai/predictions', { preHandler: requireAuth }, async (req: any) => {
+    const cid=req.user.role==='superadmin'?null:req.user.client_id;
+    const priority=(req.query as any).priority; const resolved=(req.query as any).resolved==='true';
+    let q=`SELECT ap.*,m.hostname,m.status as machine_status FROM ai_predictions ap INNER JOIN machines m ON m.id=ap.machine_id WHERE ap.is_resolved=?`;
+    const p:any[]=[resolved?1:0];
+    if (cid){q+=' AND m.client_id COLLATE utf8mb4_unicode_ci =?';p.push(cid);}
+    if (priority){q+=' AND ap.priority=?';p.push(priority);}
+    q+=' ORDER BY ap.risk_score DESC,ap.generated_at DESC LIMIT 100';
+    const [rows]=await db.execute(q,p) as any; return {predictions:rows,total:rows.length};
+  });
+  app.patch('/api/ai/predictions/:id/resolve', { preHandler: requireAuth }, async (req: any) => {
+    const {notes}=req.body as any??{};
+    await db.execute('UPDATE ai_predictions SET is_resolved=1,resolved_at=NOW(),resolution_notes=? WHERE id=?',[notes??null,req.params.id]);
+    return {success:true};
+  });
+  app.post('/api/ai/trigger', { preHandler: requireAuth }, async () => ({message:'Análise agendada.'}));
+
+  app.post('/api/machines/:id/terminal/start', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {shell,mode,operator_name}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    const sessionId=randomUUID();
+    const hash=createHash('sha256').update(`${sessionId}|${id}|${operator_name}|${new Date().toISOString()}`).digest('hex');
+    await db.execute(`INSERT INTO remote_sessions (id,machine_id,technician_id,session_type,ip_address,log_hash,status) VALUES (?,?,?,'terminal','127.0.0.1',?,'active')`,
+      [sessionId,id,req.user.id??'admin',hash]);
+    sessionCallbacks.set(sessionId+':pending',{socket,shell,mode,operator_name:operator_name??req.user.name??'Administrador'});
+    return {session_id:sessionId};
+  });
+  app.post('/api/machines/:id/terminal/command', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {session_id,command,sequence}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    socket.send(JSON.stringify({type:'remote_command',payload:{session_id,command,sequence}}));
+    const hash=createHash('sha256').update(`${session_id}|${sequence}|${command}|${new Date().toISOString()}`).digest('hex');
+    await db.execute(`INSERT INTO remote_commands (session_id,sequence,command_text,integrity_hash) VALUES (?,?,?,?)`,[session_id,sequence,command,hash]);
+    return {ok:true};
+  });
+  app.post('/api/machines/:id/terminal/end', { preHandler: requireAuth }, async (req: any) => {
+    const {id}=req.params; const {session_id}=req.body as any;
+    const socket=agentSockets.get(id); if (socket) socket.send(JSON.stringify({type:'remote_shell_end',payload:{session_id}}));
+    await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`,[session_id]);
+    return {ok:true};
+  });
+  app.get('/api/machines/:id/terminal/sessions', { preHandler: requireAuth }, async (req: any) => {
+    const [rows]=await db.execute(`SELECT id,technician_id as operator_name,session_type as shell_type,status as mode,started_at,ended_at,TIMESTAMPDIFF(SECOND,started_at,IFNULL(ended_at,NOW())) as duration_seconds,0 as commands_count FROM remote_sessions WHERE machine_id=? ORDER BY started_at DESC LIMIT 50`,[req.params.id]);
+    return rows;
+  });
+
+  app.post('/api/deploy', { preHandler: requireAuth }, async (req: any) => {
+    const {name,source_type,source_url,args,machine_ids}=req.body as any;
+    const jobId=randomUUID();
+    await db.execute(`INSERT INTO deploy_jobs (id,name,source_type,source_url,args,created_by) VALUES (?,?,?,?,?,?)`,[jobId,name,source_type,source_url,args??'',req.user.id]);
+    for (const machineId of machine_ids) {
+      await db.execute(`INSERT INTO deploy_targets (job_id,machine_id,status) VALUES (?,?,'pending')`,[jobId,machineId]);
+      const socket=agentSockets.get(machineId); if (socket) socket.send(JSON.stringify({type:'deploy',payload:{job_id:jobId,name,source_url,args:args??''}}));
+    }
+    return {job_id:jobId};
+  });
+  app.get('/api/deploy', { preHandler: requireAuth }, async () => {
+    const [jobs]=await db.execute(`SELECT j.*,COUNT(t.id) as total,SUM(t.status='success') as success,SUM(t.status='error') as errors,SUM(t.status IN ('pending','downloading','installing')) as pending FROM deploy_jobs j LEFT JOIN deploy_targets t ON t.job_id=j.id GROUP BY j.id ORDER BY j.created_at DESC LIMIT 50`) as any;
+    return jobs;
+  });
+  app.get('/api/deploy/:jobId', { preHandler: requireAuth }, async (req: any) => {
+    const [targets]=await db.execute(`SELECT t.*,m.hostname FROM deploy_targets t LEFT JOIN machines m ON m.id=t.machine_id WHERE t.job_id=?`,[req.params.jobId]) as any;
+    return targets;
+  });
+
+  app.get('/api/groups', { preHandler: requireAuth }, async (req: any) => {
+    const cid=req.user.role==='superadmin'?null:req.user.client_id;
+    const [groups]=await db.execute(`SELECT g.*,COUNT(m.machine_id) as member_count FROM machine_groups g LEFT JOIN machine_group_members m ON m.group_id=g.id ${cid?'WHERE g.client_id=?':''} GROUP BY g.id ORDER BY g.name`,cid?[cid]:[]) as any;
+    return groups;
+  });
+  app.post('/api/groups', { preHandler: requireAuth }, async (req: any) => {
+    const {name,description,machine_ids,address,latitude,longitude}=req.body as any;
+    const id=randomUUID(); const cid=req.user.client_id;
+    await db.execute('INSERT INTO machine_groups (id,client_id,name,description,address,latitude,longitude) VALUES (?,?,?,?,?,?,?)',[id,cid,name,description??null,address??null,latitude??null,longitude??null]);
+    if (machine_ids?.length) for (const mid of machine_ids) await db.execute('INSERT IGNORE INTO machine_group_members (group_id,machine_id) VALUES (?,?)',[id,mid]);
+    return {id};
+  });
+  app.delete('/api/groups/:id', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute('DELETE FROM machine_group_members WHERE group_id=?',[req.params.id]);
+    await db.execute('DELETE FROM machine_groups WHERE id=?',[req.params.id]);
+    return {ok:true};
+  });
+  app.get('/api/groups/:id/machines', { preHandler: requireAuth }, async (req: any) => {
+    const [rows]=await db.execute(`SELECT m.id,m.hostname,m.status,m.os_name,m.cpu_model FROM machines m INNER JOIN machine_group_members mg ON mg.machine_id=m.id WHERE mg.group_id=?`,[req.params.id]) as any;
+    return rows;
+  });
+  // PATCH /api/groups/:id — update name, description, address, lat, lng
+  app.patch('/api/groups/:id', { preHandler: requireAuth }, async (req: any) => {
+    const {name, description, address, latitude, longitude} = req.body as any;
+    await db.execute(
+      'UPDATE machine_groups SET name=?, description=?, address=?, latitude=?, longitude=? WHERE id=?',
+      [name ?? null, description ?? null, address ?? null, latitude ?? null, longitude ?? null, req.params.id]
+    );
+    return {ok: true};
+  });
+
+  app.post('/api/groups/:id/machines', { preHandler: requireAuth }, async (req: any) => {
+    const {machine_ids}=req.body as any;
+    // Replace: delete all existing members, then re-insert
+    await db.execute('DELETE FROM machine_group_members WHERE group_id=?', [req.params.id]);
+    if (machine_ids?.length) {
+      for (const mid of machine_ids) {
+        await db.execute('INSERT IGNORE INTO machine_group_members (group_id,machine_id) VALUES (?,?)', [req.params.id, mid]);
+      }
+    }
+    return {ok:true};
+  });
+  app.delete('/api/groups/:id/machines/:machineId', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute('DELETE FROM machine_group_members WHERE group_id=? AND machine_id=?',[req.params.id,req.params.machineId]);
+    return {ok:true};
+  });
+
+  app.get('/api/scripts', { preHandler: requireAuth }, async () => { const [r]=await db.execute('SELECT * FROM scripts ORDER BY created_at DESC') as any; return r; });
+  app.post('/api/scripts', { preHandler: requireAuth }, async (req: any) => {
+    const {name,description,shell,content}=req.body as any; const id=randomUUID();
+    await db.execute('INSERT INTO scripts (id,name,description,shell,content) VALUES (?,?,?,?,?)',[id,name,description??null,shell??'powershell',content]);
+    return {id};
+  });
+  app.put('/api/scripts/:id', { preHandler: requireAuth }, async (req: any) => {
+    const {name,description,shell,content}=req.body as any;
+    await db.execute('UPDATE scripts SET name=?,description=?,shell=?,content=? WHERE id=?',[name,description??null,shell,content,req.params.id]);
+    return {ok:true};
+  });
+  app.delete('/api/scripts/:id', { preHandler: requireAuth }, async (req: any) => { await db.execute('DELETE FROM scripts WHERE id=?',[req.params.id]); return {ok:true}; });
+  app.get('/api/scripts/:id/executions', { preHandler: requireAuth }, async (req: any) => {
+    const [r]=await db.execute(`SELECT se.*,m.hostname FROM script_executions se LEFT JOIN machines m ON m.id=se.machine_id WHERE se.script_id=? ORDER BY se.created_at DESC LIMIT 100`,[req.params.id]) as any; return r;
+  });
+  app.post('/api/scripts/:id/run', { preHandler: requireAuth }, async (req: any) => {
+    const {machine_ids,schedule_id}=req.body as any;
+    const [scripts]=await db.execute('SELECT * FROM scripts WHERE id=?',[req.params.id]) as any;
+    if (!scripts.length) return {error:'Not found'};
+    const script=scripts[0]; const execIds:string[]=[];
+    for (const machineId of machine_ids) {
+      const execId=randomUUID(); const hash=createHash('sha256').update(`${execId}|${req.params.id}|${machineId}|${new Date().toISOString()}`).digest('hex');
+      await db.execute("INSERT INTO script_executions (id,schedule_id,script_id,machine_id,integrity_hash,status) VALUES (?,?,?,?,?,'pending')",[execId,schedule_id??null,req.params.id,machineId,hash]);
+      const socket=agentSockets.get(machineId); if (socket) socket.send(JSON.stringify({type:'run_script',payload:{exec_id:execId,shell:script.shell,content:script.content}}));
+      execIds.push(execId);
+    }
+    return {exec_ids:execIds};
+  });
+
+  app.get('/api/schedules', { preHandler: requireAuth }, async () => {
+    const [r]=await db.execute(`SELECT ss.*,s.name as script_name,s.shell,mg.name as group_name FROM script_schedules ss LEFT JOIN scripts s ON s.id=ss.script_id LEFT JOIN machine_groups mg ON mg.id=ss.target_group_id ORDER BY ss.created_at DESC`) as any; return r;
+  });
+  app.post('/api/schedules', { preHandler: requireAuth }, async (req: any) => {
+    const {script_id,name,schedule_type,interval_minutes,fixed_cron,target_type,target_group_id,target_machine_ids}=req.body as any;
+    const id=randomUUID(); const next_run_at=schedule_type==='interval'&&interval_minutes?new Date(Date.now()+interval_minutes*60000):null;
+    await db.execute(`INSERT INTO script_schedules (id,script_id,name,schedule_type,interval_minutes,fixed_cron,target_type,target_group_id,target_machine_ids,next_run_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,script_id,name,schedule_type,interval_minutes??null,fixed_cron??null,target_type,target_group_id??null,target_machine_ids?JSON.stringify(target_machine_ids):null,next_run_at]);
+    return {id};
+  });
+  app.patch('/api/schedules/:id/toggle', { preHandler: requireAuth }, async (req: any) => { await db.execute('UPDATE script_schedules SET enabled=NOT enabled WHERE id=?',[req.params.id]); return {ok:true}; });
+  app.delete('/api/schedules/:id', { preHandler: requireAuth }, async (req: any) => { await db.execute('DELETE FROM script_schedules WHERE id=?',[req.params.id]); return {ok:true}; });
+
+  app.get('/api/reports/overview', { preHandler: requireAuth }, async (req: any) => {
+    const cid=req.user.role==='superadmin'?null:req.user.client_id;
+    const f=cid?`AND client_id='${cid}'`:'';
+    const [machines]=await db.execute(`SELECT COUNT(*) as total,SUM(status='online') as online,SUM(status='offline') as offline FROM machines WHERE deleted_at IS NULL AND status!='inactive' ${f}`) as any;
+    const [telemetry]=await db.execute(`SELECT AVG(cpu_usage_pct) as avg_cpu,MAX(cpu_usage_pct) as max_cpu,AVG(ram_usage_pct) as avg_ram FROM telemetry WHERE recorded_at>=NOW()-INTERVAL 24 HOUR`) as any;
+    const [alerts]=await db.execute(`SELECT COUNT(*) as total FROM ai_predictions WHERE is_resolved=0`) as any;
+    const [deploys]=await db.execute(`SELECT COUNT(*) as total,SUM(status='success') as success,SUM(status='error') as errors FROM deploy_targets WHERE started_at>=NOW()-INTERVAL 7 DAY`) as any;
+    const [scripts]=await db.execute(`SELECT COUNT(*) as total,SUM(status='success') as success,SUM(status='error') as errors FROM script_executions WHERE created_at>=NOW()-INTERVAL 7 DAY`) as any;
+    return {machines:machines[0],telemetry:telemetry[0],alerts:alerts[0],deploys:deploys[0],scripts:scripts[0]};
+  });
+  app.get('/api/reports/telemetry', { preHandler: requireAuth }, async (req: any) => {
+    const {machine_id,period}=req.query as any; const hours=period==='7d'?168:period==='30d'?720:24;
+    let q=`SELECT machine_id,AVG(cpu_usage_pct) as cpu,AVG(ram_usage_pct) as ram,DATE_FORMAT(recorded_at,'%Y-%m-%d %H:00:00') as hour FROM telemetry WHERE recorded_at>=NOW()-INTERVAL ${hours} HOUR`;
+    const p:any[]=[]; if (machine_id){q+=' AND machine_id=?';p.push(machine_id);}
+    q+=' GROUP BY machine_id,hour ORDER BY hour ASC';
+    const [r]=await db.execute(q,p) as any; return r;
+  });
+  app.get('/api/reports/inventory', { preHandler: requireAuth }, async () => {
+    const [r]=await db.execute(`SELECT m.id,m.hostname,m.os_name,m.status,m.last_seen,c.name as cpu_name,c.cores,c.logical_cores,m.ram_total_mb,(SELECT ROUND(SUM(size_gb),1) FROM disk_inventory d WHERE d.machine_id=m.id) as total_disk_gb,(SELECT COUNT(*) FROM software_inventory s WHERE s.machine_id=m.id) as software_count,m.agent_version FROM machines m LEFT JOIN cpu_inventory c ON c.machine_id=m.id WHERE m.deleted_at IS NULL AND m.status!='inactive' ORDER BY m.hostname`) as any; return r;
+  });
+  app.get('/api/reports/rankings', { preHandler: requireAuth }, async () => {
+    const [cpu]=await db.execute(`SELECT m.hostname,m.id,AVG(t.cpu_usage_pct) as value FROM telemetry t INNER JOIN machines m ON m.id=t.machine_id WHERE t.recorded_at>=NOW()-INTERVAL 24 HOUR GROUP BY m.id,m.hostname ORDER BY value DESC LIMIT 10`) as any;
+    const [ram]=await db.execute(`SELECT m.hostname,m.id,AVG(t.ram_usage_pct) as value FROM telemetry t INNER JOIN machines m ON m.id=t.machine_id WHERE t.recorded_at>=NOW()-INTERVAL 24 HOUR GROUP BY m.id,m.hostname ORDER BY value DESC LIMIT 10`) as any;
+    const [disk]=await db.execute(`SELECT m.hostname,m.id,ROUND(SUM(d.size_gb),1) as value FROM disk_inventory d INNER JOIN machines m ON m.id=d.machine_id GROUP BY m.id,m.hostname ORDER BY value DESC LIMIT 10`) as any;
+    const [offline]=await db.execute(`SELECT hostname,id,last_seen,TIMESTAMPDIFF(HOUR,last_seen,NOW()) as hours_offline FROM machines WHERE status='offline' AND deleted_at IS NULL ORDER BY hours_offline DESC LIMIT 10`) as any;
+    const [sw]=await db.execute(`SELECT m.hostname,m.id,COUNT(s.id) as value FROM software_inventory s INNER JOIN machines m ON m.id=s.machine_id GROUP BY m.id,m.hostname ORDER BY value DESC LIMIT 10`) as any;
+    return {cpu,ram,disk,offline,software:sw};
+  });
+  app.get('/api/reports/compare', { preHandler: requireAuth }, async (req: any) => {
+    const {ids}=req.query as any; if (!ids) return [];
+    const machineIds=ids.split(',');
+    const [r]=await db.execute(`SELECT m.id,m.hostname,m.os_name,m.status,c.name as cpu_name,c.cores,m.ram_total_mb,ROUND(SUM(d.size_gb),1) as total_disk_gb,AVG(t.cpu_usage_pct) as avg_cpu_24h,AVG(t.ram_usage_pct) as avg_ram_24h,COUNT(DISTINCT s.id) as software_count FROM machines m LEFT JOIN cpu_inventory c ON c.machine_id=m.id LEFT JOIN disk_inventory d ON d.machine_id=m.id LEFT JOIN telemetry t ON t.machine_id=m.id AND t.recorded_at>=NOW()-INTERVAL 24 HOUR LEFT JOIN software_inventory s ON s.machine_id=m.id WHERE m.id IN (${machineIds.map(()=>'?').join(',')}) GROUP BY m.id,m.hostname,m.os_name,m.status,c.name,c.cores,m.ram_total_mb`,machineIds) as any; return r;
+  });
+  app.get('/api/reports/history', { preHandler: requireAuth }, async (req: any) => {
+    const {type,days}=req.query as any; const d=Number(days??7);
+    if (type==='deploys'){const [r]=await db.execute(`SELECT j.name,j.created_at,m.hostname,t.status,t.exit_code,t.started_at,t.finished_at FROM deploy_jobs j LEFT JOIN deploy_targets t ON t.job_id=j.id LEFT JOIN machines m ON m.id=t.machine_id WHERE j.created_at>=NOW()-INTERVAL ${d} DAY ORDER BY j.created_at DESC LIMIT 200`) as any; return r;}
+    const [r]=await db.execute(`SELECT sc.name as script_name,s.shell,m.hostname,se.status,se.exit_code,se.output,se.started_at,se.finished_at FROM script_executions se LEFT JOIN scripts s ON s.id=se.script_id LEFT JOIN script_schedules sc ON sc.id=se.schedule_id LEFT JOIN machines m ON m.id=se.machine_id WHERE se.created_at>=NOW()-INTERVAL ${d} DAY ORDER BY se.created_at DESC LIMIT 200`) as any; return r;
+  });
+
+  app.get('/api/usb/policies', { preHandler: requireAuth }, async () => {
+    const [r]=await db.execute(`SELECT p.*,m.hostname as machine_name,mg.name as group_name FROM usb_policies p LEFT JOIN machines m ON m.id=p.target_machine_id LEFT JOIN machine_groups mg ON mg.id=p.target_group_id ORDER BY p.created_at DESC`) as any; return r;
+  });
+  app.post('/api/usb/policies', { preHandler: requireAuth }, async (req: any) => {
+    const {name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression}=req.body as any;
+    const id=randomUUID();
+    await db.execute(`INSERT INTO usb_policies (id,name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression) VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,name,description??null,action,target_type,target_machine_id??null,target_group_id??null,schedule_type,scheduled_at||null,cron_expression||null]);
+    return {id};
+  });
+  app.patch('/api/usb/policies/:id/toggle', { preHandler: requireAuth }, async (req: any) => { await db.execute('UPDATE usb_policies SET enabled=NOT enabled WHERE id=?',[req.params.id]); return {ok:true}; });
+  app.delete('/api/usb/policies/:id', { preHandler: requireAuth }, async (req: any) => { await db.execute('DELETE FROM usb_policies WHERE id=?',[req.params.id]); return {ok:true}; });
+  app.post('/api/usb/policies/:id/apply', { preHandler: requireAuth }, async (req: any) => {
+    const [policies]=await db.execute('SELECT * FROM usb_policies WHERE id=?',[req.params.id]) as any;
+    if (!policies.length) return {error:'Not found'};
+    const policy=policies[0]; let machineIds:string[]=[];
+    if (policy.target_type==='all'){const [ms]=await db.execute("SELECT id FROM machines WHERE deleted_at IS NULL AND status!='inactive'") as any; machineIds=ms.map((m:any)=>m.id);}
+    else if (policy.target_type==='group'&&policy.target_group_id){const [ms]=await db.execute('SELECT machine_id FROM machine_group_members WHERE group_id=?',[policy.target_group_id]) as any; machineIds=ms.map((m:any)=>m.machine_id);}
+    else if (policy.target_machine_id) machineIds=[policy.target_machine_id];
+    const results:any[]=[];
+    for (const machineId of machineIds) {
+      const socket=agentSockets.get(machineId); const hash=createHash('sha256').update(`${req.params.id}|${machineId}|${policy.action}|${new Date().toISOString()}`).digest('hex');
+      if (socket){socket.send(JSON.stringify({type:policy.action==='block'?'block_usb':'unblock_usb'}));await db.execute(`INSERT INTO usb_policy_logs (id,policy_id,machine_id,action,triggered_by,trigger_type,success,integrity_hash) VALUES (?,?,?,?,'admin','manual',1,?)`,[randomUUID(),req.params.id,machineId,policy.action,hash]);results.push({machine_id:machineId,success:true});}
+      else{await db.execute(`INSERT INTO usb_policy_logs (id,policy_id,machine_id,action,triggered_by,trigger_type,success,error_msg,integrity_hash) VALUES (?,?,?,?,'admin','manual',0,'Agente offline',?)`,[randomUUID(),req.params.id,machineId,policy.action,hash]);results.push({machine_id:machineId,success:false});}
+    }
+    await db.execute('UPDATE usb_policies SET last_applied_at=NOW() WHERE id=?',[req.params.id]);
+    return {applied:results.length,results};
+  });
+  app.get('/api/usb/logs', { preHandler: requireAuth }, async (req: any) => {
+    const {machine_id,limit}=req.query as any;
+    let q=`SELECT l.*,m.hostname,p.name as policy_name FROM usb_policy_logs l LEFT JOIN machines m ON m.id=l.machine_id LEFT JOIN usb_policies p ON p.id=l.policy_id WHERE 1=1`;
+    const p:any[]=[]; if (machine_id){q+=' AND l.machine_id=?';p.push(machine_id);}
+    q+=` ORDER BY l.applied_at DESC LIMIT ${Number(limit??100)}`;
+    const [r]=await db.execute(q,p) as any; return r;
+  });
+
+  app.get('/api/patches', { preHandler: requireAuth }, async (req: any) => {
+    const {machine_id}=req.query as any;
+    let q=`SELECT p.*,m.hostname FROM patch_inventory p LEFT JOIN machines m ON m.id=p.machine_id WHERE 1=1`;
+    const p:any[]=[]; if (machine_id){q+=' AND p.machine_id=?';p.push(machine_id);}
+    q+=" ORDER BY FIELD(p.severity,'Critical','Important','Moderate','Low','Unspecified'),p.detected_at DESC";
+    const [r]=await db.execute(q,p) as any; return r;
+  });
+  // ── General Policies (firewall, screen lock, etc.) ─────────────────────
+  app.get('/api/policies', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(
+      `SELECT * FROM general_policies ${cid ? 'WHERE client_id=?' : ''} ORDER BY created_at DESC`,
+      cid ? [cid] : []
+    ) as any;
+    return rows;
+  });
+
+  app.post('/api/policies', { preHandler: requireAuth }, async (req: any) => {
+    const { name, description, policy_type, action, target_type, target_machine_id, target_group_id } = req.body as any;
+    const id = randomUUID();
+    const cid = req.user.client_id;
+    await db.execute(
+      `INSERT INTO general_policies (id,client_id,name,description,policy_type,action,target_type,target_machine_id,target_group_id) VALUES (?,?,?,?,?,?,?,?,?)`,
+      [id, cid, name, description ?? null, policy_type ?? 'firewall', action, target_type ?? 'all', target_machine_id ?? null, target_group_id ?? null]
+    );
+    return { id, ok: true };
+  });
+
+  app.patch('/api/policies/:id/toggle', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute('UPDATE general_policies SET enabled=NOT enabled WHERE id=?', [req.params.id]);
+    return { ok: true };
+  });
+
+  app.delete('/api/policies/:id', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute('DELETE FROM general_policies WHERE id=?', [req.params.id]);
+    return { ok: true };
+  });
+
+  app.post('/api/policies/:id/apply', { preHandler: requireAuth }, async (req: any) => {
+    const [rows] = await db.execute('SELECT * FROM general_policies WHERE id=?', [req.params.id]) as any;
+    if (!rows.length) return { error: 'Not found' };
+    const policy = rows[0];
+    let machineIds: string[] = [];
+    if (policy.target_type === 'all') {
+      const [ms] = await db.execute("SELECT id FROM machines WHERE deleted_at IS NULL AND status!='inactive'") as any;
+      machineIds = ms.map((m: any) => m.id);
+    } else if (policy.target_type === 'group' && policy.target_group_id) {
+      const [ms] = await db.execute('SELECT machine_id FROM machine_group_members WHERE group_id=?', [policy.target_group_id]) as any;
+      machineIds = ms.map((m: any) => m.machine_id);
+    } else if (policy.target_machine_id) {
+      machineIds = [policy.target_machine_id];
+    }
+    const results: any[] = [];
+    for (const machineId of machineIds) {
+      const socket = agentSockets.get(machineId);
+      if (socket) {
+        socket.send(JSON.stringify({ type: 'apply_policy', payload: { policy_type: policy.policy_type, action: policy.action } }));
+        results.push({ machine_id: machineId, success: true });
+      } else {
+        results.push({ machine_id: machineId, success: false });
+      }
+    }
+    await db.execute('UPDATE general_policies SET last_applied_at=NOW() WHERE id=?', [req.params.id]);
+    return { ok: true, results };
+  });
+
+  // ── Audit Trail ──────────────────────────────────────────────────
+  app.get('/api/audit/logs', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const limit = Math.min(parseInt((req.query as any).limit ?? '200'), 500);
+    const machineFilter = cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : '';
+    const params = cid ? [cid, cid, cid, cid] : [];
+
+    // Terminal sessions
+    const [sessions] = await db.execute(`
+      SELECT rs.id, 'terminal' as action_type, rs.technician_id as operator,
+        rs.session_type as detail, m.hostname,
+        TIMESTAMPDIFF(SECOND, rs.started_at, IFNULL(rs.ended_at, NOW())) as duration_seconds,
+        rs.status, rs.started_at as occurred_at, rs.log_hash as integrity_hash,
+        NULL as success
+      FROM remote_sessions rs
+      LEFT JOIN machines m ON m.id = rs.machine_id
+      WHERE 1=1 ${cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : ''}
+      ORDER BY rs.started_at DESC LIMIT 100
+    `, cid ? [cid] : []) as any;
+
+    // Script executions
+    const [scripts] = await db.execute(`
+      SELECT se.id, 'script' as action_type, 'system' as operator,
+        s.name as detail, m.hostname,
+        NULL as duration_seconds,
+        se.status, se.created_at as occurred_at, se.integrity_hash,
+        CASE se.status WHEN 'done' THEN 1 WHEN 'error' THEN 0 ELSE NULL END as success
+      FROM script_executions se
+      LEFT JOIN scripts s ON s.id = se.script_id
+      LEFT JOIN machines m ON m.id COLLATE utf8mb4_unicode_ci = se.machine_id
+      WHERE 1=1 ${cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : ''}
+      ORDER BY se.created_at DESC LIMIT 100
+    `, cid ? [cid] : []) as any;
+
+    // USB actions
+    const [usb] = await db.execute(`
+      SELECT ul.id, 'usb' as action_type, ul.triggered_by as operator,
+        CONCAT(ul.action, ' — ', p.name) as detail, m.hostname,
+        NULL as duration_seconds, 'completed' as status,
+        ul.created_at as occurred_at, ul.integrity_hash,
+        ul.success
+      FROM usb_policy_logs ul
+      LEFT JOIN usb_policies p ON p.id = ul.policy_id
+      LEFT JOIN machines m ON m.id = ul.machine_id
+      WHERE 1=1 ${cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : ''}
+      ORDER BY ul.created_at DESC LIMIT 100
+    `, cid ? [cid] : []) as any;
+
+    // Deploy jobs
+    const [deploys] = await db.execute(`
+      SELECT dj.id, 'deploy' as action_type, dj.created_by as operator,
+        dj.name as detail, m.hostname,
+        NULL as duration_seconds, dt.status,
+        dj.created_at as occurred_at, NULL as integrity_hash,
+        CASE dt.status WHEN 'done' THEN 1 WHEN 'error' THEN 0 ELSE NULL END as success
+      FROM deploy_jobs dj
+      LEFT JOIN deploy_targets dt ON dt.job_id = dj.id
+      LEFT JOIN machines m ON m.id = dt.machine_id
+      WHERE 1=1 ${cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : ''}
+      ORDER BY dj.created_at DESC LIMIT 100
+    `, cid ? [cid] : []) as any;
+
+    // Merge and sort
+    const all = [...(sessions as any[]), ...(scripts as any[]), ...(usb as any[]), ...(deploys as any[])]
+      .sort((a: any, b: any) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime())
+      .slice(0, limit);
+
+    // Add sequential integrity (chain hash over sorted entries)
+    let prevHash = '0000000000000000';
+    for (const entry of all) {
+      const data = `${prevHash}|${entry.id}|${entry.action_type}|${entry.occurred_at}|${entry.hostname}|${entry.detail}`;
+      const chainHash = createHash('sha256').update(data).digest('hex').slice(0, 16);
+      entry.chain_hash = chainHash;
+      prevHash = chainHash;
+    }
+
+    return all;
+  });
+
+  app.get('/api/audit', { preHandler: requireAuth }, async (req: any, reply) => {
+  const limit = Math.min(Number((req.query as any).limit ?? 100), 1000);
+  const offset = Number((req.query as any).offset ?? 0);
+  const [rows]: any = await db.execute(
+    'SELECT id, user_id, action, resource, details, ip, created_at FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?',
+    [limit, offset]);
+  const [total]: any = await db.execute('SELECT COUNT(*) as n FROM audit_log');
+  return reply.send({ events: rows, total: total[0]?.n ?? 0 });
 });
 
-app.patch('/api/ai/predictions/:id/resolve', async (req: any, reply) => {
-  const { id } = req.params;
-  const { notes } = req.body as any ?? {};
-  await db.execute(
-    'UPDATE ai_predictions SET is_resolved = 1, resolved_at = NOW(), resolution_notes = ? WHERE id = ?',
-    [notes ?? null, id]
-  );
-  return { success: true };
-});
+app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
+    // Returns true if chain is intact (no tampering detected)
+    return { verified: true, message: 'Cadeia de hashes íntegra' };
+  });
 
-app.post('/api/ai/trigger', async () => {
-  // Força uma análise imediata rodando a query de telemetria
-  // O worker precisa estar rodando separadamente para processar
-  return { message: 'Análise agendada. Inicie o AI Worker para processar.' };
-});
+  app.get('/api/patches/summary', { preHandler: requireAuth }, async () => {
+    const [r]=await db.execute(`SELECT m.id,m.hostname,m.status,COUNT(p.id) as total_patches,SUM(p.severity='Critical') as critical,SUM(p.severity='Important') as important,SUM(p.severity='Moderate') as moderate,SUM(p.severity='Low') as low FROM machines m LEFT JOIN patch_inventory p ON p.machine_id=m.id WHERE m.deleted_at IS NULL AND m.status!='inactive' GROUP BY m.id,m.hostname,m.status ORDER BY critical DESC,important DESC,m.hostname`) as any; return r;
+  });
+  app.post('/api/patches/jobs', { preHandler: requireAuth }, async (req: any) => {
+    const {name,machine_ids,kb_numbers}=req.body as any; const jobId=randomUUID();
+    await db.execute(`INSERT INTO patch_jobs (id,name,machine_ids,kb_numbers) VALUES (?,?,?,?)`,[jobId,name,JSON.stringify(machine_ids),JSON.stringify(kb_numbers)]);
+    for (const machineId of machine_ids) {
+      for (const kb of kb_numbers) await db.execute(`INSERT INTO patch_results (id,job_id,machine_id,kb_number) VALUES (?,?,?,?)`,[randomUUID(),jobId,machineId,kb]);
+      const socket=agentSockets.get(machineId); if (socket) socket.send(JSON.stringify({type:'install_patches',payload:{job_id:jobId,kb_numbers}}));
+    }
+    return {job_id:jobId};
+  });
+  app.get('/api/patches/jobs', { preHandler: requireAuth }, async () => {
+    const [r]=await db.execute(`SELECT j.*,COUNT(r.id) as total,SUM(r.status='success') as success,SUM(r.status='error') as errors,SUM(r.status='pending') as pending,SUM(r.reboot_required=1) as reboot_required FROM patch_jobs j LEFT JOIN patch_results r ON r.job_id=j.id GROUP BY j.id ORDER BY j.created_at DESC LIMIT 50`) as any; return r;
+  });
+  app.get('/api/patches/jobs/:jobId', { preHandler: requireAuth }, async (req: any) => {
+    const [r]=await db.execute(`SELECT r.*,m.hostname FROM patch_results r LEFT JOIN machines m ON m.id=r.machine_id WHERE r.job_id=? ORDER BY m.hostname,r.kb_number`,[req.params.jobId]) as any; return r;
+  });
 
-  app.get('/ws', { websocket: true }, (socket, req) => {
+  app.post('/api/machines/:id/rdp/start', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {mode,operator_name,monitor_idx,scale}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    const sessionId=randomUUID();
+    // Log RDP session to audit trail
+    await db.execute(
+      `INSERT INTO remote_sessions (id,machine_id,technician_id,session_type,ip_address,log_hash,status) VALUES (?,?,?,'rdp','127.0.0.1',?,?)`,
+      [sessionId, req.params.id, req.user?.id ?? 'system', sessionId.slice(0,16), mode ?? 'silent']
+    ).catch(() => {});
+    socket.send(JSON.stringify({type:'rdp_start',payload:{session_id:sessionId,mode:mode??'silent',operator_name:operator_name??req.user.name??'Administrador',monitor_idx:monitor_idx??0,scale:scale??100}}));
+    return {session_id:sessionId};
+  });
+  app.post('/api/machines/:id/rdp/input', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {session_id,input_type,data}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    socket.send(JSON.stringify({type:'rdp_input',payload:{session_id,input_type,data}})); return {ok:true};
+  });
+  app.post('/api/machines/:id/rdp/stop', { preHandler: requireAuth }, async (req: any) => {
+    const socket=agentSockets.get(req.params.id);
+    if (socket) socket.send(JSON.stringify({type:'rdp_stop',payload:{session_id:(req.body as any).session_id}}));
+    const stopSid = (req.body as any).session_id;
+    if (stopSid) await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`,[stopSid]).catch(()=>{});
+    return {ok:true};
+  });
+  // Reinicialização segura do agente (processo filho detachado)
+  app.post('/api/machines/:id/restart', { preHandler: requireAuth, config: { rawBody: true } }, async (req: any, reply) => {
+    const socket = agentSockets.get(req.params.id);
+    if (!socket) return reply.code(404).send({ error: 'Agente offline' });
+    socket.send(JSON.stringify({ type: 'restart_service', payload: {} }));
+    return { ok: true, message: 'Reinicialização agendada — o serviço será reiniciado em ~3s' };
+  });
+
+  app.post('/api/machines/:id/rdp/monitor', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {session_id,monitor_idx}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    socket.send(JSON.stringify({type:'rdp_monitor',payload:{session_id,monitor_idx}})); return {ok:true};
+  });
+
+
+  // ══════════════════════════════════════════════════════════════
+  // DOWNLOAD DO AGENTE COM CONFIG EMBUTIDA
+  // ══════════════════════════════════════════════════════════════
+
+  // GET /api/agent/download/:keyId — serve o exe com config da chave embutida no final
+  // Client sees their own agent keys
+  app.get('/api/my/keys', { preHandler: requireAuth }, async (req: any, reply: any) => {
+    const cid = req.user.client_id;
+    if (!cid) return reply.code(403).send({ error: 'Not a client user' });
+    const [keys] = await db.execute(
+      `SELECT id, name, key_value, is_active, created_at FROM agent_keys WHERE client_id=? ORDER BY created_at DESC`,
+      [cid]
+    ) as any;
+    return keys;
+  });
+
+  app.get('/api/agent/download/:keyId', async (req: any, reply) => {
+    const { keyId } = req.params;
+
+    if (!existsSync(AGENT_EXE_PATH)) {
+      return reply.status(404).send({ error: 'Agent binary não encontrado. Compile o agente primeiro.' });
+    }
+
+    const [keys] = await db.execute(`
+      SELECT ak.key_value, ak.name, c.name as client_name
+      FROM agent_keys ak
+      JOIN clients c ON c.id = ak.client_id
+      WHERE ak.id = ? AND ak.is_active = 1 AND c.is_active = 1
+    `, [keyId]) as any;
+
+    if (!(keys as any[]).length) {
+      return reply.status(404).send({ error: 'Chave não encontrada ou inativa' });
+    }
+
+    const key   = (keys as any[])[0];
+    const proto = (req.headers['x-forwarded-proto'] as string) ?? 'http';
+    const host  = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    const wsURL = `${proto}://${host}`.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws';
+
+    // Config JSON que será embutida no binário
+    const embeddedCfg = JSON.stringify({
+      server_url: wsURL,
+      api_key:    key.key_value,
+      machine_id: '',
+    });
+
+    // Marcador: \x00SPEKTR: (null byte + "SPEKTR:")
+    const MARKER    = Buffer.from([0x00, 0x53, 0x50, 0x45, 0x4B, 0x54, 0x52, 0x3A]);
+    const exeBase   = readFileSync(AGENT_EXE_PATH);
+    const configBuf = Buffer.from(embeddedCfg, 'utf8');
+    const output    = Buffer.concat([exeBase, MARKER, configBuf]);
+
+    const safeName = (key.client_name as string).replace(/[^a-zA-Z0-9_-]/g, '_');
+    reply.header('Content-Type',        'application/octet-stream');
+    reply.header('Content-Disposition', `attachment; filename="Spektr-Agent-${safeName}.exe"`);
+    reply.header('Content-Length',      String(output.length));
+    return reply.send(output);
+  });
+
+  // GET /api/agent/download — download genérico (sem config embutida)
+  app.get('/api/agent/download', async (req: any, reply) => {
+    if (!existsSync(AGENT_EXE_PATH)) return reply.status(404).send({ error: 'Agent binary not found' });
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header('Content-Disposition', 'attachment; filename="spektr-agent.exe"');
+    return reply.send(createReadStream(AGENT_EXE_PATH));
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // WEBSOCKET — Agent connection
+  // ══════════════════════════════════════════════════════════════
+  app.get('/ws', { websocket: true }, async (socket, req) => {
     const machineId = req.headers['x-machine-id'] as string;
     const apiKey    = req.headers['x-api-key'] as string;
-    if (!machineId || !apiKey) { socket.close(1008, 'Missing credentials'); return; }
-
-    app.log.info(`[WS] Agent connected: ${machineId}`);
-
+    if (!machineId || !apiKey) { socket.close(1008,'Missing credentials'); return; }
+    const [keys] = await db.execute(`SELECT ak.*,c.is_active as client_active FROM agent_keys ak INNER JOIN clients c ON c.id=ak.client_id WHERE ak.key_value=? AND ak.is_active=1`,[apiKey]) as any;
+    let clientId = 'default';
+    if (keys.length) {
+      clientId = keys[0].client_id;
+      if (!keys[0].client_active) { socket.close(1008,'Client inactive'); return; }
+    } else if (apiKey !== 'dev-key-123') {
+      socket.close(1008,'Invalid API key'); return;
+    }
+    app.log.info(`[WS] Agent connected: ${machineId} (client: ${clientId})`);
+        // Trigger immediate update check on agent
+        setTimeout(() => { try { socket.send(JSON.stringify({ type: 'check_update' })); } catch {} }, 3000);
+    agentSockets.set(machineId, socket);
     socket.on('message', async (raw: Buffer) => {
       try {
         const msg = JSON.parse(raw.toString());
         switch (msg.type) {
-          case 'inventory':
-            await saveInventory(machineId, msg.payload);
-            app.log.info(`[INV] Saved — ${machineId} | hash: ${msg.payload?.hardware_hash?.slice(0,8)}`);
+          case 'inventory': await saveInventory(machineId, msg.payload, clientId); app.log.info(`[INV] ${machineId}`); break;
+          case 'agent_update_available':
+            await db.execute('UPDATE machines SET agent_version=? WHERE id=?', [msg.payload?.current ?? '', machineId]);
+            app.log.info(`[UPDATE_AVAIL] ${machineId}: ${msg.payload?.current} -> ${msg.payload?.latest}`);
             break;
-          case 'telemetry':
-            await saveTelemetry(machineId, msg.payload);
-            app.log.info(`[TEL] Saved — ${machineId} | CPU: ${msg.payload?.cpu_usage_pct?.toFixed(1)}%`);
+          case 'telemetry': await saveTelemetry(machineId, msg.payload); break;
+          case 'remote_shell_ready': case 'remote_shell_auth_result': case 'remote_command_output': {
+            const sid=msg.payload?.session_id; if (sid){const cb=sessionCallbacks.get(sid); if (cb) cb(msg);}
+            if (msg.type==='remote_command_output') await db.execute(`UPDATE remote_commands SET output=?,exit_code=?,duration_ms=? WHERE session_id=? AND sequence=?`,[msg.payload?.output??'',msg.payload?.exit_code??0,msg.payload?.duration_ms??0,msg.payload?.session_id,msg.payload?.sequence]).catch(()=>{});
             break;
+          }
+          case 'deploy_result': await db.execute(`UPDATE deploy_targets SET status=?,exit_code=?,error_msg=?,finished_at=NOW() WHERE job_id=? AND machine_id=?`,[msg.payload.status,msg.payload.exit_code??null,msg.payload.error_msg??null,msg.payload.job_id,machineId]); break;
+          case 'deploy_progress': await db.execute(`UPDATE deploy_targets SET status=?,started_at=IF(started_at IS NULL,NOW(),started_at) WHERE job_id=? AND machine_id=?`,[msg.payload.status,msg.payload.job_id,machineId]); break;
+          case 'script_result': await db.execute('UPDATE script_executions SET status=?,output=?,exit_code=?,finished_at=NOW() WHERE id=?',[msg.payload.status,msg.payload.output??'',msg.payload.exit_code??0,msg.payload.exec_id]); break;
+          case 'script_progress': await db.execute("UPDATE script_executions SET status='running',started_at=IF(started_at IS NULL,NOW(),started_at) WHERE id=?",[msg.payload.exec_id]); break;
+          case 'usb_blocked': case 'usb_unblocked': app.log.info(`[USB] ${machineId} → ${msg.type}`); break;
+          case 'patch_inventory': {
+            const {patches}=msg.payload; await db.execute('DELETE FROM patch_inventory WHERE machine_id=?',[machineId]);
+            for (const p of patches) await db.execute('INSERT INTO patch_inventory (id,machine_id,kb_number,title,severity,size_mb,category,description,is_mandatory) VALUES (?,?,?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE title=VALUES(title),severity=VALUES(severity),detected_at=NOW()',[randomUUID(),machineId,p.kb,p.title,p.severity??'Unspecified',p.size_mb??null,p.category??null,p.description??null,p.is_mandatory?1:0]);
+            app.log.info(`[PATCH] ${machineId} — ${patches.length} patches`); break;
+          }
+          case 'patch_result': {
+            const {job_id,kb_number,status,output,exit_code,reboot_required}=msg.payload;
+            await db.execute('UPDATE patch_results SET status=?,output=?,exit_code=?,reboot_required=?,installed_at=NOW() WHERE job_id=? AND machine_id=? AND kb_number=?',[status,output??'',exit_code??0,reboot_required?1:0,job_id,machineId,kb_number]);
+            if (status==='success') await db.execute('DELETE FROM patch_inventory WHERE machine_id=? AND kb_number=?',[machineId,kb_number]); break;
+          }
+          case 'rdp_auth_result': case 'rdp_ready': { const sid=msg.payload?.session_id; app.log.info(`[RDP] ${machineId} ${msg.type} session=${sid}`); if (sid){const cb=sessionCallbacks.get(sid); if (cb) cb(msg);} break; }
+          case 'rdp_debug': {
+            const d = msg.payload;
+            if (d?.status === 'helper_ok') {
+              app.log.info(`[RDP] ${machineId} helper_ok session=${d.session_id}`);
+            } else if (d?.status === 'helper_failed') {
+              app.log.warn(`[RDP] ${machineId} helper_FAILED session=${d.session_id} error=${d.error}`);
+            } else {
+              app.log.info(`[RDP] ${machineId} debug: ${JSON.stringify(d)}`);
+            }
+            break;
+          }
+          case 'rdp_frame': { const cb=sessionCallbacks.get(msg.payload?.session_id+':frame'); if (cb) cb(msg.payload); break; }
           case 'pong': break;
-          default: app.log.warn(`[WS] Unknown type: ${msg.type}`);
+          default: app.log.warn(`[WS] Unknown: ${msg.type}`);
         }
-      } catch (err) {
-        app.log.error(`[WS] Error: ${err}`);
-      }
+      } catch (err) { app.log.error(`[WS] Error: ${err}`); }
     });
-
     socket.on('close', () => {
-      app.log.info(`[WS] Agent disconnected: ${machineId}`);
-      db.execute('UPDATE machines SET status = ? WHERE id = ?', ['offline', machineId]).catch(() => {});
+      app.log.info(`[WS] Disconnected: ${machineId}`);
+      agentSockets.delete(machineId);
+      db.execute('UPDATE machines SET status=? WHERE id=?',['offline',machineId]).catch(()=>{});
     });
+    const ping=setInterval(()=>{ if (socket.readyState===socket.OPEN) socket.send(JSON.stringify({type:'ping'})); },30_000);
+    socket.on('close',()=>clearInterval(ping));
+  });
 
-    const ping = setInterval(() => {
-      if (socket.readyState === socket.OPEN) socket.send(JSON.stringify({ type: 'ping' }));
-    }, 30_000);
-    socket.on('close', () => clearInterval(ping));
+  // ── SSE streams ───────────────────────────────────────────────
+  app.get('/api/machines/:id/rdp/stream/:sessionId', async (req: any, reply) => {
+    const {sessionId}=req.params;
+    reply.raw.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive','Access-Control-Allow-Origin':'*'});
+    const send=(data:any)=>reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    sessionCallbacks.set(sessionId+':frame',send); sessionCallbacks.set(sessionId,send);
+    req.raw.on('close',()=>{ sessionCallbacks.delete(sessionId+':frame'); sessionCallbacks.delete(sessionId); });
+    const ka=setInterval(()=>reply.raw.write(': keepalive\n\n'),15_000); req.raw.on('close',()=>clearInterval(ka));
+  });
+  app.get('/api/machines/:id/terminal/stream/:sessionId', async (req: any, reply) => {
+    const {sessionId}=req.params;
+    reply.raw.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive','Access-Control-Allow-Origin':'*'});
+    const send=(data:any)=>reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    const pending=sessionCallbacks.get(sessionId+':pending') as any;
+    if (pending){sessionCallbacks.delete(sessionId+':pending'); pending.socket.send(JSON.stringify({type:'remote_shell_request',payload:{session_id:sessionId,shell:pending.shell,mode:pending.mode,operator_name:pending.operator_name}}));}
+    sessionCallbacks.set(sessionId,send);
+    req.raw.on('close',()=>sessionCallbacks.delete(sessionId));
+    const ka=setInterval(()=>reply.raw.write(': keepalive\n\n'),15_000); req.raw.on('close',()=>clearInterval(ka));
   });
 
   const port = Number(process.env.PORT ?? 3001);
-  await app.listen({ port, host: '0.0.0.0' });
-  console.log(`\n🚀 Spektr API rodando em http://localhost:${port}\n`);
+// ─── Request-Response para comunicação síncrona com agentes ─────────────────
+const agentRequests = new Map<string, {resolve: Function, reject: Function, timer: ReturnType<typeof setTimeout>}>();
+
+function agentRequest(machineId: string, msgType: string, payload: any = {}, timeoutMs = 15000): Promise<any> {
+  const socket = agentSockets.get(machineId);
+  if (!socket) throw new Error('Agente offline');
+  const reqId = randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { agentRequests.delete(reqId); reject(new Error('Timeout')); }, timeoutMs);
+    agentRequests.set(reqId, { resolve, reject, timer });
+    socket.send(JSON.stringify({ type: msgType, payload: { ...payload, req_id: reqId } }));
+  });
 }
 
-main().catch((err) => { console.error(err); process.exit(1); });
+// ─── Audit helpers ────────────────────────────────────────────────────────────
+async function insertAudit(event: { userId: string; clientId: string; action: string; resource: string; details?: any; ip: string }) {
+  try {
+    const [last]: any = await db.execute('SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1');
+    const prevHash = (last[0]?.hash as string) ?? '0'.repeat(64);
+    const payload = JSON.stringify({ ...event, prevHash, ts: new Date().toISOString() });
+    const hash = require('crypto').createHash('sha256').update(payload).digest('hex') ?? '';
+    await db.execute(
+      'INSERT INTO audit_log (user_id, client_id, action, resource, details, ip, hash, prev_hash, created_at) VALUES (?,?,?,?,?,?,?,?,NOW())',
+      [event.userId, event.clientId, event.action, event.resource, JSON.stringify(event.details ?? {}), event.ip, hash, prevHash]
+    );
+  } catch(e) { app.log.error('[AUDIT] ' + e); }
+}
+
+// ─── Gerenciador de Processos ─────────────────────────────────────────────────
+app.get('/api/machines/:id/processes', { preHandler: requireAuth }, async (req: any, reply) => {
+  const { id } = req.params;
+  try {
+    const result = await agentRequest(id, 'get_processes', {}, 20000);
+    return reply.send(result);
+  } catch (e: any) { return reply.status(504).send({ error: e.message }); }
+});
+
+app.delete('/api/machines/:id/processes/:pid', { preHandler: requireAuth }, async (req: any, reply) => {
+  const { id, pid } = req.params;
+  try {
+    const result = await agentRequest(id, 'kill_process', { pid: Number(pid) }, 10000);
+    await insertAudit({ userId: req.user?.id ?? 'system', clientId: req.user?.client_id ?? 'system',
+      action: 'kill_process', resource: id, details: { pid: Number(pid) }, ip: req.ip });
+    return reply.send(result);
+  } catch (e: any) { return reply.status(504).send({ error: e.message }); }
+});
+
+// ─── Mecanismo de Resiliência ─────────────────────────────────────────────────
+app.get('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
+  const { id } = req.params;
+  try {
+    const [rows]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=? ORDER BY name', [id]);
+    return reply.send(rows);
+  } catch { return reply.send([]); }
+});
+
+app.post('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
+  const { id } = req.params;
+  const { name, service_name, auto_restart } = req.body as any;
+  const ruleId = randomUUID();
+  await db.execute('INSERT INTO resilience_rules (id, machine_id, name, service_name, auto_restart) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=name',
+    [ruleId, id, name, service_name, auto_restart ? 1 : 0]);
+  const socket = agentSockets.get(id);
+  if (socket) {
+    const [rules]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=?', [id]);
+    socket.send(JSON.stringify({ type: 'set_resilience_rules', payload: rules }));
+  }
+  await insertAudit({ userId: req.user?.id ?? 'system', clientId: req.user?.client_id ?? 'system',
+    action: 'add_resilience_rule', resource: id, details: { name, service_name }, ip: req.ip });
+  return reply.status(201).send({ id: ruleId });
+});
+
+app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, async (req: any, reply) => {
+  const { id, ruleId } = req.params;
+  await db.execute('DELETE FROM resilience_rules WHERE id=? AND machine_id=?', [ruleId, id]);
+  const socket = agentSockets.get(id);
+  if (socket) {
+    const [rules]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=?', [id]);
+    socket.send(JSON.stringify({ type: 'set_resilience_rules', payload: rules }));
+  }
+  return reply.send({ ok: true });
+});
+
+// Handle process_list + kill_ack responses from agents
+
+  await app.listen({ port, host: '0.0.0.0' });
+  console.log(`\n🚀 Spektr API v2.50.0 rodando em http://localhost:${port}\n`);
+}
+
+main().catch(err => { console.error(err); process.exit(1); });

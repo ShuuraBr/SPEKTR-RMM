@@ -1,0 +1,324 @@
+'use client';
+import { useEffect, useState, useCallback } from 'react';
+import { Map, MapMarker, MarkerContent, MarkerPopup, MarkerTooltip } from '@/components/ui/map';
+import { Globe, Monitor, RefreshCw, Wifi, WifiOff, MapPin, Navigation } from 'lucide-react';
+import Link from 'next/link';
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+
+// ── Auth helper (injetado automaticamente) ──────────────────
+function authFetch(url: string, opts: RequestInit = {}) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
+  return fetch(url, {
+    ...opts,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(opts.headers ?? {}),
+    },
+  });
+}
+// ────────────────────────────────────────────────────────────
+
+interface MachineLocation {
+  id: string; hostname: string; status: string;
+  public_ip: string; city: string; region: string;
+  country: string; country_code: string;
+  latitude: number; longitude: number;
+  isp: string; last_seen: string;
+  location_source: 'gps'|'group'|'ip';
+  group_name: string; group_address: string;
+}
+
+interface LocationGroup {
+  key: string;
+  lat: number; lng: number;
+  machines: MachineLocation[];
+}
+
+export default function MapPage() {
+  const [locations, setLocations]   = useState<MachineLocation[]>([]);
+  const [groups, setGroups]         = useState<LocationGroup[]>([]);
+  const [selected, setSelected]     = useState<MachineLocation|null>(null);
+  const [loading, setLoading]       = useState(true);
+  const [center, setCenter]         = useState<[number,number]>([-47.93, -15.78]);
+  const [zoom, setZoom]             = useState(11);
+
+  const fetchLocations = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res  = await authFetch(`${API}/api/machines/locations`);
+      const data = await res.json();
+      const locs: MachineLocation[] = Array.isArray(data) ? data : [];
+      setLocations(locs);
+
+      // Group by coordinates
+      const groupMap: Record<string, LocationGroup> = {};
+      locs.forEach(loc => {
+        const key = `${Number(loc.latitude).toFixed(3)},${Number(loc.longitude).toFixed(3)}`;
+        if (!groupMap[key]) groupMap[key] = { key, lat: Number(loc.latitude), lng: Number(loc.longitude), machines: [] };
+        groupMap[key].machines.push(loc);
+      });
+      setGroups(Object.values(groupMap));
+
+      // Center on first location
+      if (locs.length > 0) {
+        setCenter([Number(locs[0].longitude), Number(locs[0].latitude)]);
+        setZoom(locs.length === 1 ? 13 : 10);
+      }
+    } finally { setLoading(false); }
+  }, []);
+
+  useEffect(() => { fetchLocations(); }, []);
+
+  const fmt = (d: string) => d ? new Date(d).toLocaleString('pt-BR') : '—';
+  const online  = locations.filter(l => l.status === 'online').length;
+  const offline = locations.filter(l => l.status !== 'online').length;
+
+  const srcLabel = (loc: MachineLocation) => {
+    if (loc.group_name) return { label: loc.group_name, color: '#3B82F6', icon: '🏢' };
+    if (loc.location_source === 'gps') return { label: 'GPS/Wi-Fi', color: '#10B981', icon: '📍' };
+    return { label: 'IP (aprox.)', color: '#F59E0B', icon: '🌐' };
+  };
+
+  const getMarkerColor = (machines: MachineLocation[]) => {
+    const onlineCount = machines.filter(m => m.status === 'online').length;
+    if (onlineCount === machines.length) return '#10B981';
+    if (onlineCount > 0) return '#F59E0B';
+    return '#6B7280';
+  };
+
+  return (
+    <div className="w-full flex flex-col gap-4">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
+            <Globe size={20} className="text-amber-400"/> Mapa de Dispositivos
+          </h1>
+          <p className="text-gray-500 text-sm mt-0.5">Localização geográfica — GPS · Grupo · IP</p>
+        </div>
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3 text-sm">
+            <span className="flex items-center gap-1.5 text-emerald-400"><Wifi size={13}/>{online} online</span>
+            <span className="flex items-center gap-1.5 text-gray-500"><WifiOff size={13}/>{offline} offline</span>
+          </div>
+          <button onClick={fetchLocations}
+            className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/> Atualizar
+          </button>
+        </div>
+      </div>
+
+      <div className="flex gap-4" style={{height: '620px'}}>
+        {/* Map */}
+        <div className="flex-1 rounded-xl overflow-hidden border border-gray-800">
+          <Map center={center} zoom={zoom}>
+            {groups.map(group => {
+              const color  = getMarkerColor(group.machines);
+              const total  = group.machines.length;
+              const src    = srcLabel(group.machines[0]);
+
+              return (
+                <MapMarker key={group.key} longitude={group.lng} latitude={group.lat}>
+                  <MarkerContent>
+                    <div
+                      onClick={() => {
+                        setSelected(group.machines[0]);
+                        setCenter([group.lng, group.lat]);
+                        setZoom(14);
+                      }}
+                      style={{
+                        width: 42, height: 42, borderRadius: '50%',
+                        background: color,
+                        border: '3px solid rgba(255,255,255,0.25)',
+                        boxShadow: `0 0 0 5px ${color}33, 0 4px 12px rgba(0,0,0,0.4)`,
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontWeight: 700, color: 'white', fontSize: 15, cursor: 'pointer',
+                        transition: 'transform 0.15s',
+                        position: 'relative',
+                      }}
+                      onMouseEnter={e => (e.currentTarget.style.transform = 'scale(1.15)')}
+                      onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
+                    >
+                      {total}
+                      <div style={{
+                        position: 'absolute', bottom: -8, left: '50%', transform: 'translateX(-50%)',
+                        background: '#0f172a', border: '1px solid #1e293b', borderRadius: 4,
+                        padding: '1px 4px', fontSize: 9, color: '#94a3b8', whiteSpace: 'nowrap',
+                      }}>{src.icon}</div>
+                    </div>
+                  </MarkerContent>
+                  <MarkerTooltip>
+                    {total === 1
+                      ? group.machines[0].hostname
+                      : `${total} máquinas — ${group.machines[0].city || 'Localização'}`}
+                  </MarkerTooltip>
+                  <MarkerPopup className="w-64 p-0">
+                    <div className="bg-gray-900 rounded-lg overflow-hidden border border-gray-700">
+                      <div className="px-4 py-3 border-b border-gray-800">
+                        <div className="flex items-center justify-between">
+                          <span className="text-white font-semibold text-sm">
+                            {total === 1 ? group.machines[0].hostname : `${total} máquinas`}
+                          </span>
+                          <span style={{color, fontSize: 11}} className="font-medium">
+                            {group.machines.filter(m => m.status === 'online').length}/{total} online
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 mt-1" style={{color: src.color, fontSize: 11}}>
+                          <MapPin size={10}/> {src.icon} {src.label}
+                        </div>
+                      </div>
+                      <div className="px-4 py-3 space-y-1.5 text-xs">
+                        {[
+                          ['Cidade', group.machines[0].city],
+                          ['País', group.machines[0].country],
+                          ['IP Público', group.machines[0].public_ip],
+                          ['ISP', group.machines[0].isp],
+                          ['Coords', `${Number(group.lat).toFixed(5)}, ${Number(group.lng).toFixed(5)}`],
+                        ].map(([label, value]) => value ? (
+                          <div key={label} className="flex justify-between gap-2">
+                            <span className="text-gray-500">{label}</span>
+                            <span className="text-gray-300 text-right truncate max-w-[140px]">{value}</span>
+                          </div>
+                        ) : null)}
+                      </div>
+                      {total === 1 && (
+                        <div className="px-4 pb-3">
+                          <Link href={`/inventory/${group.machines[0].id}`}
+                            className="flex items-center justify-center gap-1.5 w-full py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs font-medium transition-colors">
+                            <Navigation size={11}/> Ver inventário
+                          </Link>
+                        </div>
+                      )}
+                      {total > 1 && (
+                        <div className="px-4 pb-3 space-y-1 max-h-32 overflow-y-auto">
+                          {group.machines.map(m => (
+                            <div key={m.id} className="flex items-center gap-2 text-xs">
+                              <div className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${m.status==='online'?'bg-emerald-400':'bg-gray-600'}`}/>
+                              <span className="text-gray-300 flex-1 truncate">{m.hostname}</span>
+                              <Link href={`/inventory/${m.id}`} className="text-amber-400 hover:text-amber-300">→</Link>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </MarkerPopup>
+                </MapMarker>
+              );
+            })}
+          </Map>
+        </div>
+
+        {/* Side panel */}
+        <div className="w-72 flex flex-col gap-3 overflow-y-auto">
+          {/* Selected */}
+          {selected && (
+            <div className="bg-gray-900 border border-amber-500/30 rounded-xl p-4 space-y-3 flex-shrink-0">
+              <div className="flex items-center justify-between">
+                <span className="text-white font-medium text-sm flex items-center gap-2">
+                  <Monitor size={13} className="text-amber-400"/>{selected.hostname}
+                </span>
+                <button onClick={() => setSelected(null)} className="text-gray-600 hover:text-gray-300 text-lg">×</button>
+              </div>
+              <div className={`flex items-center gap-1.5 text-xs`} style={{color: srcLabel(selected).color}}>
+                <MapPin size={11}/> {srcLabel(selected).icon} {srcLabel(selected).label}
+              </div>
+              <div className="space-y-1.5 text-xs">
+                {[
+                  ['Status', selected.status, selected.status==='online'?'text-emerald-400':'text-gray-500'],
+                  ['IP Público', selected.public_ip, ''],
+                  ['Cidade', selected.city, ''],
+                  ['Estado', selected.region, ''],
+                  ['País', selected.country, ''],
+                  ['ISP', selected.isp, ''],
+                  ['Lat/Lon', `${Number(selected.latitude).toFixed(5)}, ${Number(selected.longitude).toFixed(5)}`, ''],
+                  ['Último acesso', fmt(selected.last_seen), ''],
+                ].map(([label, value, color]) => value ? (
+                  <div key={label} className="flex justify-between gap-2">
+                    <span className="text-gray-500 flex-shrink-0">{label}</span>
+                    <span className={`${color||'text-gray-300'} text-right truncate max-w-[160px]`}>{value}</span>
+                  </div>
+                ) : null)}
+              </div>
+              <Link href={`/inventory/${selected.id}`}
+                className="flex items-center justify-center gap-1.5 w-full py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs font-medium transition-colors">
+                <Navigation size={11}/> Ver inventário completo
+              </Link>
+            </div>
+          )}
+
+          {/* List */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden flex-shrink-0">
+            <div className="px-4 py-3 border-b border-gray-800 text-white font-medium text-sm">
+              {locations.length} dispositivo{locations.length!==1?'s':''} mapeado{locations.length!==1?'s':''}
+            </div>
+            <div className="divide-y divide-gray-800/50 overflow-y-auto" style={{maxHeight:'280px'}}>
+              {locations.map(loc => {
+                const src = srcLabel(loc);
+                return (
+                  <button key={loc.id} onClick={() => {
+                    setSelected(loc);
+                    setCenter([Number(loc.longitude), Number(loc.latitude)]);
+                    setZoom(14);
+                  }}
+                    className={`w-full flex items-center gap-3 px-4 py-3 hover:bg-white/5 transition-colors text-left ${selected?.id===loc.id?'bg-amber-500/5':''}`}>
+                    <div className={`w-2 h-2 rounded-full flex-shrink-0 ${loc.status==='online'?'bg-emerald-400':'bg-gray-600'}`}/>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-gray-200 text-xs font-medium truncate">{loc.hostname}</div>
+                      <div className="text-gray-500 text-xs truncate">{loc.city}, {loc.country_code} · <span style={{color:src.color}}>{src.icon}</span></div>
+                    </div>
+                  </button>
+                );
+              })}
+              {!locations.length && (
+                <div className="px-4 py-8 text-center text-gray-600 text-xs">Aguardando dados dos agentes.</div>
+              )}
+            </div>
+          </div>
+
+          {/* Legend */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex-shrink-0">
+            <h3 className="text-white font-medium text-sm mb-3">Legenda</h3>
+            <div className="space-y-2 text-xs">
+              {[['#10B981','Todas online'],['#F59E0B','Misto'],['#6B7280','Todas offline']].map(([c,l]) => (
+                <div key={l} className="flex items-center gap-2">
+                  <div className="w-3 h-3 rounded-full flex-shrink-0" style={{background:c}}/>
+                  <span className="text-gray-400">{l}</span>
+                </div>
+              ))}
+              <div className="border-t border-gray-800 pt-2 mt-1 space-y-1.5">
+                {[['📍','GPS/Wi-Fi','#10B981'],['🏢','Grupo/Filial','#3B82F6'],['🌐','IP (aprox.)','#F59E0B']].map(([icon,label,color]) => (
+                  <div key={label} className="flex items-center gap-2" style={{color}}>
+                    <span>{icon}</span><span className="text-xs">{label}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* By country */}
+          {locations.length > 0 && (
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex-shrink-0">
+              <h3 className="text-white font-medium text-sm mb-3">Por país</h3>
+              {Object.entries(
+                locations.reduce((acc, l) => { const k=l.country||'?'; acc[k]=(acc[k]??0)+1; return acc; }, {} as Record<string,number>)
+              ).sort((a,b)=>b[1]-a[1]).map(([c,n]) => (
+                <div key={c} className="flex items-center justify-between text-xs mb-2">
+                  <span className="text-gray-400">{c}</span>
+                  <div className="flex items-center gap-2">
+                    <div className="w-16 bg-gray-800 rounded-full h-1.5">
+                      <div className="bg-amber-500 h-full rounded-full" style={{width:`${(n/locations.length)*100}%`}}/>
+                    </div>
+                    <span className="text-gray-300 w-4 text-right">{n}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
