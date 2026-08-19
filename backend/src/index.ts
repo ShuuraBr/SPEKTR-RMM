@@ -11,6 +11,8 @@ import { createReadStream, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import { TOTP, Secret } from 'otpauth';
+import QRCode from 'qrcode';
 
 const db: Pool = createPool({
   host: process.env.DB_HOST!, port: Number(process.env.DB_PORT ?? 3306),
@@ -64,6 +66,39 @@ function signToken(payload: object) {
 }
 function verifyToken(token: string): any {
   return jwt.verify(token, JWT_SECRET);
+}
+
+// ── TOTP (2FA) helpers ──────────────────────────────────────────
+function makeTotp(email: string, base32Secret?: string) {
+  return new TOTP({
+    issuer: 'Spektr RMM',
+    label: email,
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret: base32Secret ? Secret.fromBase32(base32Secret) : new Secret({ size: 20 }),
+  });
+}
+function verifyTotpCode(base32Secret: string, code: string): boolean {
+  const totp = makeTotp('', base32Secret);
+  return totp.validate({ token: code.replace(/\s/g, ''), window: 1 }) !== null;
+}
+
+// Shared by /api/auth/login (no 2FA) and /api/auth/2fa/login-verify (after code check)
+async function finishLogin(user: any) {
+  await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
+  let client = null;
+  let plan = null;
+  if (user.client_id) {
+    const [clients] = await db.execute(`SELECT * FROM clients WHERE id=?`,[user.client_id]) as any;
+    if (clients.length) { client = clients[0]; plan = { slug: client.plan, max_devices: client.max_devices }; }
+  }
+  const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
+  const rawSlug = (client?.plan ?? '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
+  const planSlug: string = rawSlug === 'premium' ? 'Premium' : rawSlug.startsWith('interm') ? 'Intermediário' : 'Básico';
+  const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
+  const isSuperAdmin = user.role === 'superadmin';
+  return { token, user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features }, client, plan };
 }
 
 // ── Auth middleware ───────────────────────────────────────────
@@ -216,21 +251,26 @@ async function main() {
     const user = users[0];
     const valid = await bcrypt.compare(password, user.pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Credenciais inválidas' });
-    await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
-    let client = null;
-    let plan = null;
-    if (user.client_id) {
-      const [clients] = await db.execute(`SELECT * FROM clients WHERE id=?`,[user.client_id]) as any;
-      if (clients.length) { client = clients[0]; plan = { slug: client.plan, max_devices: client.max_devices }; }
+    if (user.totp_secret) {
+      const pending_token = jwt.sign({ id: user.id, pending2fa: true }, JWT_SECRET, { expiresIn: '5m' });
+      return { requires_2fa: true, pending_token };
     }
-    const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
-    const rawSlug = (client?.plan ?? '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-    const planSlug: string = rawSlug === 'premium' ? 'Premium' : rawSlug.startsWith('interm') ? 'Intermediário' : 'Básico';
-    const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
-    const isSuperAdmin = user.role === 'superadmin';
-    return { token, user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features }, client, plan };
+    return finishLogin(user);
   });
 
+  app.post('/api/auth/2fa/login-verify', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req: any, reply) => {
+    const { pending_token, code } = req.body as any;
+    if (!pending_token || !code) return reply.status(400).send({ error: 'Token e código obrigatórios' });
+    let payload: any;
+    try { payload = jwt.verify(pending_token, JWT_SECRET); }
+    catch { return reply.status(401).send({ error: 'Sessão de login expirada, faça login novamente' }); }
+    if (!payload?.pending2fa) return reply.status(401).send({ error: 'Token inválido' });
+    const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
+    if (!users2.length || !users2[0].totp_secret) return reply.status(401).send({ error: 'Usuário inválido' });
+    const user2 = users2[0];
+    if (!verifyTotpCode(user2.totp_secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
+    return finishLogin(user2);
+  });
   app.get('/api/auth/me', { preHandler: requireAuth }, async (req: any) => {
     // Use explicit columns to avoid u.plan vs c.plan conflict (u.* would shadow c.plan)
     const [rows] = await db.execute(
@@ -270,6 +310,42 @@ async function main() {
     if (!valid) return reply.status(401).send({ error: 'Senha atual incorreta' });
     const hash = await bcrypt.hash(new_password, 10);
     await db.execute('UPDATE users SET pwd_hash=? WHERE id=?',[hash, req.user.id]);
+    return { ok: true };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // 2FA (TOTP)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/auth/2fa/status', { preHandler: requireAuth }, async (req: any) => {
+    const [rows] = await db.execute('SELECT totp_secret FROM users WHERE id=?', [req.user.id]) as any;
+    return { enabled: !!rows[0]?.totp_secret };
+  });
+
+  // Generates a new secret (not yet saved) and a QR code to scan. The client
+  // sends the same secret back on /confirm along with a valid code — nothing
+  // is persisted until that round-trip proves the user's app is in sync.
+  app.post('/api/auth/2fa/setup', { preHandler: requireAuth }, async (req: any) => {
+    const totp = makeTotp(req.user.email);
+    const secret = (totp.secret as InstanceType<typeof Secret>).base32;
+    const qr_data_url = await QRCode.toDataURL(totp.toString());
+    return { secret, qr_data_url };
+  });
+
+  app.post('/api/auth/2fa/confirm', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { secret, code } = req.body as any;
+    if (!secret || !code) return reply.status(400).send({ error: 'Secret e código obrigatórios' });
+    if (!verifyTotpCode(secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
+    await db.execute('UPDATE users SET totp_secret=? WHERE id=?', [secret, req.user.id]);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/2fa/disable', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { password } = req.body as any;
+    const [users] = await db.execute('SELECT * FROM users WHERE id=?',[req.user.id]) as any;
+    if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
+    const valid = await bcrypt.compare(password ?? '', users[0].pwd_hash);
+    if (!valid) return reply.status(401).send({ error: 'Senha incorreta' });
+    await db.execute('UPDATE users SET totp_secret=NULL WHERE id=?', [req.user.id]);
     return { ok: true };
   });
 
@@ -1325,7 +1401,7 @@ app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, 
 // Handle process_list + kill_ack responses from agents
 
   await app.listen({ port, host: '0.0.0.0' });
-  console.log(`\n🚀 Spektr API v2.50.0 rodando em http://localhost:${port}\n`);
+  console.log(`\n🚀 Spektr API v2.50.0 escutando em 0.0.0.0:${port}\n`);
   console.log(`[AGENT_EXE_PATH] cwd=${process.cwd()} path=${AGENT_EXE_PATH} exists=${existsSync(AGENT_EXE_PATH)}`);
 }
 

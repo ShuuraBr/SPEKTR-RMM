@@ -1,10 +1,62 @@
 'use client';
-import { useState } from 'react';
-import { Settings, Server, Key, Bell, Shield, Database, Save, Eye, EyeOff, CheckCircle } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Settings, Server, Key, Bell, Shield, ShieldCheck, Database, Save, Eye, EyeOff, CheckCircle, Loader2 } from 'lucide-react';
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+function authFetch(url: string, opts: RequestInit = {}) {
+  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
+  return fetch(url, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers ?? {}) },
+  });
+}
 
 export default function SettingsPage() {
   const [saved, setSaved]       = useState<string>('');
   const [showKey, setShowKey]   = useState(false);
+
+  // ── 2FA (real, ao contrário das seções abaixo que ainda são maquete) ──
+  const [twofa, setTwofa]         = useState<{enabled: boolean; loading: boolean}>({ enabled: false, loading: true });
+  const [enrolling, setEnrolling] = useState<{secret: string; qr: string} | null>(null);
+  const [twofaCode, setTwofaCode] = useState('');
+  const [twofaErr, setTwofaErr]   = useState('');
+  const [disablePwd, setDisablePwd] = useState('');
+  const [showDisable, setShowDisable] = useState(false);
+
+  useEffect(() => {
+    authFetch(`${API}/api/auth/2fa/status`).then(r => r.json())
+      .then(d => setTwofa({ enabled: !!d.enabled, loading: false }))
+      .catch(() => setTwofa({ enabled: false, loading: false }));
+  }, []);
+
+  const startEnroll = async () => {
+    setTwofaErr('');
+    const r = await authFetch(`${API}/api/auth/2fa/setup`, { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) { setTwofaErr(d.error ?? 'Erro ao iniciar 2FA'); return; }
+    setEnrolling({ secret: d.secret, qr: d.qr_data_url });
+  };
+
+  const confirmEnroll = async () => {
+    if (!enrolling) return;
+    setTwofaErr('');
+    const r = await authFetch(`${API}/api/auth/2fa/confirm`, {
+      method: 'POST', body: JSON.stringify({ secret: enrolling.secret, code: twofaCode }),
+    });
+    const d = await r.json();
+    if (!r.ok) { setTwofaErr(d.error ?? 'Código incorreto'); return; }
+    setEnrolling(null); setTwofaCode('');
+    setTwofa({ enabled: true, loading: false });
+  };
+
+  const disable2fa = async () => {
+    setTwofaErr('');
+    const r = await authFetch(`${API}/api/auth/2fa/disable`, { method: 'POST', body: JSON.stringify({ password: disablePwd }) });
+    const d = await r.json();
+    if (!r.ok) { setTwofaErr(d.error ?? 'Erro ao desativar'); return; }
+    setShowDisable(false); setDisablePwd('');
+    setTwofa({ enabled: false, loading: false });
+  };
 
   const [general, setGeneral] = useState({
     companyName:    'Spektr RMM',
@@ -198,6 +250,60 @@ export default function SettingsPage() {
           {ai.provider === 'gemini' ? 'Configure GEMINI_API_KEY no arquivo .env do backend.' : 'Configure ANTHROPIC_API_KEY no arquivo .env do backend.'}
         </div>
         <SaveBtn onClick={() => saveSection('ai')}/>
+      </Section>
+
+      {/* Segurança */}
+      <Section title="Segurança" icon={<ShieldCheck size={14}/>} saved={false}>
+        {twofa.loading ? (
+          <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={14} className="animate-spin"/> Carregando...</div>
+        ) : twofa.enabled ? (
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm text-emerald-400">
+              <CheckCircle size={14}/> Autenticação em duas etapas ativa
+            </div>
+            {!showDisable ? (
+              <button onClick={() => setShowDisable(true)}
+                className="px-3 py-1.5 text-xs text-red-400 border border-red-500/30 rounded-lg hover:bg-red-500/10">
+                Desativar 2FA
+              </button>
+            ) : (
+              <div className="flex items-center gap-2 max-w-sm">
+                <input type="password" placeholder="Confirme sua senha" value={disablePwd}
+                  onChange={e => setDisablePwd(e.target.value)} className={inputCls}/>
+                <button onClick={disable2fa} className="px-3 py-2 text-xs bg-red-500/20 text-red-400 border border-red-500/30 rounded-lg hover:bg-red-500/30 whitespace-nowrap">Confirmar</button>
+              </div>
+            )}
+            {twofaErr && <p className="text-xs text-red-400">{twofaErr}</p>}
+          </div>
+        ) : enrolling ? (
+          <div className="space-y-3 max-w-sm">
+            <p className="text-xs text-gray-400">Escaneie o QR code com seu app autenticador (Google Authenticator, Authy, etc.) e digite o código gerado.</p>
+            <img src={enrolling.qr} alt="QR code 2FA" className="rounded-lg border border-gray-800 w-40 h-40"/>
+            <p className="text-[11px] text-gray-600">Ou digite manualmente: <span className="font-mono text-gray-400">{enrolling.secret}</span></p>
+            <input type="text" inputMode="numeric" maxLength={6} placeholder="Código de 6 dígitos" value={twofaCode}
+              onChange={e => setTwofaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} className={inputCls}/>
+            {twofaErr && <p className="text-xs text-red-400">{twofaErr}</p>}
+            <div className="flex gap-2">
+              <button onClick={confirmEnroll} disabled={twofaCode.length !== 6}
+                className="px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 disabled:opacity-40">
+                Confirmar e ativar
+              </button>
+              <button onClick={() => { setEnrolling(null); setTwofaCode(''); setTwofaErr(''); }}
+                className="px-3 py-1.5 text-xs text-gray-400 border border-gray-700 rounded-lg hover:bg-gray-800">
+                Cancelar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-xs text-gray-500">Autenticação em duas etapas desativada.</p>
+            <button onClick={startEnroll}
+              className="px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/30">
+              Ativar 2FA
+            </button>
+            {twofaErr && <p className="text-xs text-red-400">{twofaErr}</p>}
+          </div>
+        )}
       </Section>
 
       {/* Banco de dados */}

@@ -26,6 +26,8 @@ export default function LoginPage() {
   const [showPass, setShowPass] = useState(false);
   const [loading, setLoading]   = useState(false);
   const [error, setError]       = useState('');
+  const [pendingToken, setPendingToken] = useState('');
+  const [totpCode, setTotpCode]         = useState('');
 
   // Se já tiver token salvo, redireciona direto
   useEffect(() => {
@@ -38,6 +40,15 @@ export default function LoginPage() {
       } catch {}
     }
   }, [router]);
+
+  const finishAuth = (data: any) => {
+    localStorage.setItem('spektr_token', data.token);
+    localStorage.setItem('spektr_user', JSON.stringify(data.user));
+    if (data.client) localStorage.setItem('spektr_client', JSON.stringify(data.client));
+    // Cookie sem domain — acessível no mesmo hostname independente de porta
+    document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
+    router.push(data.user.role === 'superadmin' ? '/admin' : '/');
+  };
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,14 +63,27 @@ export default function LoginPage() {
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? 'Erro ao autenticar.'); setLoading(false); return; }
 
-      // Salva token
-      localStorage.setItem('spektr_token', data.token);
-      localStorage.setItem('spektr_user', JSON.stringify(data.user));
-      if (data.client) localStorage.setItem('spektr_client', JSON.stringify(data.client));
-      // Cookie sem domain — acessível no mesmo hostname independente de porta
-      document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
+      if (data.requires_2fa) { setPendingToken(data.pending_token); setLoading(false); return; }
+      finishAuth(data);
+    } catch {
+      setError('Erro de conexão com o servidor.');
+    }
+    setLoading(false);
+  };
 
-      router.push(data.user.role === 'superadmin' ? '/admin' : '/');
+  const handleVerify2fa = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/api/auth/2fa/login-verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pending_token: pendingToken, code: totpCode }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error ?? 'Código inválido.'); setLoading(false); return; }
+      finishAuth(data);
     } catch {
       setError('Erro de conexão com o servidor.');
     }
@@ -77,32 +101,59 @@ export default function LoginPage() {
           <p className="text-gray-500 text-sm mt-1">Remote Monitoring & Management</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
-          <h2 className="text-white font-semibold text-lg mb-5">Entrar na plataforma</h2>
-          <form onSubmit={handleLogin} className="space-y-4">
-            <div>
-              <label className="text-xs text-gray-500 mb-1.5 block">E-mail</label>
-              <input type="email" value={email} onChange={e => setEmail(e.target.value)}
-                placeholder="seu@email.com" required
-                className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
-            </div>
-            <div>
-              <label className="text-xs text-gray-500 mb-1.5 block">Senha</label>
-              <div className="relative">
-                <input type={showPass ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
-                  placeholder="••••••••" required
-                  className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 pr-10 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
-                <button type="button" onClick={() => setShowPass(v => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300">
-                  {showPass ? <EyeOff size={14}/> : <Eye size={14}/>}
+          {!pendingToken ? (
+            <>
+              <h2 className="text-white font-semibold text-lg mb-5">Entrar na plataforma</h2>
+              <form onSubmit={handleLogin} className="space-y-4">
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block">E-mail</label>
+                  <input type="email" value={email} onChange={e => setEmail(e.target.value)}
+                    placeholder="seu@email.com" required
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block">Senha</label>
+                  <div className="relative">
+                    <input type={showPass ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
+                      placeholder="••••••••" required
+                      className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 pr-10 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+                    <button type="button" onClick={() => setShowPass(v => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-300">
+                      {showPass ? <EyeOff size={14}/> : <Eye size={14}/>}
+                    </button>
+                  </div>
+                </div>
+                {error && <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">{error}</div>}
+                <button type="submit" disabled={loading}
+                  className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors mt-2">
+                  {loading ? 'Entrando...' : 'Entrar'}
                 </button>
-              </div>
-            </div>
-            {error && <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">{error}</div>}
-            <button type="submit" disabled={loading}
-              className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors mt-2">
-              {loading ? 'Entrando...' : 'Entrar'}
-            </button>
-          </form>
+              </form>
+            </>
+          ) : (
+            <>
+              <h2 className="text-white font-semibold text-lg mb-1">Verificação em duas etapas</h2>
+              <p className="text-gray-500 text-xs mb-5">Digite o código de 6 dígitos do seu app autenticador.</p>
+              <form onSubmit={handleVerify2fa} className="space-y-4">
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block">Código</label>
+                  <input type="text" inputMode="numeric" autoFocus maxLength={6} value={totpCode}
+                    onChange={e => setTotpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="000000" required
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-center text-lg tracking-[0.5em] text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+                </div>
+                {error && <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">{error}</div>}
+                <button type="submit" disabled={loading || totpCode.length !== 6}
+                  className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors mt-2">
+                  {loading ? 'Verificando...' : 'Verificar'}
+                </button>
+                <button type="button" onClick={() => { setPendingToken(''); setTotpCode(''); setError(''); }}
+                  className="w-full text-gray-500 hover:text-gray-300 text-xs py-1">
+                  Voltar
+                </button>
+              </form>
+            </>
+          )}
         </div>
         <p className="text-center text-gray-700 text-xs mt-6">{'Spektr RMM v2.50.0'}</p>
       </div>
