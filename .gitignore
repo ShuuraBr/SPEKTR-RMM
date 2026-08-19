@@ -8,6 +8,10 @@ dist/
 *.exe
 *.exe.bak
 *.out
+# Exception: the compiled Windows agent binary IS the distributable the
+# backend serves via /api/agent/download — Hostinger rebuilds by cloning
+# this repo fresh each deploy, so it has to be tracked to survive that.
+!agent/spektr-agent.exe
 
 # Environment (NEVER commit these)
 .env
