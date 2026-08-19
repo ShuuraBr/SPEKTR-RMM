@@ -1323,6 +1323,7 @@ app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, 
 
   await app.listen({ port, host: '0.0.0.0' });
   console.log(`\n🚀 Spektr API v2.50.0 rodando em http://localhost:${port}\n`);
+  console.log(`[AGENT_EXE_PATH] cwd=${process.cwd()} path=${AGENT_EXE_PATH} exists=${existsSync(AGENT_EXE_PATH)}`);
 }
 
 main().catch(err => { console.error(err); process.exit(1); });
