@@ -28,6 +28,10 @@ export default function LoginPage() {
   const [error, setError]       = useState('');
   const [pendingToken, setPendingToken] = useState('');
   const [totpCode, setTotpCode]         = useState('');
+  const [twofaMethod, setTwofaMethod]   = useState<'totp'|'email'>('totp');
+  const [forcedChange, setForcedChange] = useState<any>(null);
+  const [newPwd, setNewPwd]   = useState('');
+  const [newPwd2, setNewPwd2] = useState('');
 
   // Se já tiver token salvo, redireciona direto
   useEffect(() => {
@@ -47,7 +51,29 @@ export default function LoginPage() {
     if (data.client) localStorage.setItem('spektr_client', JSON.stringify(data.client));
     // Cookie sem domain — acessível no mesmo hostname independente de porta
     document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
+    if (data.must_change_password) { setForcedChange(data); return; }
     router.push(data.user.role === 'superadmin' ? '/admin' : '/');
+  };
+
+  const handleForcedChange = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    if (newPwd !== newPwd2) { setError('As senhas não conferem.'); return; }
+    if (newPwd.length < 8) { setError('A nova senha precisa ter pelo menos 8 caracteres.'); return; }
+    setLoading(true);
+    try {
+      const res = await fetch(`${API}/api/auth/change-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${forcedChange.token}` },
+        body: JSON.stringify({ current_password: password, new_password: newPwd }),
+      });
+      const data = await res.json();
+      if (!res.ok) { setError(data.error ?? 'Erro ao trocar senha.'); setLoading(false); return; }
+      router.push(forcedChange.user.role === 'superadmin' ? '/admin' : '/');
+    } catch {
+      setError('Erro de conexão com o servidor.');
+    }
+    setLoading(false);
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -63,7 +89,7 @@ export default function LoginPage() {
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? 'Erro ao autenticar.'); setLoading(false); return; }
 
-      if (data.requires_2fa) { setPendingToken(data.pending_token); setLoading(false); return; }
+      if (data.requires_2fa) { setPendingToken(data.pending_token); setTwofaMethod(data.method ?? 'totp'); setLoading(false); return; }
       finishAuth(data);
     } catch {
       setError('Erro de conexão com o servidor.');
@@ -101,7 +127,31 @@ export default function LoginPage() {
           <p className="text-gray-500 text-sm mt-1">Remote Monitoring & Management</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
-          {!pendingToken ? (
+          {forcedChange ? (
+            <>
+              <h2 className="text-white font-semibold text-lg mb-1">Defina uma nova senha</h2>
+              <p className="text-gray-500 text-xs mb-5">Por segurança, você precisa trocar a senha inicial antes de continuar.</p>
+              <form onSubmit={handleForcedChange} className="space-y-4">
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block">Nova senha</label>
+                  <input type="password" autoFocus value={newPwd} onChange={e => setNewPwd(e.target.value)}
+                    placeholder="••••••••" required
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+                </div>
+                <div>
+                  <label className="text-xs text-gray-500 mb-1.5 block">Confirmar nova senha</label>
+                  <input type="password" value={newPwd2} onChange={e => setNewPwd2(e.target.value)}
+                    placeholder="••••••••" required
+                    className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
+                </div>
+                {error && <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">{error}</div>}
+                <button type="submit" disabled={loading}
+                  className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors mt-2">
+                  {loading ? 'Salvando...' : 'Salvar e continuar'}
+                </button>
+              </form>
+            </>
+          ) : !pendingToken ? (
             <>
               <h2 className="text-white font-semibold text-lg mb-5">Entrar na plataforma</h2>
               <form onSubmit={handleLogin} className="space-y-4">
@@ -133,7 +183,9 @@ export default function LoginPage() {
           ) : (
             <>
               <h2 className="text-white font-semibold text-lg mb-1">Verificação em duas etapas</h2>
-              <p className="text-gray-500 text-xs mb-5">Digite o código de 6 dígitos do seu app autenticador.</p>
+              <p className="text-gray-500 text-xs mb-5">
+                {twofaMethod === 'email' ? 'Enviamos um código de 6 dígitos pro seu email.' : 'Digite o código de 6 dígitos do seu app autenticador.'}
+              </p>
               <form onSubmit={handleVerify2fa} className="space-y-4">
                 <div>
                   <label className="text-xs text-gray-500 mb-1.5 block">Código</label>

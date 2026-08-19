@@ -59,6 +59,8 @@ CREATE TABLE IF NOT EXISTS users (
   role          ENUM('superadmin','owner','admin','technician','viewer') NOT NULL DEFAULT 'technician',
   pwd_hash      CHAR(60)     NOT NULL COMMENT 'bcrypt hash',
   totp_secret   CHAR(32)     NULL     COMMENT 'Base32 TOTP seed for 2FA',
+  mfa_method    VARCHAR(10)  NULL     COMMENT 'totp | email | NULL (2FA off)',
+  must_change_password TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Forces password change on next login (set on account creation)',
   last_login    DATETIME(6)  NULL,
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
   created_at    DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),

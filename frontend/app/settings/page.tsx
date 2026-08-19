@@ -16,18 +16,20 @@ export default function SettingsPage() {
   const [showKey, setShowKey]   = useState(false);
 
   // ── 2FA (real, ao contrário das seções abaixo que ainda são maquete) ──
-  const [twofa, setTwofa]         = useState<{enabled: boolean; loading: boolean}>({ enabled: false, loading: true });
+  const [twofa, setTwofa]         = useState<{enabled: boolean; method: string|null; loading: boolean}>({ enabled: false, method: null, loading: true });
   const [enrolling, setEnrolling] = useState<{secret: string; qr: string} | null>(null);
+  const [enrollingEmail, setEnrollingEmail] = useState<{confirm_token: string} | null>(null);
   const [twofaCode, setTwofaCode] = useState('');
   const [twofaErr, setTwofaErr]   = useState('');
   const [disablePwd, setDisablePwd] = useState('');
   const [showDisable, setShowDisable] = useState(false);
 
-  useEffect(() => {
+  const loadTwofaStatus = () => {
     authFetch(`${API}/api/auth/2fa/status`).then(r => r.json())
-      .then(d => setTwofa({ enabled: !!d.enabled, loading: false }))
-      .catch(() => setTwofa({ enabled: false, loading: false }));
-  }, []);
+      .then(d => setTwofa({ enabled: !!d.enabled, method: d.method ?? null, loading: false }))
+      .catch(() => setTwofa({ enabled: false, method: null, loading: false }));
+  };
+  useEffect(loadTwofaStatus, []);
 
   const startEnroll = async () => {
     setTwofaErr('');
@@ -46,7 +48,27 @@ export default function SettingsPage() {
     const d = await r.json();
     if (!r.ok) { setTwofaErr(d.error ?? 'Código incorreto'); return; }
     setEnrolling(null); setTwofaCode('');
-    setTwofa({ enabled: true, loading: false });
+    loadTwofaStatus();
+  };
+
+  const startEnrollEmail = async () => {
+    setTwofaErr('');
+    const r = await authFetch(`${API}/api/auth/2fa/setup-email`, { method: 'POST', body: '{}' });
+    const d = await r.json();
+    if (!r.ok) { setTwofaErr(d.error ?? 'Erro ao enviar código'); return; }
+    setEnrollingEmail({ confirm_token: d.confirm_token });
+  };
+
+  const confirmEnrollEmail = async () => {
+    if (!enrollingEmail) return;
+    setTwofaErr('');
+    const r = await authFetch(`${API}/api/auth/2fa/confirm-email`, {
+      method: 'POST', body: JSON.stringify({ confirm_token: enrollingEmail.confirm_token, code: twofaCode }),
+    });
+    const d = await r.json();
+    if (!r.ok) { setTwofaErr(d.error ?? 'Código incorreto'); return; }
+    setEnrollingEmail(null); setTwofaCode('');
+    loadTwofaStatus();
   };
 
   const disable2fa = async () => {
@@ -55,7 +77,7 @@ export default function SettingsPage() {
     const d = await r.json();
     if (!r.ok) { setTwofaErr(d.error ?? 'Erro ao desativar'); return; }
     setShowDisable(false); setDisablePwd('');
-    setTwofa({ enabled: false, loading: false });
+    setTwofa({ enabled: false, method: null, loading: false });
   };
 
   // ── Trocar senha (real) ──────────────────────────────────────
@@ -299,7 +321,7 @@ export default function SettingsPage() {
         ) : twofa.enabled ? (
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-sm text-emerald-400">
-              <CheckCircle size={14}/> Autenticação em duas etapas ativa
+              <CheckCircle size={14}/> Autenticação em duas etapas ativa — via {twofa.method === 'email' ? 'código por email' : 'app autenticador'}
             </div>
             {!showDisable ? (
               <button onClick={() => setShowDisable(true)}
@@ -334,13 +356,36 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+        ) : enrollingEmail ? (
+          <div className="space-y-3 max-w-sm">
+            <p className="text-xs text-gray-400">Mandamos um código de 6 dígitos pro seu email. Digite abaixo pra confirmar.</p>
+            <input type="text" inputMode="numeric" maxLength={6} placeholder="Código de 6 dígitos" value={twofaCode}
+              onChange={e => setTwofaCode(e.target.value.replace(/\D/g, '').slice(0, 6))} className={inputCls}/>
+            {twofaErr && <p className="text-xs text-red-400">{twofaErr}</p>}
+            <div className="flex gap-2">
+              <button onClick={confirmEnrollEmail} disabled={twofaCode.length !== 6}
+                className="px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 disabled:opacity-40">
+                Confirmar e ativar
+              </button>
+              <button onClick={() => { setEnrollingEmail(null); setTwofaCode(''); setTwofaErr(''); }}
+                className="px-3 py-1.5 text-xs text-gray-400 border border-gray-700 rounded-lg hover:bg-gray-800">
+                Cancelar
+              </button>
+            </div>
+          </div>
         ) : (
           <div className="space-y-2">
             <p className="text-xs text-gray-500">Autenticação em duas etapas desativada.</p>
-            <button onClick={startEnroll}
-              className="px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/30">
-              Ativar 2FA
-            </button>
+            <div className="flex gap-2">
+              <button onClick={startEnroll}
+                className="px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/30">
+                Ativar via app autenticador
+              </button>
+              <button onClick={startEnrollEmail}
+                className="px-3 py-1.5 text-xs bg-gray-800 text-gray-300 border border-gray-700 rounded-lg hover:bg-gray-700">
+                Ativar via email
+              </button>
+            </div>
             {twofaErr && <p className="text-xs text-red-400">{twofaErr}</p>}
           </div>
         )}

@@ -6,7 +6,7 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { createPool, Pool } from 'mysql2/promise';
-import { createHash, randomUUID, randomBytes } from 'crypto';
+import { createHash, randomUUID, randomBytes, randomInt } from 'crypto';
 import { createReadStream, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import bcrypt from 'bcrypt';
@@ -99,7 +99,12 @@ async function finishLogin(user: any) {
   const planSlug: string = rawSlug === 'premium' ? 'Premium' : rawSlug.startsWith('interm') ? 'Intermediário' : 'Básico';
   const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
   const isSuperAdmin = user.role === 'superadmin';
-  return { token, user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features }, client, plan };
+  return {
+    token,
+    user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features },
+    client, plan,
+    must_change_password: !!user.must_change_password,
+  };
 }
 
 // ── SMTP mailer ───────────────────────────────────────────────
@@ -139,6 +144,21 @@ function welcomeEmailHtml(clientName: string, email: string, password: string) {
       </table>
       <p style="margin-top:16px;">Recomendamos trocar a senha após o primeiro login, em <em>Configurações → Segurança</em>.</p>
       <p><a href="${loginUrl}" style="background:#f59e0b; color:#0a0f1e; padding:10px 20px; border-radius:8px; text-decoration:none; display:inline-block; margin-top:8px; font-weight:bold;">Acessar o painel</a></p>
+    </div>
+  `;
+}
+
+function generateOtpCode(): string {
+  return String(randomInt(0, 1000000)).padStart(6, '0');
+}
+
+function otpEmailHtml(code: string) {
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #1a1a2e;">
+      <h2>Código de acesso</h2>
+      <p>Use o código abaixo para concluir seu login na Spektr RMM:</p>
+      <p style="font-size: 32px; font-weight: bold; letter-spacing: 8px; text-align:center; background:#f5f5f5; border-radius:8px; padding:16px;">${code}</p>
+      <p style="color:#666; font-size:13px;">Válido por 5 minutos. Se não foi você, ignore este email.</p>
     </div>
   `;
 }
@@ -293,9 +313,16 @@ async function main() {
     const user = users[0];
     const valid = await bcrypt.compare(password, user.pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Credenciais inválidas' });
-    if (user.totp_secret) {
-      const pending_token = jwt.sign({ id: user.id, pending2fa: true }, JWT_SECRET, { expiresIn: '5m' });
-      return { requires_2fa: true, pending_token };
+    if (user.mfa_method === 'email') {
+      const code = generateOtpCode();
+      const codeHash = createHash('sha256').update(code).digest('hex');
+      const pending_token = jwt.sign({ id: user.id, pending2fa: true, method: 'email', codeHash }, JWT_SECRET, { expiresIn: '5m' });
+      await sendMail(user.email, 'Seu código de acesso — Spektr RMM', otpEmailHtml(code));
+      return { requires_2fa: true, pending_token, method: 'email' };
+    }
+    if (user.mfa_method === 'totp' && user.totp_secret) {
+      const pending_token = jwt.sign({ id: user.id, pending2fa: true, method: 'totp' }, JWT_SECRET, { expiresIn: '5m' });
+      return { requires_2fa: true, pending_token, method: 'totp' };
     }
     return finishLogin(user);
   });
@@ -307,6 +334,15 @@ async function main() {
     try { payload = jwt.verify(pending_token, JWT_SECRET); }
     catch { return reply.status(401).send({ error: 'Sessão de login expirada, faça login novamente' }); }
     if (!payload?.pending2fa) return reply.status(401).send({ error: 'Token inválido' });
+
+    if (payload.method === 'email') {
+      const codeHash = createHash('sha256').update(String(code).replace(/\s/g,'')).digest('hex');
+      if (codeHash !== payload.codeHash) return reply.status(401).send({ error: 'Código incorreto' });
+      const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
+      if (!users2.length) return reply.status(401).send({ error: 'Usuário inválido' });
+      return finishLogin(users2[0]);
+    }
+
     const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
     if (!users2.length || !users2[0].totp_secret) return reply.status(401).send({ error: 'Usuário inválido' });
     const user2 = users2[0];
@@ -351,16 +387,17 @@ async function main() {
     const valid = await bcrypt.compare(current_password, users[0].pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Senha atual incorreta' });
     const hash = await bcrypt.hash(new_password, 10);
-    await db.execute('UPDATE users SET pwd_hash=? WHERE id=?',[hash, req.user.id]);
+    await db.execute('UPDATE users SET pwd_hash=?, must_change_password=0 WHERE id=?',[hash, req.user.id]);
     return { ok: true };
   });
 
   // ══════════════════════════════════════════════════════════════
-  // 2FA (TOTP)
+  // 2FA — autenticador (TOTP) ou código por email
   // ══════════════════════════════════════════════════════════════
   app.get('/api/auth/2fa/status', { preHandler: requireAuth }, async (req: any) => {
-    const [rows] = await db.execute('SELECT totp_secret FROM users WHERE id=?', [req.user.id]) as any;
-    return { enabled: !!rows[0]?.totp_secret };
+    const [rows] = await db.execute('SELECT mfa_method FROM users WHERE id=?', [req.user.id]) as any;
+    const method = rows[0]?.mfa_method ?? null;
+    return { enabled: !!method, method };
   });
 
   // Generates a new secret (not yet saved) and a QR code to scan. The client
@@ -377,7 +414,32 @@ async function main() {
     const { secret, code } = req.body as any;
     if (!secret || !code) return reply.status(400).send({ error: 'Secret e código obrigatórios' });
     if (!verifyTotpCode(secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
-    await db.execute('UPDATE users SET totp_secret=? WHERE id=?', [secret, req.user.id]);
+    await db.execute('UPDATE users SET totp_secret=?, mfa_method=\'totp\' WHERE id=?', [secret, req.user.id]);
+    return { ok: true };
+  });
+
+  // Email 2FA enrollment: sends a code, client proves receipt on /confirm-email
+  // before mfa_method actually flips — same "prove the round-trip works
+  // before activating" principle as the TOTP flow above.
+  app.post('/api/auth/2fa/setup-email', { preHandler: requireAuth }, async (req: any, reply) => {
+    const code = generateOtpCode();
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    const confirm_token = jwt.sign({ id: req.user.id, purpose: 'email2fa_confirm', codeHash }, JWT_SECRET, { expiresIn: '10m' });
+    const sent = await sendMail(req.user.email, 'Confirme seu email para 2FA — Spektr RMM', otpEmailHtml(code));
+    if (!sent) return reply.status(500).send({ error: 'Falha ao enviar email. Verifique a configuração SMTP.' });
+    return { confirm_token };
+  });
+
+  app.post('/api/auth/2fa/confirm-email', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { confirm_token, code } = req.body as any;
+    if (!confirm_token || !code) return reply.status(400).send({ error: 'Token e código obrigatórios' });
+    let payload: any;
+    try { payload = jwt.verify(confirm_token, JWT_SECRET); }
+    catch { return reply.status(401).send({ error: 'Código expirado, peça um novo' }); }
+    if (payload?.purpose !== 'email2fa_confirm' || payload.id !== req.user.id) return reply.status(401).send({ error: 'Token inválido' });
+    const codeHash = createHash('sha256').update(String(code).replace(/\s/g,'')).digest('hex');
+    if (codeHash !== payload.codeHash) return reply.status(401).send({ error: 'Código incorreto' });
+    await db.execute('UPDATE users SET mfa_method=\'email\', totp_secret=NULL WHERE id=?', [req.user.id]);
     return { ok: true };
   });
 
@@ -387,7 +449,7 @@ async function main() {
     if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
     const valid = await bcrypt.compare(password ?? '', users[0].pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Senha incorreta' });
-    await db.execute('UPDATE users SET totp_secret=NULL WHERE id=?', [req.user.id]);
+    await db.execute('UPDATE users SET totp_secret=NULL, mfa_method=NULL WHERE id=?', [req.user.id]);
     return { ok: true };
   });
 
@@ -503,7 +565,7 @@ async function main() {
     const userId = randomUUID();
     const password = generatePassword();
     const pwdHash = await bcrypt.hash(password, 10);
-    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role) VALUES (?,?,?,?,?,'owner')`,
+    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,'owner',1)`,
       [userId, id, contact_email, n(responsible_name) ?? name, pwdHash]);
     const emailSent = await sendMail(contact_email, 'Seu acesso à Spektr RMM', welcomeEmailHtml(name, contact_email, password));
 
@@ -544,7 +606,7 @@ async function main() {
     const { email, name, password, role } = req.body as any;
     const hash   = await bcrypt.hash(password || 'Spektr@2026', 10);
     const userId = randomUUID();
-    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role) VALUES (?,?,?,?,?,?)`,
+    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,?,1)`,
       [userId, req.params.id, email, name, hash, role ?? 'admin']);
     return { id: userId };
   });
