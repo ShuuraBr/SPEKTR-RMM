@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.4"
+	AgentVersion     = "2.50.5"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3489,6 +3489,18 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 	return false, 0
 }
 
+// normalizeWsURL converts an http(s) URL to ws(s) and ensures it ends with
+// exactly one "/ws" suffix — callers used to append "/ws" unconditionally,
+// which doubled up to ".../ws/ws" whenever the caller already passed a URL
+// ending in "/ws" (e.g. --install --server wss://host/ws).
+func normalizeWsURL(url string) string {
+	u := strings.Replace(strings.Replace(url, "https://", "wss://", 1), "http://", "ws://", 1)
+	if !strings.HasSuffix(u, "/ws") {
+		u += "/ws"
+	}
+	return u
+}
+
 func installService(serverURL, apiKey string) {
 	exePath, err := os.Executable()
 	if err != nil {
@@ -3606,7 +3618,7 @@ func main() {
 				fmt.Println("Uso: spektr-agent.exe --install --server http://IP:3001 --key CHAVE")
 				os.Exit(1)
 			}
-			wsURL := strings.Replace(strings.Replace(serverURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
+			wsURL := normalizeWsURL(serverURL)
 			installService(wsURL, apiKey)
 			return
 		case "--uninstall", "-uninstall":
@@ -3635,10 +3647,7 @@ func main() {
 			if !strings.EqualFold(absExe, destPath) {
 				if cfg := loadEmbeddedConfig(); cfg != nil {
 					log.Printf("[EMBED] instalador detectado fora de %s — (re)instalando...", installDir)
-					wsURL := cfg.ServerURL
-					if !strings.HasPrefix(wsURL, "ws") {
-						wsURL = strings.Replace(strings.Replace(wsURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
-					}
+					wsURL := normalizeWsURL(cfg.ServerURL)
 					installService(wsURL, cfg.APIKey)
 					return
 				}
@@ -3656,18 +3665,15 @@ func main() {
 		log.Printf("[CONFIG] arquivo: %s", machineID)
 	} else if cfg := loadEmbeddedConfig(); cfg != nil {
 		log.Printf("[EMBED] auto-instalando como servico...")
-		wsURL := cfg.ServerURL
-		if !strings.HasPrefix(wsURL, "ws") {
-			wsURL = strings.Replace(strings.Replace(wsURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
-		}
+		wsURL := normalizeWsURL(cfg.ServerURL)
 		installService(wsURL, cfg.APIKey)
 		return
 	} else {
 		serverURL = getEnv("SPEKTR_SERVER", defaultServer)
 		apiKey = getEnv("SPEKTR_API_KEY", defaultKey)
 		machineID = getEnv("SPEKTR_MACHINE_ID", "")
-		if serverURL != "" && !strings.HasPrefix(serverURL, "ws") {
-			serverURL = strings.Replace(strings.Replace(serverURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
+		if serverURL != "" {
+			serverURL = normalizeWsURL(serverURL)
 		}
 	}
 
