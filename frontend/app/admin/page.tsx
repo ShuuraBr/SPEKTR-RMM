@@ -9,6 +9,7 @@ import {
   Building2, Key, UserPlus, DollarSign, Calendar,
   Wifi, WifiOff, Pencil, Trash2, ArrowLeft,
 } from 'lucide-react';
+import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -244,7 +245,7 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                   <div key={k}>
                     <p className={labelCls}>{lbl}</p>
                     {editing
-                      ? <input className={inputCls} value={form[k] ?? ''} onChange={e => setForm((f: any) => ({...f, [k]: e.target.value}))}/>
+                      ? <input className={inputCls} value={maskField(k, form[k] ?? '')} onChange={e => setForm((f: any) => ({...f, [k]: maskField(k, e.target.value)}))}/>
                       : <p className="text-sm text-gray-200">{data[k] || '—'}</p>}
                   </div>
                 ))}
@@ -307,7 +308,7 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                 <div>
                   <p className={labelCls}>Valor Mensal (R$)</p>
                   {editing
-                    ? <input type="number" step="0.01" className={inputCls} value={form.monthly_value ?? ''} onChange={e => setForm((f: any) => ({...f, monthly_value: e.target.value}))}/>
+                    ? <input type="text" inputMode="decimal" className={inputCls} value={formatBRLNumber(form.monthly_value)} onChange={e => setForm((f: any) => ({...f, monthly_value: unmaskCurrencyToNumber(e.target.value)}))}/>
                     : <p className="text-2xl font-bold text-amber-400">R$ {fmt(data.monthly_value)}</p>}
                 </div>
                 <div>
@@ -549,7 +550,7 @@ function NewClientModal({ plans, onClose, onCreated }: any) {
           ].map(([k, lbl, t]) => (
             <div key={k}>
               <p className={labelCls}>{lbl}</p>
-              <input type={t} className={inputCls} value={form[k] ?? ''} onChange={e => setForm((f: any) => ({...f, [k]: e.target.value}))}/>
+              <input type={t === 'email' ? 'email' : 'text'} className={inputCls} value={form[k] ?? ''} onChange={e => setForm((f: any) => ({...f, [k]: maskField(k, e.target.value)}))}/>
             </div>
           ))}
           <div>
@@ -560,7 +561,7 @@ function NewClientModal({ plans, onClose, onCreated }: any) {
           </div>
           <div>
             <p className={labelCls}>Valor Mensal (R$)</p>
-            <input type="number" step="0.01" className={inputCls} value={form.monthly_value} onChange={e => setForm((f: any) => ({...f, monthly_value: e.target.value}))}/>
+            <input type="text" inputMode="decimal" className={inputCls} value={formatBRLNumber(form.monthly_value)} onChange={e => setForm((f: any) => ({...f, monthly_value: unmaskCurrencyToNumber(e.target.value)}))}/>
           </div>
           <div>
             <p className={labelCls}>Dia de Vencimento</p>
