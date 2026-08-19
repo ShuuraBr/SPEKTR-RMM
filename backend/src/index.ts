@@ -335,7 +335,11 @@ async function saveTelemetry(machineId: string, tel: any) {
 }
 
 // ─────────────────────────────────────────────────────────────
-const app = Fastify({ logger: true });
+// trustProxy é essencial: a Hostinger termina TLS numa proxy na frente do
+// processo Node, então sem isso req.ip sempre resolve pro IP interno da
+// proxy — rate limit (e qualquer coisa por IP) vira um balde único
+// compartilhado por TODO o tráfego, de todos os clientes, ao mesmo tempo.
+const app = Fastify({ logger: true, trustProxy: true });
 
 async function main() {
   // ── Garantir que colunas NOT NULL tenham DEFAULT correto ────────────────
