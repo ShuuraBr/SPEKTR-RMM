@@ -6,13 +6,14 @@ import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { createPool, Pool } from 'mysql2/promise';
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID, randomBytes } from 'crypto';
 import { createReadStream, existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import { TOTP, Secret } from 'otpauth';
 import QRCode from 'qrcode';
+import nodemailer from 'nodemailer';
 
 const db: Pool = createPool({
   host: process.env.DB_HOST!, port: Number(process.env.DB_PORT ?? 3306),
@@ -99,6 +100,47 @@ async function finishLogin(user: any) {
   const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
   const isSuperAdmin = user.role === 'superadmin';
   return { token, user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features }, client, plan };
+}
+
+// ── SMTP mailer ───────────────────────────────────────────────
+const mailer = process.env.SMTP_HOST ? nodemailer.createTransport({
+  host: process.env.SMTP_HOST,
+  port: Number(process.env.SMTP_PORT ?? 465),
+  secure: Number(process.env.SMTP_PORT ?? 465) === 465,
+  auth: { user: process.env.SMTP_USER ?? '', pass: process.env.SMTP_PASSWORD ?? '' },
+}) : null;
+
+async function sendMail(to: string, subject: string, html: string) {
+  if (!mailer) { console.warn(`[MAIL] SMTP não configurado — email "${subject}" não enviado para ${to}`); return false; }
+  try {
+    await mailer.sendMail({ from: process.env.SMTP_FROM ?? 'no-reply@objetivaatacadista.com.br', to, subject, html });
+    return true;
+  } catch (err) {
+    console.error('[MAIL] Falha ao enviar email:', err);
+    return false;
+  }
+}
+
+function generatePassword(): string {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$';
+  return Array.from(randomBytes(14)).map(b => chars[b % chars.length]).join('');
+}
+
+function welcomeEmailHtml(clientName: string, email: string, password: string) {
+  const loginUrl = (process.env.CORS_ORIGIN ?? 'https://spektrpanel.objetivaatacadista.com.br').split(',')[0].trim();
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #1a1a2e;">
+      <h2>Bem-vindo à Spektr RMM</h2>
+      <p>A conta da <strong>${clientName}</strong> foi criada na plataforma Spektr RMM.</p>
+      <p>Use as credenciais abaixo para o primeiro acesso:</p>
+      <table style="background:#f5f5f5; border-radius:8px; padding:4px; width:100%; border-collapse:collapse;">
+        <tr><td style="padding:8px;"><strong>E-mail:</strong></td><td style="padding:8px;">${email}</td></tr>
+        <tr><td style="padding:8px;"><strong>Senha:</strong></td><td style="padding:8px; font-family:monospace;">${password}</td></tr>
+      </table>
+      <p style="margin-top:16px;">Recomendamos trocar a senha após o primeiro login, em <em>Configurações → Segurança</em>.</p>
+      <p><a href="${loginUrl}" style="background:#f59e0b; color:#0a0f1e; padding:10px 20px; border-radius:8px; text-decoration:none; display:inline-block; margin-top:8px; font-weight:bold;">Acessar o painel</a></p>
+    </div>
+  `;
 }
 
 // ── Auth middleware ───────────────────────────────────────────
@@ -456,7 +498,16 @@ async function main() {
        payment_method||'boleto', n(contract_start), n(contract_end),
        n(responsible_name), n(responsible_phone), n(notes), keyHash]);
     await db.execute(`INSERT INTO agent_keys (id,client_id,key_value,name) VALUES (?,?,?,?)`,[keyId,id,keyValue,'Default']);
-    return { id, key_value: keyValue };
+
+    // Primeiro login do cliente — criado junto, credenciais mandadas por email
+    const userId = randomUUID();
+    const password = generatePassword();
+    const pwdHash = await bcrypt.hash(password, 10);
+    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role) VALUES (?,?,?,?,?,'owner')`,
+      [userId, id, contact_email, n(responsible_name) ?? name, pwdHash]);
+    const emailSent = await sendMail(contact_email, 'Seu acesso à Spektr RMM', welcomeEmailHtml(name, contact_email, password));
+
+    return { id, key_value: keyValue, user_id: userId, initial_password: password, email_sent: emailSent };
   });
 
   app.patch('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any) => {

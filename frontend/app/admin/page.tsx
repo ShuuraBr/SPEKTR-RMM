@@ -513,7 +513,15 @@ function NewClientModal({ plans, onClose, onCreated }: any) {
           <h3 className="text-white font-semibold">Cliente criado!</h3>
         </div>
         <div className="bg-gray-900 rounded-xl p-4 space-y-2">
-          <p className="text-xs text-gray-500">Agent Key</p>
+          <p className="text-xs text-gray-500">Login do cliente</p>
+          <div className="flex items-center gap-2 bg-gray-800 rounded px-2 py-1.5 font-mono text-xs text-amber-400">
+            <span className="flex-1">{form.contact_email} / {result.initial_password}</span>
+            <CopyBtn text={`${form.contact_email} / ${result.initial_password}`}/>
+          </div>
+          <p className={`text-[11px] ${result.email_sent ? 'text-emerald-400' : 'text-red-400'}`}>
+            {result.email_sent ? '✓ Credenciais enviadas por email' : '⚠ Falha ao enviar email — anote a senha acima, ela não aparece de novo'}
+          </p>
+          <p className="text-xs text-gray-500 mt-3">Agent Key</p>
           <div className="flex items-center gap-2 bg-gray-800 rounded px-2 py-1.5 font-mono text-xs text-amber-400">
             <span className="flex-1">{result.key_value}</span>
             <CopyBtn text={result.key_value}/>
