@@ -29,7 +29,7 @@ const JWT_SECRET     = process.env.JWT_SECRET!;
 const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // Versão do agente — sempre lida do código, não do .env (evita dessincronização)
 // Se AGENT_VERSION estiver no .env, deve ser removido para usar a versão correta
-const CODE_AGENT_VERSION = '2.50.3';
+const CODE_AGENT_VERSION = '2.50.4';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {

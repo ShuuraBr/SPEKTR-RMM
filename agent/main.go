@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.3"
+	AgentVersion     = "2.50.4"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3497,6 +3497,15 @@ func installService(serverURL, apiKey string) {
 	exePath, _ = filepath.Abs(exePath)
 	os.MkdirAll(installDir, 0755)
 	destPath := filepath.Join(installDir, "spektr-agent.exe")
+
+	// Stop and remove any existing service FIRST — if one is already running
+	// from destPath, that process holds the file open and the copy below
+	// fails with "Access is denied" even running as Administrator, no
+	// matter how many permissions you have. Order matters here.
+	exec.Command("sc", "stop", serviceName).Run()
+	exec.Command("sc", "delete", serviceName).Run()
+	time.Sleep(2 * time.Second)
+
 	if exePath != destPath {
 		input, _ := os.ReadFile(exePath)
 		if err := os.WriteFile(destPath, input, 0755); err != nil {
@@ -3507,9 +3516,6 @@ func installService(serverURL, apiKey string) {
 	if err := saveConfig(&AgentConfig{ServerURL: serverURL, APIKey: apiKey, MachineID: machineID}); err != nil {
 		log.Fatalf("[INSTALL] config: %v", err)
 	}
-	exec.Command("sc", "stop", serviceName).Run()
-	exec.Command("sc", "delete", serviceName).Run()
-	time.Sleep(2 * time.Second)
 	out, err := exec.Command("sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, destPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem").CombinedOutput()
 	if err != nil {
 		log.Fatalf("[INSTALL] sc create: %v | %s", err, out)
