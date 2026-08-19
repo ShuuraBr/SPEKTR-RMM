@@ -31,6 +31,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode/utf16"
 	"unsafe"
 
 	"github.com/gorilla/websocket"
@@ -46,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.2"
+	AgentVersion     = "2.50.3"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -95,9 +96,19 @@ var (
 	procSetThreadDesktop             = modUser32.NewProc("SetThreadDesktop")
 	procGetThreadDesktop             = modUser32.NewProc("GetThreadDesktop")
 	procCloseDesktop                 = modUser32.NewProc("CloseDesktop")
+	procOpenClipboard                = modUser32.NewProc("OpenClipboard")
+	procCloseClipboard               = modUser32.NewProc("CloseClipboard")
+	procEmptyClipboard                = modUser32.NewProc("EmptyClipboard")
+	procGetClipboardData             = modUser32.NewProc("GetClipboardData")
+	procSetClipboardData             = modUser32.NewProc("SetClipboardData")
+	procGlobalAlloc                  = modKernel32.NewProc("GlobalAlloc")
+	procGlobalLock                   = modKernel32.NewProc("GlobalLock")
+	procGlobalUnlock                 = modKernel32.NewProc("GlobalUnlock")
 )
 
 const (
+	CF_UNICODETEXT           = 13
+	GMEM_MOVEABLE            = 0x0002
 	SRCCOPY                  = 0x00CC0020
 	DIB_RGB_COLORS           = 0
 	SM_CXVIRTUALSCREEN       = 78
@@ -282,6 +293,7 @@ type RDPSession struct {
 	StopChan   chan struct{}
 	HDesk      uintptr
 	Monitors   []RDPMonitorInfo // populated in subprocess mode
+	Quality    int64            // JPEG quality, adjusted live by the frame goroutine based on send latency
 }
 
 var rdpSessions = sync.Map{}
@@ -437,7 +449,7 @@ func getSessionToken(targetSession uintptr) (syscall.Handle, error) {
 	return 0, fmt.Errorf("nenhum processo acessível na sessão %d", targetSession)
 }
 
-func startCaptureHelper(rdpSID string, monitorIdx int, scale int, mode string) (*captureHelperState, error) {
+func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode string) (*captureHelperState, error) {
 	// TCP listener on localhost — crosses session boundaries without named pipe security issues
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -593,6 +605,11 @@ func startCaptureHelper(rdpSID string, monitorIdx int, scale int, mode string) (
 					}
 					log.Printf("[RDP] Monitors do subprocess: %d", len(mons))
 				}
+			case 0x07: // Resposta de leitura do clipboard remoto
+				a.send(map[string]interface{}{
+					"type":    "rdp_clipboard",
+					"payload": map[string]interface{}{"session_id": rdpSID, "text": string(data)},
+				})
 			}
 		}
 	}()
@@ -668,6 +685,9 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	var curMonitorVal int64 = int64(monitorIdx)
 	getCurMonitor := func() int { return int(atomic.LoadInt64(&curMonitorVal)) }
 	setCurMonitor := func(v int) { atomic.StoreInt64(&curMonitorVal, int64(v)) }
+	var curQuality int64 = 85
+	getQuality := func() int { return int(atomic.LoadInt64(&curQuality)) }
+	setQuality := func(v int) { atomic.StoreInt64(&curQuality, int64(v)) }
 
 	// sendMsg envia uma mensagem com prefixo de tipo ao serviço
 	sendMsg := func(msgType byte, data []byte) {
@@ -735,6 +755,21 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 					setCurMonitor(cmd.MonitorIdx)
 					log.Printf("[CAP] Monitor trocado para %d", cmd.MonitorIdx)
 				}
+			case 0x05: // Ajuste de qualidade JPEG (adaptativo por banda, decidido pelo serviço)
+				var cmd struct {
+					Quality int `json:"quality"`
+				}
+				if json.Unmarshal(buf, &cmd) == nil && cmd.Quality > 0 {
+					setQuality(cmd.Quality)
+				}
+			case 0x06: // Pedido de leitura do clipboard (Session 1) — responde com 0x07
+				text, err := getClipboardText()
+				if err != nil {
+					text = ""
+				}
+				sendMsg(0x07, []byte(text))
+			case 0x08: // Escrever texto no clipboard (Session 1)
+				setClipboardText(string(buf))
 			}
 		}
 	}()
@@ -744,7 +779,7 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	ticker := time.NewTicker(67 * time.Millisecond) // ~15fps
 	defer ticker.Stop()
 	for range ticker.C {
-		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), scalePercent)
+		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), scalePercent, getQuality())
 		if ferr != nil || len(frame) == 0 {
 			continue
 		}
@@ -759,7 +794,10 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 // captureScreenInteractive captures the interactive user session's screen.
 // Used for authorized RDP mode — when there's an active RDP session with helper state,
 // reads from the named pipe. Otherwise falls back to WinSta0 switch or PowerShell.
-func captureScreenGDI(monitorIdx int, scalePercent int) ([]byte, int, int, error) {
+func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
+	if quality <= 0 {
+		quality = 85
+	}
 	vx, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
 	vy, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
 	vw, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
@@ -818,13 +856,13 @@ func captureScreenGDI(monitorIdx int, scalePercent int) ([]byte, int, int, error
 		img.Pix[j], img.Pix[j+1], img.Pix[j+2], img.Pix[j+3] = pixels[i+2], pixels[i+1], pixels[i], 255
 	}
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
 		return nil, 0, 0, err
 	}
 	return buf.Bytes(), dstW, dstH, nil
 }
 
-func captureScreenOnDesktop(hDesk uintptr, monitorIdx int, scalePercent int) ([]byte, int, int, error) {
+func captureScreenOnDesktop(hDesk uintptr, monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
 	// Called from silent-mode RDP: desktop is already set up by handleRemoteDesktop.
 	// We set the thread desktop here without the OpenInputDesktop override.
 	runtime.LockOSThread()
@@ -833,7 +871,67 @@ func captureScreenOnDesktop(hDesk uintptr, monitorIdx int, scalePercent int) ([]
 	hOld, _, _ := procGetThreadDesktop.Call(tidRet)
 	procSetThreadDesktop.Call(hDesk)
 	defer func() { procSetThreadDesktop.Call(hOld) }()
-	return captureScreenGDI(monitorIdx, scalePercent)
+	return captureScreenGDI(monitorIdx, scalePercent, quality)
+}
+
+// getClipboardText/setClipboardText: must run in the interactive session's
+// own process (the capture-helper subprocess) — like SendInput, the
+// clipboard is per-session, and a Session 0 service can't read/write the
+// logged-in user's clipboard directly.
+func getClipboardText() (string, error) {
+	r, _, _ := procOpenClipboard.Call(0)
+	if r == 0 {
+		return "", fmt.Errorf("OpenClipboard failed")
+	}
+	defer procCloseClipboard.Call()
+	h, _, _ := procGetClipboardData.Call(CF_UNICODETEXT)
+	if h == 0 {
+		return "", nil // clipboard empty or holds a non-text format
+	}
+	p, _, _ := procGlobalLock.Call(h)
+	if p == 0 {
+		return "", fmt.Errorf("GlobalLock failed")
+	}
+	defer procGlobalUnlock.Call(h)
+	const maxClipChars = 1 << 20 // 1M UTF-16 units sanity cap
+	buf := unsafe.Slice((*uint16)(unsafe.Pointer(p)), maxClipChars)
+	n := 0
+	for n < maxClipChars && buf[n] != 0 {
+		n++
+	}
+	return string(utf16.Decode(buf[:n])), nil
+}
+
+func setClipboardText(text string) error {
+	utf16Text, err := syscall.UTF16FromString(text)
+	if err != nil {
+		return err
+	}
+	size := len(utf16Text) * 2
+	hMem, _, _ := procGlobalAlloc.Call(GMEM_MOVEABLE, uintptr(size))
+	if hMem == 0 {
+		return fmt.Errorf("GlobalAlloc failed")
+	}
+	p, _, _ := procGlobalLock.Call(hMem)
+	if p == 0 {
+		return fmt.Errorf("GlobalLock failed")
+	}
+	buf := unsafe.Slice((*uint16)(unsafe.Pointer(p)), len(utf16Text))
+	copy(buf, utf16Text)
+	procGlobalUnlock.Call(hMem)
+
+	r, _, _ := procOpenClipboard.Call(0)
+	if r == 0 {
+		return fmt.Errorf("OpenClipboard failed")
+	}
+	defer procCloseClipboard.Call()
+	procEmptyClipboard.Call()
+	// Ownership of hMem transfers to the system on success — do not free it.
+	ret, _, _ := procSetClipboardData.Call(CF_UNICODETEXT, hMem)
+	if ret == 0 {
+		return fmt.Errorf("SetClipboardData failed")
+	}
+	return nil
 }
 
 func sendInputOnDesktop(hDesk uintptr, inputType string, data map[string]interface{}, sess *RDPSession) {
@@ -1145,7 +1243,7 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 	}
 	a.send(map[string]interface{}{"type": "rdp_ready", "payload": map[string]interface{}{"session_id": sessionID, "monitors": monitors}})
 	log.Printf("[RDP] STEP3 rdp_ready sent")
-	sess := &RDPSession{ID: sessionID, MonitorIdx: monitorIdx, Scale: scale, Running: true, StopChan: make(chan struct{}), HDesk: hDesk}
+	sess := &RDPSession{ID: sessionID, MonitorIdx: monitorIdx, Scale: scale, Running: true, StopChan: make(chan struct{}), HDesk: hDesk, Quality: 85}
 	rdpSessions.Store(sessionID, sess)
 	log.Printf("[RDP] STEP4 session stored, launching frame goroutine")
 	go func() {
@@ -1157,8 +1255,20 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				procCloseDesktop.Call(hDesk)
 			}
 		}()
-		ticker := time.NewTicker(67 * time.Millisecond)
+		ticker := time.NewTicker(67 * time.Millisecond) // ~15fps budget
 		defer ticker.Stop()
+		// Adaptive JPEG quality: a.send() is a synchronous WriteMessage under a
+		// mutex, so how long it takes is a decent proxy for how congested the
+		// WS connection actually is — no separate bandwidth-probing channel
+		// needed. Evaluated once per ~1s window (15 frames @ 67ms).
+		const (
+			qualityMax  = 85
+			qualityMin  = 30
+			qualityStep = 15
+			windowSize  = 15
+		)
+		frameN := 0
+		slowFrames := 0
 		for {
 			select {
 			case <-sess.StopChan:
@@ -1167,17 +1277,19 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				if !sess.Running {
 					return
 				}
+				quality := int(atomic.LoadInt64(&sess.Quality))
 				var frame []byte
 				var w, h int
 				var err error
+				var helperState *captureHelperState
 				if hDesk != 0 {
-					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, sess.Scale)
+					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, sess.Scale, quality)
 				} else {
 					// Authorized mode: try helper subprocess first, then fallback
 					if v, ok := captureHelpers.Load(sessionID); ok {
-						state := v.(*captureHelperState)
+						helperState = v.(*captureHelperState)
 						select {
-						case cf := <-state.frames:
+						case cf := <-helperState.frames:
 							frame = cf.data
 							w, h = cf.w, cf.h
 						case <-time.After(200 * time.Millisecond):
@@ -1195,6 +1307,7 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 					fw = 1920 * sess.Scale / 100
 					fh = 1080 * sess.Scale / 100
 				}
+				sendStart := time.Now()
 				a.send(map[string]interface{}{
 					"type": "rdp_frame",
 					"payload": map[string]interface{}{
@@ -1204,6 +1317,34 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 						"height":     fh,
 					},
 				})
+				if time.Since(sendStart) > 55*time.Millisecond {
+					slowFrames++
+				}
+				frameN++
+				if frameN >= windowSize {
+					newQuality := quality
+					if slowFrames > windowSize/2 && quality > qualityMin {
+						newQuality = quality - qualityStep
+						if newQuality < qualityMin {
+							newQuality = qualityMin
+						}
+					} else if slowFrames == 0 && quality < qualityMax {
+						newQuality = quality + qualityStep/2
+						if newQuality > qualityMax {
+							newQuality = qualityMax
+						}
+					}
+					if newQuality != quality {
+						atomic.StoreInt64(&sess.Quality, int64(newQuality))
+						if helperState != nil {
+							if j, jerr := json.Marshal(map[string]int{"quality": newQuality}); jerr == nil {
+								helperState.sendHelperCmd(0x05, j)
+							}
+						}
+						log.Printf("[RDP] Qualidade JPEG ajustada: %d -> %d (banda)", quality, newQuality)
+					}
+					frameN, slowFrames = 0, 0
+				}
 			}
 		}
 	}()
@@ -2765,7 +2906,7 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 					}
 				}()
 				if p.Mode == "authorized" || p.Mode == "silent" || p.Mode == "" {
-					if state, errH := startCaptureHelper(pSID, p.MonitorIdx, p.Scale, "authorized"); errH == nil {
+					if state, errH := startCaptureHelper(a, pSID, p.MonitorIdx, p.Scale, "authorized"); errH == nil {
 						captureHelpers.Store(pSID, state)
 						log.Printf("[RDP] Helper OK session=%s", pSID)
 						a.send(map[string]interface{}{"type": "rdp_debug", "payload": map[string]interface{}{"session_id": pSID, "status": "helper_ok"}})
@@ -2784,6 +2925,27 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 			}
 			json.Unmarshal(cmd["payload"], &p)
 			go a.handleRDPInput(p.SessionID, p.InputType, p.Data)
+
+		case "rdp_clipboard_get":
+			var p struct {
+				SessionID string `json:"session_id"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			if v, ok := captureHelpers.Load(p.SessionID); ok {
+				state := v.(*captureHelperState)
+				go state.sendHelperCmd(0x06, nil)
+			}
+
+		case "rdp_clipboard_set":
+			var p struct {
+				SessionID string `json:"session_id"`
+				Text      string `json:"text"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			if v, ok := captureHelpers.Load(p.SessionID); ok {
+				state := v.(*captureHelperState)
+				go state.sendHelperCmd(0x08, []byte(p.Text))
+			}
 
 		case "get_processes":
 			var preq struct {

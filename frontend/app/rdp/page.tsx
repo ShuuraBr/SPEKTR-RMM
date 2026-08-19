@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2, Wifi, Lock, Unlock, Eye } from 'lucide-react';
+import { Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2, Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste } from 'lucide-react';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -45,6 +45,7 @@ export default function RDPPage() {
   const [frameW, setFrameW]         = useState(0);
   const [frameH, setFrameH]         = useState(0);
   const [cursorPos, setCursorPos]   = useState({ x: 0, y: 0, visible: false });
+  const [clipboardMsg, setClipboardMsg] = useState('');
 
   const setS = (s: typeof status, msg = '') => {
     statusRef.current = s; setStatus(s); if (msg) setStatusMsg(msg);
@@ -121,6 +122,15 @@ export default function RDPPage() {
             if (msg.payload?.monitors?.length) setMonitors(msg.payload.monitors);
             return;
           }
+          if (msg.type === 'rdp_clipboard') {
+            const text = msg.payload?.text ?? '';
+            navigator.clipboard?.writeText(text).then(
+              () => setClipboardMsg(text ? 'Copiado da máquina remota ✓' : 'Clipboard remoto está vazio'),
+              () => setClipboardMsg('Não foi possível acessar o clipboard do navegador'),
+            );
+            setTimeout(() => setClipboardMsg(''), 2500);
+            return;
+          }
 
           const frameData = msg.frame ?? msg.payload?.frame;
           const fw = msg.width  ?? msg.payload?.width;
@@ -162,6 +172,31 @@ export default function RDPPage() {
       method: 'POST',
       body: JSON.stringify({ session_id: sessionRef.current, monitor_idx: idx }),
     }).catch(() => {});
+  };
+
+  const copyFromRemote = async () => {
+    if (statusRef.current !== 'connected' || !sessionRef.current) return;
+    setClipboardMsg('Lendo clipboard remoto...');
+    authFetch(`${API}/api/machines/${machineRef.current}/rdp/clipboard/get`, {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionRef.current }),
+    }).catch(() => setClipboardMsg('Falha ao pedir clipboard remoto'));
+    // Resposta chega assíncrona via SSE (msg.type === 'rdp_clipboard')
+  };
+
+  const pasteToRemote = async () => {
+    if (statusRef.current !== 'connected' || !sessionRef.current) return;
+    try {
+      const text = await navigator.clipboard.readText();
+      await authFetch(`${API}/api/machines/${machineRef.current}/rdp/clipboard/set`, {
+        method: 'POST',
+        body: JSON.stringify({ session_id: sessionRef.current, text }),
+      });
+      setClipboardMsg('Enviado para a máquina remota ✓');
+    } catch {
+      setClipboardMsg('Não foi possível ler o clipboard do navegador');
+    }
+    setTimeout(() => setClipboardMsg(''), 2500);
   };
 
   const sendInput = useCallback((inputType: string, data: Record<string, unknown>) => {
@@ -297,6 +332,14 @@ export default function RDPPage() {
           )}
           {connected && (
             <>
+              <button onClick={pasteToRemote} title="Enviar clipboard do navegador para a máquina remota"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 rounded-lg text-xs font-medium transition-colors">
+                <ClipboardPaste size={12}/> Colar no remoto
+              </button>
+              <button onClick={copyFromRemote} title="Copiar clipboard da máquina remota para o navegador"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-300 rounded-lg text-xs font-medium transition-colors">
+                <ClipboardCopy size={12}/> Copiar do remoto
+              </button>
               <button onClick={() => setInputEnabled(v => !v)}
                 className={`flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-xs font-medium transition-colors ${
                   inputEnabled
@@ -313,6 +356,12 @@ export default function RDPPage() {
             </>
           )}
         </div>
+
+        {clipboardMsg && (
+          <div className="w-full text-xs text-amber-400 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-1.5 mt-1">
+            {clipboardMsg}
+          </div>
+        )}
 
         {monitors.length > 0 && (
           <div className="w-full flex gap-2 pt-2 border-t border-gray-800 mt-1 items-center flex-wrap">

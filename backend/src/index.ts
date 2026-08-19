@@ -29,7 +29,7 @@ const JWT_SECRET     = process.env.JWT_SECRET!;
 const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // Versão do agente — sempre lida do código, não do .env (evita dessincronização)
 // Se AGENT_VERSION estiver no .env, deve ser removido para usar a versão correta
-const CODE_AGENT_VERSION = '2.50.2';
+const CODE_AGENT_VERSION = '2.50.3';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -1429,6 +1429,19 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     socket.send(JSON.stringify({type:'rdp_input',payload:{session_id,input_type,data}})); return {ok:true};
   });
+  // Clipboard sync: get pulls the remote machine's clipboard text (arrives
+  // async via the rdp_clipboard SSE event, same channel as rdp_ready), set
+  // pushes the browser's clipboard text onto the remote machine.
+  app.post('/api/machines/:id/rdp/clipboard/get', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {session_id}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    socket.send(JSON.stringify({type:'rdp_clipboard_get',payload:{session_id}})); return {ok:true};
+  });
+  app.post('/api/machines/:id/rdp/clipboard/set', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params; const {session_id,text}=req.body as any;
+    const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
+    socket.send(JSON.stringify({type:'rdp_clipboard_set',payload:{session_id,text:text??''}})); return {ok:true};
+  });
   app.post('/api/machines/:id/rdp/stop', { preHandler: requireAuth }, async (req: any) => {
     const socket=agentSockets.get(req.params.id);
     if (socket) socket.send(JSON.stringify({type:'rdp_stop',payload:{session_id:(req.body as any).session_id}}));
@@ -1581,6 +1594,7 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
             break;
           }
           case 'rdp_frame': { const cb=sessionCallbacks.get(msg.payload?.session_id+':frame'); if (cb) cb(msg.payload); break; }
+          case 'rdp_clipboard': { const sid=msg.payload?.session_id; if (sid){const cb=sessionCallbacks.get(sid); if (cb) cb(msg);} break; }
           case 'pong': break;
           case 'resilience_event': {
             const { service, event } = msg.payload ?? {};
