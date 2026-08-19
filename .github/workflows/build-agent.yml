@@ -10,7 +10,7 @@ on:
     branches: [main]
     paths:
       - 'agent/**'
-      - '!agent/spektr-agent.exe'
+      - '!backend/agent-binary/spektr-agent.exe'
 
 permissions:
   contents: write
@@ -30,13 +30,18 @@ jobs:
         env:
           GOOS: windows
           GOARCH: amd64
-        run: go build -ldflags="-s -w" -o spektr-agent.exe .
+        # Output goes straight into backend/ — that's the only directory
+        # Hostinger actually deploys, so it's the only place the running
+        # backend process can find the binary on disk.
+        run: |
+          mkdir -p ../backend/agent-binary
+          go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent.exe .
 
       - name: Commit binary if it changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add agent/spektr-agent.exe
+          git add backend/agent-binary/spektr-agent.exe
           if git diff --cached --quiet; then
             echo "Binary unchanged, nothing to commit."
           else

@@ -41,7 +41,10 @@ const PLAN_FEATURES: Record<string, string[]> = {
   'Enterprise':    ['machines','inventory','telemetry','map','terminal','deploy','scripts','patches','usb','rdp','ai','reports','audit','processes','resilience'],
   'default':       ['machines','inventory','telemetry','map'],
 };
-const AGENT_EXE_PATH = process.env.AGENT_EXE_PATH ?? join(process.cwd(), '..', 'agent', 'spektr-agent.exe');
+// Hostinger only deploys the contents of backend/ (as cwd) — no sibling
+// agent/ folder exists at runtime — so the binary has to live inside
+// backend/ itself, not one level up in the monorepo.
+const AGENT_EXE_PATH = process.env.AGENT_EXE_PATH ?? join(process.cwd(), 'agent-binary', 'spektr-agent.exe');
 
 const agentSockets     = new Map<string, any>();
 const sessionCallbacks = new Map<string, any>();
