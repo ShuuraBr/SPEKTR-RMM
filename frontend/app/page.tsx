@@ -175,6 +175,15 @@ export default function MachinesPage() {
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium"
                 style={{background:'#f59e0b22',border:'1px solid #f59e0b44',color:'#f59e0b'}}>
                 ⚠️ {machines.filter(m => m.agent_version && m.agent_version !== serverAgentVer).length} máquina(s) com agente desatualizado
+                <button
+                  onClick={async () => {
+                    const res = await authFetch(`${API}/api/admin/agents/force-update`, { method: 'POST' }).catch(() => null);
+                    if (res?.ok) { const d = await res.json(); alert(`Sinal de atualização enviado a ${d.notified} agente(s) conectado(s).`); }
+                    else alert('Não foi possível forçar a atualização (só superadmin pode).');
+                  }}
+                  className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-gray-900 hover:bg-amber-400 transition-colors">
+                  Forçar agora
+                </button>
               </div>
             )}
           <p className="text-gray-500 text-sm mt-0.5">Parque gerenciado — {machines.length + inactive.length} dispositivos</p>

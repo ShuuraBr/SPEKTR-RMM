@@ -611,6 +611,15 @@ async function main() {
     await db.execute('UPDATE machines SET agent_version=? WHERE id=?', [current, machineId]);
     return { ok: true };
   });
+  // Push an immediate update-check to every connected agent, instead of waiting
+  // for their 5-minute poll or the next backend restart/reconnect cycle.
+  app.post('/api/admin/agents/force-update', { preHandler: requireSuperAdmin }, async () => {
+    let notified = 0;
+    for (const socket of agentSockets.values()) {
+      try { socket.send(JSON.stringify({ type: 'check_update' })); notified++; } catch {}
+    }
+    return { ok: true, notified };
+  });
 
 
 
