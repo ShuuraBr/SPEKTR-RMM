@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Shield, Plus, Usb, Wifi, Lock, Monitor, RefreshCw, Play,
          Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp,
          Flame, HardDrive, ShieldCheck, Settings2, Key, Globe } from 'lucide-react';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -160,8 +161,9 @@ export default function PoliciesPage() {
     load();
   };
 
+  const [confirmRemove, setConfirmRemove] = useState<Policy | null>(null);
   const remove = async (p: Policy) => {
-    if (!confirm('Excluir política?')) return;
+    setConfirmRemove(null);
     const url = p.policy_type === 'usb'
       ? `${API}/api/usb/policies/${p.id}`
       : `${API}/api/policies/${p.id}`;
@@ -329,7 +331,7 @@ export default function PoliciesPage() {
                       className="p-1.5 text-gray-500 hover:text-white transition-colors">
                       {p.enabled ? <ToggleRight size={18} className="text-emerald-400"/> : <ToggleLeft size={18}/>}
                     </button>
-                    <button onClick={() => remove(p)}
+                    <button onClick={() => setConfirmRemove(p)}
                       className="p-1.5 text-gray-700 hover:text-red-400 transition-colors">
                       <Trash2 size={14}/>
                     </button>
@@ -340,6 +342,14 @@ export default function PoliciesPage() {
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={!!confirmRemove}
+        title="Excluir política"
+        message="Excluir esta política? Essa ação não pode ser desfeita."
+        confirmLabel="Excluir"
+        onConfirm={() => confirmRemove && remove(confirmRemove)}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </div>
   );
 }

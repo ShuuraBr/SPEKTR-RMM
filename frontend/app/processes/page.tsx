@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { Activity, Search, X, RefreshCw, ChevronUp, ChevronDown } from 'lucide-react';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://192.168.2.16:3001';
 function authFetch(url: string, opts: RequestInit = {}) {
@@ -32,8 +33,9 @@ export default function ProcessesPage() {
   },[sel]);
   useEffect(()=>{refresh();},[refresh]);
 
+  const [confirmKillPid, setConfirmKillPid] = useState<number | null>(null);
   const kill=async(pid:number)=>{
-    if(!confirm(`Encerrar PID ${pid}?`))return;
+    setConfirmKillPid(null);
     setKilling(p=>new Set(p).add(pid));
     try{await authFetch(`${API}/api/machines/${sel}/processes/${pid}`,{method:'DELETE'});setTimeout(refresh,1200);}
     finally{setKilling(p=>{const s=new Set(p);s.delete(pid);return s;});}
@@ -106,7 +108,7 @@ export default function ProcessesPage() {
                 <td className="px-3 py-2 text-gray-400">{p.threads}</td>
                 <td className="px-3 py-2 text-gray-400">{p.handles}</td>
                 <td className="px-3 py-2">
-                  <button onClick={()=>kill(p.pid)} disabled={killing.has(p.pid)}
+                  <button onClick={()=>setConfirmKillPid(p.pid)} disabled={killing.has(p.pid)}
                     className="flex items-center gap-1 px-2 py-1 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded text-xs disabled:opacity-50">
                     {killing.has(p.pid)?<RefreshCw size={10} className="animate-spin"/>:<X size={10}/>}Encerrar
                   </button>
@@ -116,6 +118,14 @@ export default function ProcessesPage() {
           </tbody>
         </table>
       </div>
+      <ConfirmDialog
+        open={confirmKillPid !== null}
+        title="Encerrar processo"
+        message={`Encerrar o processo PID ${confirmKillPid}?`}
+        confirmLabel="Encerrar"
+        onConfirm={() => confirmKillPid !== null && kill(confirmKillPid)}
+        onCancel={() => setConfirmKillPid(null)}
+      />
     </div>
   );
 }

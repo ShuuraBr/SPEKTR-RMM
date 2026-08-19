@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Shield, Plus, Trash2, RefreshCw, Activity } from 'lucide-react';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://192.168.2.16:3001';
 function authFetch(url: string, opts: RequestInit = {}) {
@@ -36,8 +37,9 @@ export default function ResiliencePage() {
     }finally{setAdding(false);}
   };
 
+  const [confirmDelRule, setConfirmDelRule] = useState<string | null>(null);
   const delRule=async(ruleId:string)=>{
-    if(!confirm('Remover regra?'))return;
+    setConfirmDelRule(null);
     await authFetch(`${API}/api/machines/${sel}/resilience/${ruleId}`,{method:'DELETE'});
     setRules(r=>r.filter(x=>x.id!==ruleId));
   };
@@ -81,12 +83,20 @@ export default function ResiliencePage() {
               <div><div className="text-white font-medium">{r.name}</div>
                 <div className="text-gray-500 text-sm font-mono">{r.service_name}</div>
                 {r.auto_restart&&<span className="text-xs text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded-full mt-1 inline-block">Auto-reinício</span>}</div>
-              <button onClick={()=>delRule(r.id)} className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors">
+              <button onClick={()=>setConfirmDelRule(r.id)} className="p-2 text-red-400 hover:bg-red-500/10 rounded-lg transition-colors">
                 <Trash2 size={15}/></button>
             </div>
           ))}
         </div>
       </>}
+      <ConfirmDialog
+        open={confirmDelRule !== null}
+        title="Remover regra"
+        message="Remover esta regra de resiliência?"
+        confirmLabel="Remover"
+        onConfirm={() => confirmDelRule && delRule(confirmDelRule)}
+        onCancel={() => setConfirmDelRule(null)}
+      />
     </div>
   );
 }

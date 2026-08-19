@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key } from 'lucide-react';
 import Link from 'next/link';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -22,12 +23,13 @@ export default function InventoryPage() {
   const { id } = useParams();
   const [data, setData]   = useState<any>(null);
   const [restarting, setRestarting] = useState(false);
+  const [showRestartConfirm, setShowRestartConfirm] = useState(false);
 
   const restartAgent = async () => {
-    if (!confirm('Reiniciar o serviço SpektrAgent nesta máquina?')) return;
+    setShowRestartConfirm(false);
     setRestarting(true);
     try {
-      await fetch(`${API}/api/machines/${id}/restart`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      await authFetch(`${API}/api/machines/${id}/restart`, { method: 'POST', body: '{}' });
     } finally {
       setTimeout(() => setRestarting(false), 5000);
     }
@@ -85,7 +87,7 @@ export default function InventoryPage() {
               className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs transition-colors">
               <Terminal size={12}/> Terminal
             </Link>
-            <button onClick={restartAgent} disabled={restarting}
+            <button onClick={() => setShowRestartConfirm(true)} disabled={restarting}
               className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs transition-colors disabled:opacity-50">
               <RotateCcw size={12} className={restarting ? 'animate-spin' : ''}/> 
               {restarting ? 'Reiniciando...' : 'Reiniciar agente'}
@@ -425,6 +427,15 @@ export default function InventoryPage() {
           </div>
         </Card>
       )}
+      <ConfirmDialog
+        open={showRestartConfirm}
+        title="Reiniciar agente"
+        message="Reiniciar o serviço SpektrAgent nesta máquina?"
+        danger={false}
+        confirmLabel="Reiniciar"
+        onConfirm={restartAgent}
+        onCancel={() => setShowRestartConfirm(false)}
+      />
     </div>
   );
 }
