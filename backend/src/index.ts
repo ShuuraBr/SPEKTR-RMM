@@ -15,6 +15,7 @@ import { TOTP, Secret } from 'otpauth';
 import QRCode from 'qrcode';
 import nodemailer from 'nodemailer';
 import { AIPredictiveWorker, setDbPool } from './workers/ai-worker';
+import { CronJob } from 'cron';
 
 const db: Pool = createPool({
   host: process.env.DB_HOST!, port: Number(process.env.DB_PORT ?? 3306),
@@ -107,6 +108,7 @@ async function finishLogin(user: any) {
     user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features },
     client, plan,
     must_change_password: !!user.must_change_password,
+    lgpd_consent_required: !user.lgpd_consent_at,
   };
 }
 
@@ -524,6 +526,38 @@ async function main() {
   });
 
   // ══════════════════════════════════════════════════════════════
+  // LGPD — consentimento, exportação de dados
+  // ══════════════════════════════════════════════════════════════
+  app.post('/api/auth/consent', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute('UPDATE users SET lgpd_consent_at=NOW() WHERE id=?', [req.user.id]);
+    return { ok: true };
+  });
+
+  // Self-service data export (LGPD art. 18) — everything the platform holds
+  // that's tied to this specific user's identity.
+  app.get('/api/auth/me/export', { preHandler: requireAuth }, async (req: any) => {
+    const [users] = await db.execute(
+      `SELECT id,email,name,role,client_id,mfa_method,last_login,created_at,lgpd_consent_at FROM users WHERE id=?`,
+      [req.user.id]
+    ) as any;
+    const [auditEntries] = await db.execute(
+      `SELECT action,resource_type,resource_id,actor_ip,created_at FROM audit_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 500`,
+      [req.user.id]
+    ) as any;
+    let client = null;
+    if (req.user.client_id) {
+      const [rows] = await db.execute(`SELECT name,contact_email,contact_phone,cnpj FROM clients WHERE id=?`, [req.user.client_id]) as any;
+      client = rows[0] ?? null;
+    }
+    return {
+      exported_at: new Date().toISOString(),
+      user: users[0] ?? null,
+      client,
+      audit_trail: auditEntries,
+    };
+  });
+
+  // ══════════════════════════════════════════════════════════════
   // SUPER ADMIN — Dashboard
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/dashboard', { preHandler: requireSuperAdmin }, async () => {
@@ -679,6 +713,24 @@ async function main() {
     await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,?,1)`,
       [userId, req.params.id, email, name, hash, role ?? 'admin']);
     return { id: userId };
+  });
+
+  // Direito ao esquecimento (LGPD art. 18, VI) — anonimiza os dados
+  // pessoais do usuário sem apagar a linha, pra não quebrar referências
+  // (remote_sessions.technician_id, audit_log.actor_id, etc.). O audit_log
+  // em si NUNCA é tocado aqui — é imutável por design (triggers de banco
+  // bloqueiam UPDATE/DELETE) e existe justamente pra rastreabilidade legal,
+  // que tem base legal própria pra continuar existindo mesmo após o pedido.
+  app.post('/api/admin/users/:id/forget', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const { id } = req.params;
+    const [users] = await db.execute('SELECT id FROM users WHERE id=?', [id]) as any;
+    if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
+    const anonEmail = `anonimizado-${id.slice(0,8)}@removido.local`;
+    await db.execute(
+      `UPDATE users SET email=?, name='Usuário removido (LGPD)', pwd_hash=?, totp_secret=NULL, mfa_method=NULL, is_active=0, deleted_at=NOW() WHERE id=?`,
+      [anonEmail, await bcrypt.hash(randomBytes(32).toString('hex'), 10), id]
+    );
+    return { ok: true };
   });
 
   // Gerar nova agent_key
@@ -1603,6 +1655,20 @@ app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, 
   } else {
     app.log.warn('[AI] GEMINI_API_KEY não configurada — IA preditiva desativada');
   }
+
+  // LGPD — retenção de dados: expurga telemetria bruta com mais de
+  // RETENTION_DAYS (padrão 90). Não toca em audit_log (imutável por
+  // trigger) nem em inventário (é estado atual sobrescrito a cada coleta,
+  // não histórico acumulado).
+  const RETENTION_DAYS = Number(process.env.TELEMETRY_RETENTION_DAYS ?? 90);
+  new CronJob('0 3 * * *', async () => {
+    try {
+      const [result] = await db.execute(
+        `DELETE FROM telemetry WHERE recorded_at < NOW() - INTERVAL ? DAY`, [RETENTION_DAYS]
+      ) as any;
+      if (result.affectedRows) app.log.info(`[LGPD] Expurgo de telemetria: ${result.affectedRows} linhas removidas (retenção ${RETENTION_DAYS}d)`);
+    } catch (err) { app.log.error(`[LGPD] Expurgo falhou: ${err}`); }
+  }, null, true, 'America/Sao_Paulo');
 
   await app.listen({ port, host: '0.0.0.0' });
   console.log(`\n🚀 Spektr API v2.50.0 escutando em 0.0.0.0:${port}\n`);

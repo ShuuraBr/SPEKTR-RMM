@@ -32,6 +32,7 @@ export default function LoginPage() {
   const [forcedChange, setForcedChange] = useState<any>(null);
   const [newPwd, setNewPwd]   = useState('');
   const [newPwd2, setNewPwd2] = useState('');
+  const [needsConsent, setNeedsConsent] = useState<any>(null);
 
   // Se já tiver token salvo, redireciona direto
   useEffect(() => {
@@ -52,7 +53,21 @@ export default function LoginPage() {
     // Cookie sem domain — acessível no mesmo hostname independente de porta
     document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
     if (data.must_change_password) { setForcedChange(data); return; }
+    if (data.lgpd_consent_required) { setNeedsConsent(data); return; }
     router.push(data.user.role === 'superadmin' ? '/admin' : '/');
+  };
+
+  const handleAcceptConsent = async () => {
+    if (!needsConsent) return;
+    setLoading(true);
+    try {
+      await fetch(`${API}/api/auth/consent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${needsConsent.token}` },
+        body: '{}',
+      });
+    } catch {}
+    router.push(needsConsent.user.role === 'superadmin' ? '/admin' : '/');
   };
 
   const handleForcedChange = async (e: React.FormEvent) => {
@@ -69,6 +84,7 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? 'Erro ao trocar senha.'); setLoading(false); return; }
+      if (forcedChange.lgpd_consent_required) { setNeedsConsent(forcedChange); setForcedChange(null); setLoading(false); return; }
       router.push(forcedChange.user.role === 'superadmin' ? '/admin' : '/');
     } catch {
       setError('Erro de conexão com o servidor.');
@@ -127,7 +143,22 @@ export default function LoginPage() {
           <p className="text-gray-500 text-sm mt-1">Remote Monitoring & Management</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
-          {forcedChange ? (
+          {needsConsent ? (
+            <>
+              <h2 className="text-white font-semibold text-lg mb-1">Privacidade e proteção de dados</h2>
+              <p className="text-gray-400 text-xs mb-4 leading-relaxed">
+                A Spektr RMM coleta e processa dados técnicos das máquinas monitoradas (inventário de hardware, telemetria,
+                software instalado) e dados de acesso dos usuários da plataforma, conforme a Lei Geral de Proteção de Dados
+                (LGPD). Esses dados são usados exclusivamente para a prestação do serviço de monitoramento contratado e
+                retidos por até 90 dias para dados de telemetria. Ao continuar, você confirma estar ciente desse
+                processamento, nos termos também previstos em contrato.
+              </p>
+              <button onClick={handleAcceptConsent} disabled={loading}
+                className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors">
+                {loading ? 'Continuando...' : 'Li e estou ciente'}
+              </button>
+            </>
+          ) : forcedChange ? (
             <>
               <h2 className="text-white font-semibold text-lg mb-1">Defina uma nova senha</h2>
               <p className="text-gray-500 text-xs mb-5">Por segurança, você precisa trocar a senha inicial antes de continuar.</p>

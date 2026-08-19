@@ -1,6 +1,6 @@
 'use client';
 import { useState, useEffect } from 'react';
-import { Settings, Server, Key, Bell, Shield, ShieldCheck, Database, Save, Eye, EyeOff, CheckCircle, Loader2 } from 'lucide-react';
+import { Settings, Server, Key, Bell, Shield, ShieldCheck, Database, Save, Eye, EyeOff, CheckCircle, Loader2, Download, FileLock2 } from 'lucide-react';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 function authFetch(url: string, opts: RequestInit = {}) {
@@ -101,6 +101,23 @@ export default function SettingsPage() {
     setPwdOk(true);
     setPwdForm({ current: '', next: '', confirm: '' });
     setTimeout(() => setPwdOk(false), 3000);
+  };
+
+  // ── LGPD: exportar meus dados ─────────────────────────────────
+  const [exporting, setExporting] = useState(false);
+  const exportMyData = async () => {
+    setExporting(true);
+    try {
+      const r = await authFetch(`${API}/api/auth/me/export`);
+      const d = await r.json();
+      const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = `spektr-meus-dados-${new Date().toISOString().slice(0,10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {}
+    setExporting(false);
   };
 
   const [general, setGeneral] = useState({
@@ -389,6 +406,20 @@ export default function SettingsPage() {
             {twofaErr && <p className="text-xs text-red-400">{twofaErr}</p>}
           </div>
         )}
+      </Section>
+
+      {/* Privacidade (LGPD) */}
+      <Section title="Privacidade (LGPD)" icon={<FileLock2 size={14}/>} saved={false}>
+        <p className="text-xs text-gray-500 mb-3">
+          Baixe uma cópia de todos os dados pessoais que a plataforma guarda sobre você (cadastro e histórico de auditoria).
+        </p>
+        <button onClick={exportMyData} disabled={exporting}
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-gray-800 text-gray-300 border border-gray-700 rounded-lg hover:bg-gray-700 disabled:opacity-50">
+          <Download size={12}/> {exporting ? 'Gerando...' : 'Exportar meus dados'}
+        </button>
+        <p className="text-xs text-gray-600 mt-3">
+          Pra solicitar a remoção completa dos seus dados pessoais, entre em contato com o administrador da sua conta.
+        </p>
       </Section>
 
       {/* Banco de dados */}
