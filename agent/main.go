@@ -2930,9 +2930,21 @@ func (a *Agent) updateLoop(ctx context.Context) {
 var (
 	updateAttemptedAt  time.Time
 	updateAttemptCount int
+	updateInProgress   atomic.Bool
 )
 
 func (a *Agent) checkUpdate() {
+	// Guard: refuse to start a second update cycle while one is already
+	// mid-flight (toast wait + download can take up to ~60s+). Without this,
+	// the WS push on connect (~3s) and updateLoop's own 10s-after-start
+	// timer race each other, and both proceed since the *other* cooldown
+	// below only gets set at the END of a successful cycle.
+	if !updateInProgress.CompareAndSwap(false, true) {
+		log.Printf("[UPDATE] Já em andamento, ignorando chamada concorrente")
+		return
+	}
+	defer updateInProgress.Store(false)
+
 	// Guard: if we updated less than 10 minutes ago, skip
 	if !updateAttemptedAt.IsZero() && time.Since(updateAttemptedAt) < 10*time.Minute {
 		return
