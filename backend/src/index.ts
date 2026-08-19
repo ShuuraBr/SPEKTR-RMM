@@ -14,6 +14,7 @@ import jwt from 'jsonwebtoken';
 import { TOTP, Secret } from 'otpauth';
 import QRCode from 'qrcode';
 import nodemailer from 'nodemailer';
+import { AIPredictiveWorker, setDbPool } from './workers/ai-worker';
 
 const db: Pool = createPool({
   host: process.env.DB_HOST!, port: Number(process.env.DB_PORT ?? 3306),
@@ -116,6 +117,8 @@ const mailer = process.env.SMTP_HOST ? nodemailer.createTransport({
   secure: Number(process.env.SMTP_PORT ?? 465) === 465,
   auth: { user: process.env.SMTP_USER ?? '', pass: process.env.SMTP_PASSWORD ?? '' },
 }) : null;
+
+let aiWorker: AIPredictiveWorker | null = null;
 
 async function sendMail(to: string, subject: string, html: string) {
   if (!mailer) { console.warn(`[MAIL] SMTP não configurado — email "${subject}" não enviado para ${to}`); return false; }
@@ -897,7 +900,11 @@ async function main() {
     await db.execute('UPDATE ai_predictions SET is_resolved=1,resolved_at=NOW(),resolution_notes=? WHERE id=?',[notes??null,req.params.id]);
     return {success:true};
   });
-  app.post('/api/ai/trigger', { preHandler: requireAuth }, async () => ({message:'Análise agendada.'}));
+  app.post('/api/ai/trigger', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!aiWorker) return reply.status(503).send({ error: 'IA preditiva não configurada (GEMINI_API_KEY ausente no servidor).' });
+    aiWorker.runNow().catch((err: any) => app.log.error(`[AI] Ciclo manual falhou: ${err}`));
+    return { message: 'Análise iniciada — os resultados aparecem em alguns segundos/minutos.' };
+  });
 
   app.post('/api/machines/:id/terminal/start', { preHandler: requireAuth }, async (req: any, reply) => {
     const {id}=req.params; const {shell,mode,operator_name}=req.body as any;
@@ -1583,6 +1590,15 @@ app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, 
 });
 
 // Handle process_list + kill_ack responses from agents
+
+  if (process.env.GEMINI_API_KEY) {
+    setDbPool(db);
+    aiWorker = new AIPredictiveWorker();
+    aiWorker.start();
+    app.log.info('[AI] Worker preditivo iniciado (Gemini)');
+  } else {
+    app.log.warn('[AI] GEMINI_API_KEY não configurada — IA preditiva desativada');
+  }
 
   await app.listen({ port, host: '0.0.0.0' });
   console.log(`\n🚀 Spektr API v2.50.0 escutando em 0.0.0.0:${port}\n`);

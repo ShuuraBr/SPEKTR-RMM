@@ -44,7 +44,7 @@ export default function AIPage() {
   const fetchPredictions = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`${API}/api/ai/predictions`);
+      const res = await authFetch(`${API}/api/ai/predictions`);
       const data = await res.json();
       setPredictions(Array.isArray(data.predictions ?? data) ? (data.predictions ?? data) : []);
       if (data.generated_at) setLastRun(new Date(data.generated_at).toLocaleString('pt-BR'));
@@ -55,7 +55,7 @@ export default function AIPage() {
   const triggerAnalysis = async () => {
     setTriggering(true);
     try {
-      await fetch(`${API}/api/ai/trigger`, { method: 'POST' });
+      await authFetch(`${API}/api/ai/trigger`, { method: 'POST', body: '{}' });
       setTimeout(fetchPredictions, 3000);
     } catch {}
     setTriggering(false);

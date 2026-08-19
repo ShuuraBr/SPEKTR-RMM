@@ -35,7 +35,13 @@ const logger = winston.createLogger({
 
 let db: Pool;
 
+// Lets the main backend process hand over its existing pool instead of the
+// worker opening a second one — this file also still works stand-alone
+// (npm run worker) via initConnections() for local/manual use.
+export function setDbPool(pool: Pool) { db = pool; }
+
 function initConnections() {
+  if (db) return;
   db = createPool({
     host:               process.env.DB_HOST     ?? 'localhost',
     port:               Number(process.env.DB_PORT ?? 3306),
@@ -156,6 +162,11 @@ export class AIPredictiveWorker {
     this.job.stop();
     logger.info('AI Worker stopped');
   }
+
+  // Manual trigger (POST /api/ai/trigger) — same in-flight guard as the
+  // scheduled tick, so a click doesn't stack a second cycle on top of one
+  // already running.
+  async runNow() { return this.safeRun(); }
 
   private async safeRun() {
     if (this.isRunning) { logger.warn('Cycle already running — skipping'); return; }
@@ -391,4 +402,8 @@ async function main() {
   process.on('SIGINT',  () => void shutdown('SIGINT'));
 }
 
-void main();
+// Only auto-run when executed directly (`npm run worker`) — when index.ts
+// imports AIPredictiveWorker to run in-process instead, this must stay
+// inert, or importing the module would open a second DB pool and exit(1)
+// the whole backend the moment GEMINI_API_KEY was unset.
+if (require.main === module) void main();
