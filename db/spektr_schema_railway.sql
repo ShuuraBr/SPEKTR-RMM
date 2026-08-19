@@ -31,6 +31,15 @@ CREATE TABLE IF NOT EXISTS clients (
   updated_at    DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
   deleted_at    DATETIME(6)  NULL,
 
+  monthly_value     DECIMAL(10,2) NULL DEFAULT 0,
+  payment_day       TINYINT UNSIGNED NULL DEFAULT 10,
+  payment_method    VARCHAR(30)  NULL,
+  contract_start    DATE         NULL,
+  contract_end      DATE         NULL,
+  responsible_name  VARCHAR(255) NULL,
+  responsible_phone VARCHAR(20)  NULL,
+  notes             TEXT         NULL,
+
   PRIMARY KEY (id),
   UNIQUE KEY uq_clients_cnpj (cnpj),
   INDEX idx_clients_plan (plan),
@@ -88,6 +97,11 @@ CREATE TABLE IF NOT EXISTS machines (
 
   -- Network
   ip_address        VARCHAR(45)  NULL COMMENT 'IPv4 or IPv6',
+
+  -- Geolocation (own GPS fix; group location takes precedence when set)
+  latitude          DECIMAL(10,7) NULL,
+  longitude         DECIMAL(10,7) NULL,
+  location_source   VARCHAR(20)  NULL COMMENT 'gps | group | ip',
 
   -- Status
   status            ENUM('online','offline','warning','maintenance') NOT NULL DEFAULT 'offline',
@@ -555,6 +569,285 @@ DELIMITER ;
 -- Read-only user (analytics / BI)
 -- CREATE USER 'spektr_ro'@'%' IDENTIFIED BY '<strong-password>';
 -- GRANT SELECT ON spektr.* TO 'spektr_ro'@'%';
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- PLANS, BILLING & AGENT KEYS
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS plans (
+  id             CHAR(36)      NOT NULL DEFAULT (UUID()),
+  slug           VARCHAR(20)   NOT NULL,
+  name           VARCHAR(100)  NOT NULL,
+  price_monthly  DECIMAL(10,2) NOT NULL DEFAULT 0,
+  max_machines   INT UNSIGNED  NOT NULL DEFAULT 0,
+  features       JSON          NULL,
+  created_at     DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at     DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_plans_slug (slug)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO plans (slug, name, price_monthly, max_machines, features) VALUES
+  ('basic',        'Básico',        1200.00, 20,  '["machines","inventory","telemetry","map"]'),
+  ('intermediate', 'Intermediário', 2400.00, 60,  '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
+  ('premium',      'Premium',       4200.00, 150, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
+  ('enterprise',   'Enterprise',    0.00,    0,   '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
+ON DUPLICATE KEY UPDATE slug=slug;
+
+CREATE TABLE IF NOT EXISTS client_payments (
+  id              CHAR(36)      NOT NULL DEFAULT (UUID()),
+  client_id       CHAR(36)      NOT NULL,
+  reference       VARCHAR(255)  NULL,
+  due_date        DATE          NOT NULL,
+  amount          DECIMAL(10,2) NOT NULL,
+  payment_method  VARCHAR(30)   NULL,
+  status          ENUM('pending','paid','overdue') NOT NULL DEFAULT 'pending',
+  paid_date       DATE          NULL,
+  notes           TEXT          NULL,
+  created_at      DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  updated_at      DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  INDEX idx_payments_client (client_id, status),
+  CONSTRAINT fk_payments_client FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS agent_keys (
+  id          CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id   CHAR(36)     NOT NULL,
+  key_value   VARCHAR(64)  NOT NULL,
+  name        VARCHAR(120) NULL,
+  is_active   TINYINT(1)   NOT NULL DEFAULT 1,
+  created_at  DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_agent_keys_value (key_value),
+  INDEX idx_agent_keys_client (client_id),
+  CONSTRAINT fk_agent_keys_client FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- MACHINE GROUPS (also used for group-level geolocation)
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS machine_groups (
+  id           CHAR(36)      NOT NULL DEFAULT (UUID()),
+  client_id    CHAR(36)      NOT NULL,
+  name         VARCHAR(120)  NOT NULL,
+  description  TEXT          NULL,
+  address      VARCHAR(255)  NULL,
+  latitude     DECIMAL(10,7) NULL,
+  longitude    DECIMAL(10,7) NULL,
+  created_at   DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  INDEX idx_groups_client (client_id),
+  CONSTRAINT fk_groups_client FOREIGN KEY (client_id) REFERENCES clients(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS machine_group_members (
+  group_id    CHAR(36) NOT NULL,
+  machine_id  CHAR(36) NOT NULL,
+  PRIMARY KEY (group_id, machine_id),
+  CONSTRAINT fk_gm_group   FOREIGN KEY (group_id)   REFERENCES machine_groups(id) ON DELETE CASCADE,
+  CONSTRAINT fk_gm_machine FOREIGN KEY (machine_id) REFERENCES machines(id)       ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- DEPLOY (software installation jobs)
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS deploy_jobs (
+  id           CHAR(36)     NOT NULL DEFAULT (UUID()),
+  name         VARCHAR(255) NOT NULL,
+  source_type  VARCHAR(30)  NULL,
+  source_url   TEXT         NULL,
+  args         TEXT         NULL,
+  created_by   CHAR(36)     NULL,
+  created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS deploy_targets (
+  id            CHAR(36)     NOT NULL DEFAULT (UUID()),
+  job_id        CHAR(36)     NOT NULL,
+  machine_id    CHAR(36)     NOT NULL,
+  status        VARCHAR(20)  NOT NULL DEFAULT 'pending',
+  exit_code     INT          NULL,
+  error_msg     TEXT         NULL,
+  started_at    DATETIME(6)  NULL,
+  finished_at   DATETIME(6)  NULL,
+  PRIMARY KEY (id),
+  INDEX idx_targets_job (job_id),
+  CONSTRAINT fk_targets_job     FOREIGN KEY (job_id)     REFERENCES deploy_jobs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_targets_machine FOREIGN KEY (machine_id) REFERENCES machines(id)    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- SCRIPTS (library, schedules, executions)
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS scripts (
+  id           CHAR(36)     NOT NULL DEFAULT (UUID()),
+  name         VARCHAR(255) NOT NULL,
+  description  TEXT         NULL,
+  shell        VARCHAR(20)  NOT NULL DEFAULT 'powershell',
+  content      MEDIUMTEXT   NOT NULL,
+  created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS script_schedules (
+  id                  CHAR(36)     NOT NULL DEFAULT (UUID()),
+  script_id           CHAR(36)     NOT NULL,
+  name                VARCHAR(255) NOT NULL,
+  schedule_type       VARCHAR(20)  NOT NULL,
+  interval_minutes    INT          NULL,
+  fixed_cron          VARCHAR(100) NULL,
+  target_type         VARCHAR(20)  NOT NULL DEFAULT 'all',
+  target_group_id     CHAR(36)     NULL,
+  target_machine_ids  JSON         NULL,
+  next_run_at         DATETIME(6)  NULL,
+  created_at          DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  INDEX idx_schedules_script (script_id),
+  CONSTRAINT fk_schedules_script FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS script_executions (
+  id              CHAR(36)     NOT NULL DEFAULT (UUID()),
+  schedule_id     CHAR(36)     NULL,
+  script_id       CHAR(36)     NOT NULL,
+  machine_id      CHAR(36)     NOT NULL,
+  integrity_hash  CHAR(64)     NULL,
+  status          VARCHAR(20)  NOT NULL DEFAULT 'pending',
+  output          MEDIUMTEXT   NULL,
+  exit_code       INT          NULL,
+  started_at      DATETIME(6)  NULL,
+  finished_at     DATETIME(6)  NULL,
+  created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  INDEX idx_exec_script (script_id),
+  INDEX idx_exec_machine (machine_id),
+  CONSTRAINT fk_exec_script  FOREIGN KEY (script_id)  REFERENCES scripts(id)  ON DELETE CASCADE,
+  CONSTRAINT fk_exec_machine FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- PATCHES (Windows Update)
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS patch_inventory (
+  id            CHAR(36)     NOT NULL DEFAULT (UUID()),
+  machine_id    CHAR(36)     NOT NULL,
+  kb_number     VARCHAR(30)  NOT NULL,
+  title         VARCHAR(500) NULL,
+  severity      VARCHAR(30)  NULL,
+  size_mb       INT          NULL,
+  category      VARCHAR(100) NULL,
+  description   TEXT         NULL,
+  is_mandatory  TINYINT(1)   NOT NULL DEFAULT 0,
+  detected_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_patch_machine_kb (machine_id, kb_number),
+  CONSTRAINT fk_patchinv_machine FOREIGN KEY (machine_id) REFERENCES machines(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patch_jobs (
+  id           CHAR(36)     NOT NULL DEFAULT (UUID()),
+  name         VARCHAR(255) NULL,
+  machine_ids  JSON         NULL,
+  kb_numbers   JSON         NULL,
+  created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS patch_results (
+  id                CHAR(36)     NOT NULL DEFAULT (UUID()),
+  job_id            CHAR(36)     NOT NULL,
+  machine_id        CHAR(36)     NOT NULL,
+  kb_number         VARCHAR(30)  NOT NULL,
+  status            VARCHAR(20)  NOT NULL DEFAULT 'pending',
+  output            MEDIUMTEXT   NULL,
+  exit_code         INT          NULL,
+  reboot_required   TINYINT(1)   NOT NULL DEFAULT 0,
+  installed_at      DATETIME(6)  NULL,
+  PRIMARY KEY (id),
+  INDEX idx_results_job (job_id),
+  CONSTRAINT fk_results_job     FOREIGN KEY (job_id)     REFERENCES patch_jobs(id) ON DELETE CASCADE,
+  CONSTRAINT fk_results_machine FOREIGN KEY (machine_id) REFERENCES machines(id)   ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- USB CONTROL
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS usb_policies (
+  id                 CHAR(36)     NOT NULL DEFAULT (UUID()),
+  name               VARCHAR(255) NOT NULL,
+  description        TEXT         NULL,
+  action             VARCHAR(20)  NOT NULL,
+  target_type        VARCHAR(20)  NOT NULL DEFAULT 'all',
+  target_machine_id  CHAR(36)     NULL,
+  target_group_id    CHAR(36)     NULL,
+  schedule_type      VARCHAR(20)  NULL,
+  scheduled_at       DATETIME(6)  NULL,
+  cron_expression    VARCHAR(100) NULL,
+  enabled            TINYINT(1)   NOT NULL DEFAULT 1,
+  last_applied_at    DATETIME(6)  NULL,
+  created_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS usb_policy_logs (
+  id              CHAR(36)     NOT NULL DEFAULT (UUID()),
+  policy_id       CHAR(36)     NOT NULL,
+  machine_id      CHAR(36)     NOT NULL,
+  action          VARCHAR(20)  NOT NULL,
+  triggered_by    VARCHAR(50)  NULL,
+  trigger_type    VARCHAR(30)  NULL,
+  success         TINYINT(1)   NOT NULL DEFAULT 0,
+  error_msg       TEXT         NULL,
+  integrity_hash  CHAR(64)     NULL,
+  created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id),
+  INDEX idx_usblogs_policy (policy_id),
+  CONSTRAINT fk_usblogs_policy  FOREIGN KEY (policy_id)  REFERENCES usb_policies(id) ON DELETE CASCADE,
+  CONSTRAINT fk_usblogs_machine FOREIGN KEY (machine_id) REFERENCES machines(id)     ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- GENERAL POLICIES (firewall / other automated rules)
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS general_policies (
+  id                 CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id          CHAR(36)     NULL,
+  name               VARCHAR(255) NOT NULL,
+  description        TEXT         NULL,
+  policy_type        VARCHAR(30)  NOT NULL DEFAULT 'firewall',
+  action             VARCHAR(30)  NOT NULL,
+  target_type        VARCHAR(20)  NOT NULL DEFAULT 'all',
+  target_machine_id  CHAR(36)     NULL,
+  target_group_id    CHAR(36)     NULL,
+  enabled            TINYINT(1)   NOT NULL DEFAULT 1,
+  last_applied_at    DATETIME(6)  NULL,
+  created_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ──────────────────────────────────────────────────────────────────────────────
+-- REMOTE TERMINAL COMMAND LOG (per remote_sessions row)
+-- ──────────────────────────────────────────────────────────────────────────────
+
+CREATE TABLE IF NOT EXISTS remote_commands (
+  session_id      CHAR(36)     NOT NULL,
+  sequence        INT          NOT NULL,
+  command_text    TEXT         NULL,
+  integrity_hash  CHAR(64)     NULL,
+  output          MEDIUMTEXT   NULL,
+  exit_code       INT          NULL,
+  duration_ms     INT          NULL,
+  created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (session_id, sequence)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ──────────────────────────────────────────────────────────────────────────────
 -- USEFUL QUERIES
