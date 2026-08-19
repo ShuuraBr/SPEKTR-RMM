@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS users (
   client_id     CHAR(36)     NOT NULL,
   email         VARCHAR(255) NOT NULL,
   name          VARCHAR(255) NOT NULL,
-  role          ENUM('owner','admin','technician','viewer') NOT NULL DEFAULT 'technician',
+  role          ENUM('superadmin','owner','admin','technician','viewer') NOT NULL DEFAULT 'technician',
   pwd_hash      CHAR(60)     NOT NULL COMMENT 'bcrypt hash',
   totp_secret   CHAR(32)     NULL     COMMENT 'Base32 TOTP seed for 2FA',
   last_login    DATETIME(6)  NULL,
