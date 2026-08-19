@@ -3423,6 +3423,31 @@ func main() {
 
 	log.Printf("Spektr Agent v%s", AgentVersion)
 
+	// Um .exe baixado do painel e rodado fora da pasta de instalação é
+	// sempre um instalador/reinstalador — mesmo que já exista um agent.conf
+	// antigo nessa máquina (de outra chave, outro cliente, config de dev
+	// esquecida etc.), quem baixou e rodou de novo quer reinstalar com a
+	// config nova embutida. O binário que roda como serviço nunca cai
+	// aqui, porque installService() copia ele pra dentro de installDir e é
+	// de lá que o serviço sempre executa — só o arquivo recém-baixado,
+	// rodando de fora dessa pasta, é tratado como instalador.
+	if exePath, err := os.Executable(); err == nil {
+		if absExe, err2 := filepath.Abs(exePath); err2 == nil {
+			destPath := filepath.Join(installDir, "spektr-agent.exe")
+			if !strings.EqualFold(absExe, destPath) {
+				if cfg := loadEmbeddedConfig(); cfg != nil {
+					log.Printf("[EMBED] instalador detectado fora de %s — (re)instalando...", installDir)
+					wsURL := cfg.ServerURL
+					if !strings.HasPrefix(wsURL, "ws") {
+						wsURL = strings.Replace(strings.Replace(wsURL, "https://", "wss://", 1), "http://", "ws://", 1) + "/ws"
+					}
+					installService(wsURL, cfg.APIKey)
+					return
+				}
+			}
+		}
+	}
+
 	// Prioridade: agent.conf -> config embutida -> env -> defaults compile-time
 	var serverURL, machineID, apiKey string
 
