@@ -31,7 +31,7 @@ export default function SettingsPage() {
 
   const startEnroll = async () => {
     setTwofaErr('');
-    const r = await authFetch(`${API}/api/auth/2fa/setup`, { method: 'POST' });
+    const r = await authFetch(`${API}/api/auth/2fa/setup`, { method: 'POST', body: '{}' });
     const d = await r.json();
     if (!r.ok) { setTwofaErr(d.error ?? 'Erro ao iniciar 2FA'); return; }
     setEnrolling({ secret: d.secret, qr: d.qr_data_url });

@@ -177,7 +177,7 @@ export default function MachinesPage() {
                 ⚠️ {machines.filter(m => m.agent_version && m.agent_version !== serverAgentVer).length} máquina(s) com agente desatualizado
                 <button
                   onClick={async () => {
-                    const res = await authFetch(`${API}/api/admin/agents/force-update`, { method: 'POST' }).catch(() => null);
+                    const res = await authFetch(`${API}/api/admin/agents/force-update`, { method: 'POST', body: '{}' }).catch(() => null);
                     if (res?.ok) { const d = await res.json(); alert(`Sinal de atualização enviado a ${d.notified} agente(s) conectado(s).`); }
                     else alert('Não foi possível forçar a atualização (só superadmin pode).');
                   }}
