@@ -1745,6 +1745,16 @@ app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, 
     } catch (err) { app.log.error(`[LGPD] Expurgo falhou: ${err}`); }
   }, null, true, 'America/Sao_Paulo');
 
+  // agentSockets is in-memory and starts empty on every process boot (every
+  // redeploy kills the old process without a chance to mark its connected
+  // machines offline first). Without this, a machine can sit at
+  // status='online' in the DB — last write from before the restart —
+  // while this fresh process has no live socket for it at all, so RDP/
+  // terminal/etc. all 404 with "Agente offline" despite the dashboard
+  // showing it green. Agents reconnect within ~15-20s and flip back to
+  // online for real via saveInventory.
+  await db.execute(`UPDATE machines SET status='offline' WHERE status='online'`).catch(() => {});
+
   await app.listen({ port, host: '0.0.0.0' });
   console.log(`\n🚀 Spektr API v2.50.0 escutando em 0.0.0.0:${port}\n`);
   console.log(`[AGENT_EXE_PATH] cwd=${process.cwd()} path=${AGENT_EXE_PATH} exists=${existsSync(AGENT_EXE_PATH)}`);
