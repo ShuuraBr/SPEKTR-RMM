@@ -102,6 +102,15 @@ CREATE TABLE IF NOT EXISTS machines (
   latitude          DECIMAL(10,7) NULL,
   longitude         DECIMAL(10,7) NULL,
   location_source   VARCHAR(20)  NULL COMMENT 'gps | group | ip',
+  public_ip         VARCHAR(45)  NULL,
+  city              VARCHAR(120) NULL,
+  region            VARCHAR(120) NULL,
+  country           VARCHAR(120) NULL,
+  country_code      VARCHAR(5)   NULL,
+  isp               VARCHAR(255) NULL,
+
+  -- Volumes/partitions snapshot (JSON array) — mirrored into disk_inventory too
+  volumes           JSON         NULL,
 
   -- Status
   status            ENUM('online','offline','warning','maintenance') NOT NULL DEFAULT 'offline',

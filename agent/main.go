@@ -1513,51 +1513,131 @@ type Win32_DesktopMonitor struct {
 }
 
 // ── Inventory result types ─────────────────────────────────────────────────
-type SystemInfo struct{ Manufacturer, Model, Type string }
-type BIOSInfo struct{ Manufacturer, Version, SerialNumber, ReleaseDate string }
-type BaseBoardInfo struct{ Manufacturer, Product, SerialNumber, Version string }
-type ChassisInfo struct{ Manufacturer, Type, SerialNumber, AssetTag string }
+// json tags are load-bearing: the backend's saveInventory() reads these
+// payloads with lowercase/snake_case keys (inv.bios, inv.total_ram_mb, ...).
+// Without explicit tags, Go's default PascalCase marshaling makes every
+// field read back as undefined on the Node side, and the conditional
+// inserts (`if (inv.bios) ...`) silently skip — machine row gets created,
+// but hardware/software tables stay empty forever.
+type SystemInfo struct {
+	Manufacturer string `json:"manufacturer"`
+	Model        string `json:"model"`
+	Type         string `json:"type"`
+}
+type BIOSInfo struct {
+	Manufacturer string `json:"manufacturer"`
+	Version      string `json:"version"`
+	SerialNumber string `json:"serial_number"`
+	ReleaseDate  string `json:"release_date"`
+}
+type BaseBoardInfo struct {
+	Manufacturer string `json:"manufacturer"`
+	Product      string `json:"product"`
+	SerialNumber string `json:"serial_number"`
+	Version      string `json:"version"`
+}
+type ChassisInfo struct {
+	Manufacturer string `json:"manufacturer"`
+	Type         string `json:"type"`
+	SerialNumber string `json:"serial_number"`
+	AssetTag     string `json:"asset_tag"`
+}
 type CPUInfo struct {
-	Name, Manufacturer, ProcessorId, Architecture, Socket string
-	Cores, LogicalCores                                   uint32
-	MaxClockMHz, CurrentClockMHz                          uint32
-	AddressWidth                                          uint16
-	L2CacheMB, L3CacheMB                                  float32
-	Virtualization                                        bool
+	Name            string  `json:"name"`
+	Manufacturer    string  `json:"manufacturer"`
+	ProcessorId     string  `json:"processor_id"`
+	Architecture    string  `json:"architecture"`
+	Socket          string  `json:"socket"`
+	Cores           uint32  `json:"cores"`
+	LogicalCores    uint32  `json:"logical_cores"`
+	MaxClockMHz     uint32  `json:"max_clock_mhz"`
+	CurrentClockMHz uint32  `json:"current_clock_mhz"`
+	AddressWidth    uint16  `json:"address_width"`
+	L2CacheMB       float32 `json:"l2_cache_mb"`
+	L3CacheMB       float32 `json:"l3_cache_mb"`
+	Virtualization  bool    `json:"virtualization"`
 }
 type RAMSlot struct {
-	Slot, Bank, Manufacturer, SerialNumber, PartNumber, Type, FormFactor string
-	CapacityMB                                                           uint64
-	CapacityGB, VoltageV                                                 float64
-	SpeedMHz, ConfiguredMHz                                              uint32
-	ECC                                                                  bool
+	Slot           string  `json:"slot"`
+	Bank           string  `json:"bank"`
+	Manufacturer   string  `json:"manufacturer"`
+	SerialNumber   string  `json:"serial_number"`
+	PartNumber     string  `json:"part_number"`
+	Type           string  `json:"type"`
+	FormFactor     string  `json:"form_factor"`
+	CapacityMB     uint64  `json:"capacity_mb"`
+	CapacityGB     float64 `json:"capacity_gb"`
+	VoltageV       float64 `json:"voltage_v"`
+	SpeedMHz       uint32  `json:"speed_mhz"`
+	ConfiguredMHz  uint32  `json:"configured_mhz"`
+	ECC            bool    `json:"ecc"`
 }
 type DiskInfo struct {
-	DeviceID, Model, SerialNumber, Firmware, MediaType, BusType, HealthStatus, Manufacturer string
-	SizeGB                                                                                  float64
-	Partitions, SpindleRPM                                                                  uint32
-	TemperatureC, WearPct                                                                   uint8
-	PowerOnHours, ReadErrors, WriteErrors                                                   uint64
+	DeviceID      string  `json:"device_id"`
+	Model         string  `json:"model"`
+	SerialNumber  string  `json:"serial_number"`
+	Firmware      string  `json:"firmware"`
+	MediaType     string  `json:"media_type"`
+	BusType       string  `json:"bus_type"`
+	HealthStatus  string  `json:"health_status"`
+	Manufacturer  string  `json:"manufacturer"`
+	SizeGB        float64 `json:"size_gb"`
+	Partitions    uint32  `json:"partitions"`
+	SpindleRPM    uint32  `json:"spindle_rpm"`
+	TemperatureC  uint8   `json:"temperature_c"`
+	WearPct       uint8   `json:"wear_pct"`
+	PowerOnHours  uint64  `json:"power_on_hours"`
+	ReadErrors    uint64  `json:"read_errors"`
+	WriteErrors   uint64  `json:"write_errors"`
 }
 type DiskPartition struct {
-	DeviceID, Label, FileSystem, DriveType string
-	SizeGB, FreeGB, UsedGB, UsedPct        float64
+	DeviceID   string  `json:"device_id"`
+	Label      string  `json:"label"`
+	FileSystem string  `json:"file_system"`
+	DriveType  string  `json:"drive_type"`
+	SizeGB     float64 `json:"size_gb"`
+	FreeGB     float64 `json:"free_gb"`
+	UsedGB     float64 `json:"used_gb"`
+	UsedPct    float64 `json:"used_pct"`
 }
 type GPUInfo struct {
-	Name, DriverVersion, VideoProcessor, PNPDeviceID, AdapterDACType, Status, CurrentResolution string
-	VRAM_MB                                                                                     uint64
-	VRAM_GB                                                                                     float64
+	Name               string `json:"name"`
+	DriverVersion      string `json:"driver_version"`
+	VideoProcessor     string `json:"video_processor"`
+	PNPDeviceID        string `json:"pnp_device_id"`
+	AdapterDACType     string `json:"adapter_dac_type"`
+	Status             string `json:"status"`
+	CurrentResolution  string `json:"current_resolution"`
+	VRAM_MB            uint64  `json:"vram_mb"`
+	VRAM_GB            float64 `json:"vram_gb"`
 }
 type NetworkAdapterInfo struct {
-	Name, Description, Manufacturer, MAC, AdapterType, Gateway string
-	IPs, Subnets, DNSServers                                   []string
-	SpeedMbps                                                  float64
-	Enabled, DHCPEnabled                                       bool
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Manufacturer string  `json:"manufacturer"`
+	MAC         string   `json:"mac"`
+	AdapterType string   `json:"adapter_type"`
+	Gateway     string   `json:"gateway"`
+	IPs         []string `json:"ips"`
+	Subnets     []string `json:"subnets"`
+	DNSServers  []string `json:"dns_servers"`
+	SpeedMbps   float64  `json:"speed_mbps"`
+	Enabled     bool     `json:"enabled"`
+	DHCPEnabled bool     `json:"dhcp_enabled"`
 }
-type AudioDevice struct{ Name, Manufacturer, Description, Status string }
+type AudioDevice struct {
+	Name         string `json:"name"`
+	Manufacturer string `json:"manufacturer"`
+	Description  string `json:"description"`
+	Status       string `json:"status"`
+}
 type MonitorInfoWMI struct {
-	Name, Type                    string
-	WidthPx, HeightPx, DPIX, DPIY uint32
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	WidthPx  uint32 `json:"width_px"`
+	HeightPx uint32 `json:"height_px"`
+	DPIX     uint32 `json:"dpi_x"`
+	DPIY     uint32 `json:"dpi_y"`
 }
 
 // Win32_Battery source struct
@@ -1625,60 +1705,86 @@ type Win32_PerfFormattedData_PerfDisk_PhysicalDisk struct {
 
 // BatteryInfo result type (full)
 type BatteryInfo struct {
-	Name, Description, StatusText, Chemistry string
-	ChargePct                                uint16
-	RuntimeMin, DesignMWh, FullMWh           uint32
-	HealthPct                                float64
+	Name        string  `json:"name"`
+	Description string  `json:"description"`
+	StatusText  string  `json:"status_text"`
+	Chemistry   string  `json:"chemistry"`
+	ChargePct   uint16  `json:"charge_pct"`
+	RuntimeMin  uint32  `json:"runtime_min"`
+	DesignMWh   uint32  `json:"design_mwh"`
+	FullMWh     uint32  `json:"full_mwh"`
+	HealthPct   float64 `json:"health_pct"`
 }
 
 // Updated OpticalDrive with Drive + Manufacturer
-type OpticalDrive struct{ Name, Drive, Manufacturer, MediaType, DeviceID string }
+type OpticalDrive struct {
+	Name         string `json:"name"`
+	Drive        string `json:"drive"`
+	Manufacturer string `json:"manufacturer"`
+	MediaType    string `json:"media_type"`
+	DeviceID     string `json:"device_id"`
+}
 
 // Updated PrinterInfo with all fields
 type PrinterInfo struct {
-	Name, Driver, Port, Status string
-	Default, Network, Shared   bool
+	Name    string `json:"name"`
+	Driver  string `json:"driver"`
+	Port    string `json:"port"`
+	Status  string `json:"status"`
+	Default bool   `json:"default"`
+	Network bool   `json:"network"`
+	Shared  bool   `json:"shared"`
 }
 
 // Updated SoftwareEntry
 // LoginEntry
 type SoftwareEntry struct {
-	Name, Version, Publisher, InstallDate string
-	SizeKB                                uint32
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Publisher   string `json:"publisher"`
+	InstallDate string `json:"install_date"`
+	SizeKB      uint32 `json:"size_kb"`
 }
 
 type LoginEntry struct {
-	User string
-	Time time.Time
-	Type string
+	User string    `json:"user"`
+	Time time.Time `json:"time"`
+	Type string    `json:"type"`
 }
 
 // HardwareInventory — full payload sent to backend
 type HardwareInventory struct {
-	AgentVersion, Hostname, OS, OSVersion, OSArch, OSBuild, RegisteredUser string
-	System                                                                 SystemInfo
-	BIOS                                                                   BIOSInfo
-	BaseBoard                                                              BaseBoardInfo
-	Chassis                                                                ChassisInfo
-	CPU                                                                    CPUInfo
-	RAM                                                                    []RAMSlot
-	TotalRAM_MB                                                            uint64
-	TotalRAM_GB                                                            float64
-	Disks                                                                  []DiskInfo
-	Volumes                                                                []DiskPartition
-	GPUs                                                                   []GPUInfo
-	Network                                                                []NetworkAdapterInfo
-	Audio                                                                  []AudioDevice
-	Monitors                                                               []MonitorInfoWMI
-	Battery                                                                *BatteryInfo
-	OpticalDrives                                                          []OpticalDrive
-	Printers                                                               []PrinterInfo
-	Software                                                               []SoftwareEntry
-	Geo                                                                    *GeoInfo
-	License                                                                *LicenseInfo
-	HardwareHash, PrevHash                                                 string
-	HashChanged                                                            bool
-	CollectedAt                                                            time.Time
+	AgentVersion   string              `json:"agent_version"`
+	Hostname       string              `json:"hostname"`
+	OS             string              `json:"os"`
+	OSVersion      string              `json:"os_version"`
+	OSArch         string              `json:"os_arch"`
+	OSBuild        string              `json:"os_build"`
+	RegisteredUser string              `json:"registered_user"`
+	System         SystemInfo          `json:"system"`
+	BIOS           BIOSInfo            `json:"bios"`
+	BaseBoard      BaseBoardInfo       `json:"baseboard"`
+	Chassis        ChassisInfo         `json:"chassis"`
+	CPU            CPUInfo             `json:"cpu"`
+	RAM            []RAMSlot           `json:"ram"`
+	TotalRAM_MB    uint64              `json:"total_ram_mb"`
+	TotalRAM_GB    float64             `json:"total_ram_gb"`
+	Disks          []DiskInfo          `json:"disks"`
+	Volumes        []DiskPartition     `json:"volumes"`
+	GPUs           []GPUInfo           `json:"gpus"`
+	Network        []NetworkAdapterInfo `json:"network"`
+	Audio          []AudioDevice       `json:"audio"`
+	Monitors       []MonitorInfoWMI    `json:"monitors"`
+	Battery        *BatteryInfo        `json:"battery"`
+	OpticalDrives  []OpticalDrive      `json:"optical_drives"`
+	Printers       []PrinterInfo       `json:"printers"`
+	Software       []SoftwareEntry     `json:"software"`
+	Geo            *GeoInfo            `json:"geo"`
+	License        *LicenseInfo        `json:"license"`
+	HardwareHash   string              `json:"hardware_hash"`
+	PrevHash       string              `json:"prev_hash"`
+	HashChanged    bool                `json:"hash_changed"`
+	CollectedAt    time.Time           `json:"collected_at"`
 }
 
 // Telemetry snapshot
@@ -1696,8 +1802,15 @@ type Telemetry struct {
 
 // GeoInfo
 type GeoInfo struct {
-	Source, PublicIP, City, Region, Country, CountryCode, ISP string
-	Latitude, Longitude                                       float64
+	Source      string  `json:"source"`
+	PublicIP    string  `json:"public_ip"`
+	City        string  `json:"city"`
+	Region      string  `json:"region"`
+	Country     string  `json:"country"`
+	CountryCode string  `json:"country_code"`
+	ISP         string  `json:"isp"`
+	Latitude    float64 `json:"latitude"`
+	Longitude   float64 `json:"longitude"`
 }
 
 func clean(s string) string { return strings.TrimSpace(strings.ReplaceAll(s, "\x00", "")) }
