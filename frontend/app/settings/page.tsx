@@ -58,6 +58,29 @@ export default function SettingsPage() {
     setTwofa({ enabled: false, loading: false });
   };
 
+  // ── Trocar senha (real) ──────────────────────────────────────
+  const [pwdForm, setPwdForm] = useState({ current: '', next: '', confirm: '' });
+  const [pwdErr, setPwdErr]   = useState('');
+  const [pwdOk, setPwdOk]     = useState(false);
+  const [pwdSaving, setPwdSaving] = useState(false);
+
+  const changePassword = async () => {
+    setPwdErr(''); setPwdOk(false);
+    if (!pwdForm.current || !pwdForm.next) { setPwdErr('Preencha a senha atual e a nova.'); return; }
+    if (pwdForm.next !== pwdForm.confirm) { setPwdErr('A confirmação não bate com a nova senha.'); return; }
+    if (pwdForm.next.length < 8) { setPwdErr('A nova senha precisa ter pelo menos 8 caracteres.'); return; }
+    setPwdSaving(true);
+    const r = await authFetch(`${API}/api/auth/change-password`, {
+      method: 'POST', body: JSON.stringify({ current_password: pwdForm.current, new_password: pwdForm.next }),
+    });
+    const d = await r.json();
+    setPwdSaving(false);
+    if (!r.ok) { setPwdErr(d.error ?? 'Erro ao trocar senha'); return; }
+    setPwdOk(true);
+    setPwdForm({ current: '', next: '', confirm: '' });
+    setTimeout(() => setPwdOk(false), 3000);
+  };
+
   const [general, setGeneral] = useState({
     companyName:    'Spektr RMM',
     adminEmail:     'admin@spektr.io',
@@ -254,6 +277,23 @@ export default function SettingsPage() {
 
       {/* Segurança */}
       <Section title="Segurança" icon={<ShieldCheck size={14}/>} saved={false}>
+        <div className="mb-5 pb-5 border-b border-gray-800">
+          <p className="text-xs font-medium text-gray-300 mb-3">Trocar senha</p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 max-w-2xl">
+            <input type="password" placeholder="Senha atual" value={pwdForm.current}
+              onChange={e => setPwdForm(f => ({...f, current: e.target.value}))} className={inputCls}/>
+            <input type="password" placeholder="Nova senha" value={pwdForm.next}
+              onChange={e => setPwdForm(f => ({...f, next: e.target.value}))} className={inputCls}/>
+            <input type="password" placeholder="Confirmar nova senha" value={pwdForm.confirm}
+              onChange={e => setPwdForm(f => ({...f, confirm: e.target.value}))} className={inputCls}/>
+          </div>
+          {pwdErr && <p className="text-xs text-red-400 mt-2">{pwdErr}</p>}
+          {pwdOk && <p className="text-xs text-emerald-400 mt-2 flex items-center gap-1"><CheckCircle size={12}/> Senha alterada com sucesso.</p>}
+          <button onClick={changePassword} disabled={pwdSaving}
+            className="mt-3 px-3 py-1.5 text-xs bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/30 disabled:opacity-50">
+            {pwdSaving ? 'Salvando...' : 'Trocar senha'}
+          </button>
+        </div>
         {twofa.loading ? (
           <div className="flex items-center gap-2 text-sm text-gray-500"><Loader2 size={14} className="animate-spin"/> Carregando...</div>
         ) : twofa.enabled ? (
