@@ -3,6 +3,8 @@ import { useEffect, useState, useRef } from 'react';
 import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
 import * as XLSX from 'xlsx';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -48,7 +50,7 @@ export default function ReportsPage() {
   const [history, setHistory]     = useState<any[]>([]);
 
   useEffect(() => {
-    fetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
+    authFetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
   }, []);
 
   useEffect(() => { loadTab(); }, [tab, period, selectedMachine, compareIds, historyType, historyDays]);
@@ -57,24 +59,24 @@ export default function ReportsPage() {
     setLoading(true);
     try {
       if (tab === 'overview') {
-        const d = await fetch(`${API}/api/reports/overview`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/overview`).then(r => r.json());
         setOverview(d);
       } else if (tab === 'telemetry') {
         const params = new URLSearchParams({ period });
         if (selectedMachine) params.set('machine_id', selectedMachine);
-        const d = await fetch(`${API}/api/reports/telemetry?${params}`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/telemetry?${params}`).then(r => r.json());
         setTelemetry(Array.isArray(d) ? d : []);
       } else if (tab === 'inventory') {
-        const d = await fetch(`${API}/api/reports/inventory`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/inventory`).then(r => r.json());
         setInventory(Array.isArray(d) ? d : []);
       } else if (tab === 'rankings') {
-        const d = await fetch(`${API}/api/reports/rankings`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/rankings`).then(r => r.json());
         setRankings(d);
       } else if (tab === 'compare' && compareIds.length >= 2) {
-        const d = await fetch(`${API}/api/reports/compare?ids=${compareIds.join(',')}`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/compare?ids=${compareIds.join(',')}`).then(r => r.json());
         setCompare(Array.isArray(d) ? d : []);
       } else if (tab === 'history') {
-        const d = await fetch(`${API}/api/reports/history?type=${historyType}&days=${historyDays}`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/history?type=${historyType}&days=${historyDays}`).then(r => r.json());
         setHistory(Array.isArray(d) ? d : []);
       }
     } finally { setLoading(false); }
@@ -101,12 +103,92 @@ export default function ReportsPage() {
     XLSX.writeFile(wb, `${filename}_${new Date().toISOString().slice(0,10)}.xlsx`);
   };
 
-  // ── Export PDF (via print) ─────────────────────────────────────
-  const exportPDF = () => window.print();
-
   const fmt = (d: string) => d ? new Date(d).toLocaleString('pt-BR') : '—';
   const pct = (v: any) => v != null ? `${Number(v).toFixed(1)}%` : '—';
   const gb  = (mb: any) => mb ? `${(Number(mb)/1024).toFixed(1)} GB` : '—';
+
+  // ── Export PDF (jsPDF + autoTable, real generation — not window.print) ──
+  const generatePDF = (title: string, columns: string[], rows: (string|number)[][]) => {
+    const doc = new jsPDF({ orientation: columns.length > 6 ? 'landscape' : 'portrait' });
+    const pageWidth = doc.internal.pageSize.getWidth();
+    doc.setFillColor(245, 158, 11);
+    doc.rect(0, 0, pageWidth, 20, 'F');
+    doc.setTextColor(10, 15, 30);
+    doc.setFontSize(15);
+    doc.setFont('helvetica', 'bold');
+    doc.text('SPEKTR RMM', 14, 13);
+    doc.setTextColor(30, 30, 30);
+    doc.setFontSize(12);
+    doc.setFont('helvetica', 'normal');
+    doc.text(title, 14, 29);
+    doc.setFontSize(8);
+    doc.setTextColor(120);
+    doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')}`, 14, 34);
+    autoTable(doc, {
+      startY: 39,
+      head: [columns],
+      body: rows,
+      styles: { fontSize: 7.5, cellPadding: 2 },
+      headStyles: { fillColor: [30, 41, 59], textColor: 255 },
+      alternateRowStyles: { fillColor: [245, 245, 245] },
+    });
+    const slug = title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g, '_');
+    doc.save(`${slug}_${new Date().toISOString().slice(0,10)}.pdf`);
+  };
+
+  const exportPDF = () => {
+    if (tab === 'overview' && overview) {
+      generatePDF('Visão Geral', ['Indicador', 'Valor'], [
+        ['Total de máquinas', overview.machines?.total ?? 0],
+        ['Online', overview.machines?.online ?? 0],
+        ['Offline', overview.machines?.offline ?? 0],
+        ['CPU média 24h', pct(overview.telemetry?.avg_cpu)],
+        ['RAM média 24h', pct(overview.telemetry?.avg_ram)],
+        ['Alertas ativos', overview.alerts?.total ?? 0],
+        ['Deploys (7d)', overview.deploys?.total ?? 0],
+        ['Deploys com sucesso', overview.deploys?.success ?? 0],
+        ['Scripts (7d)', overview.scripts?.total ?? 0],
+        ['Scripts com sucesso', overview.scripts?.success ?? 0],
+      ]);
+    } else if (tab === 'telemetry') {
+      generatePDF('Telemetria', ['Data/Hora', 'Máquina', 'CPU %', 'RAM %'],
+        telemetry.map(row => [
+          row.hour ? String(row.hour).slice(0, 16) : '—',
+          machines.find(m => m.id === row.machine_id)?.hostname ?? row.machine_id,
+          pct(row.cpu), pct(row.ram),
+        ]));
+    } else if (tab === 'inventory') {
+      generatePDF('Inventário', ['Máquina', 'Status', 'CPU', 'Núcleos', 'RAM', 'Disco Total', 'Discos', 'Softwares', 'Agente', 'Último Acesso'],
+        inventory.map(m => [
+          m.hostname, m.status, m.cpu_name ?? '—',
+          m.cores ? `${m.cores}c/${m.logical_cores}t` : '—',
+          gb(m.ram_total_mb), m.total_disk_gb ? `${m.total_disk_gb} GB` : '—',
+          m.disk_count ?? '—', m.software_count ?? '—', `v${m.agent_version ?? '—'}`, fmt(m.last_seen),
+        ]));
+    } else if (tab === 'rankings' && rankings) {
+      const rows: (string|number)[][] = [];
+      (rankings.cpu ?? []).slice(0,5).forEach((i: any) => rows.push(['Top CPU', i.hostname, pct(i.value)]));
+      (rankings.ram ?? []).slice(0,5).forEach((i: any) => rows.push(['Top RAM', i.hostname, pct(i.value)]));
+      (rankings.disk ?? []).slice(0,5).forEach((i: any) => rows.push(['Maior Disco', i.hostname, `${Number(i.value).toFixed(1)} GB`]));
+      (rankings.software ?? []).slice(0,5).forEach((i: any) => rows.push(['Mais Softwares', i.hostname, i.value]));
+      (rankings.offline ?? []).slice(0,6).forEach((i: any) => rows.push(['Mais Tempo Offline', i.hostname, `${i.hours_offline}h`]));
+      generatePDF('Rankings', ['Categoria', 'Máquina', 'Valor'], rows);
+    } else if (tab === 'compare') {
+      generatePDF('Comparativo', ['Máquina', 'CPU', 'Núcleos', 'RAM', 'Disco', 'CPU 24h', 'RAM 24h', 'Softwares'],
+        compare.map(m => [
+          m.hostname, m.cpu_name ?? '—', m.cores ?? '—', gb(m.ram_total_mb),
+          m.total_disk_gb ? `${m.total_disk_gb} GB` : '—', pct(m.avg_cpu_24h), pct(m.avg_ram_24h), m.software_count ?? '—',
+        ]));
+    } else if (tab === 'history') {
+      if (historyType === 'deploys') {
+        generatePDF('Histórico de Deploys', ['Pacote', 'Máquina', 'Status', 'Exit', 'Início', 'Fim', 'Criado em'],
+          history.map(h => [h.name, h.hostname ?? '—', h.status, h.exit_code ?? '—', fmt(h.started_at), fmt(h.finished_at), fmt(h.created_at)]));
+      } else {
+        generatePDF('Histórico de Scripts', ['Script', 'Shell', 'Máquina', 'Status', 'Exit', 'Início'],
+          history.map(h => [h.script_name ?? 'Manual', h.shell, h.hostname ?? '—', h.status, h.exit_code ?? '—', fmt(h.started_at)]));
+      }
+    }
+  };
 
   const tabs: [ReportTab, string][] = [
     ['overview','Visão Geral'], ['telemetry','Telemetria'], ['inventory','Inventário'],
