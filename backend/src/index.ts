@@ -27,7 +27,7 @@ const JWT_SECRET     = process.env.JWT_SECRET!;
 const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // Versão do agente — sempre lida do código, não do .env (evita dessincronização)
 // Se AGENT_VERSION estiver no .env, deve ser removido para usar a versão correta
-const CODE_AGENT_VERSION = '2.50.1';
+const CODE_AGENT_VERSION = '2.50.2';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -51,6 +51,8 @@ const AGENT_EXE_PATH = process.env.AGENT_EXE_PATH ?? join(process.cwd(), 'agent-
 
 const agentSockets     = new Map<string, any>();
 const sessionCallbacks = new Map<string, any>();
+const offlineAlertTimers = new Map<string, NodeJS.Timeout>();
+const OFFLINE_ALERT_DELAY_MS = 2 * 60 * 1000; // debounce: agent restarts reconnect within ~15s normally
 
 // Mapeamento de planos EN→PT-BR (plans.slug → clients.plan ENUM)
 const PLAN_TO_PT: Record<string, string> = {
@@ -161,6 +163,67 @@ function otpEmailHtml(code: string) {
       <p style="color:#666; font-size:13px;">Válido por 5 minutos. Se não foi você, ignore este email.</p>
     </div>
   `;
+}
+
+function alertEmailHtml(title: string, lines: string[], color: string) {
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #1a1a2e;">
+      <h2 style="color:${color};">${title}</h2>
+      ${lines.map(l => `<p>${l}</p>`).join('')}
+      <p style="color:#999; font-size:12px; margin-top:16px;">Alerta automático — Spektr RMM</p>
+    </div>
+  `;
+}
+
+// Debounced: cancel if the machine reconnects before OFFLINE_ALERT_DELAY_MS
+// elapses (routine restarts/updates reconnect in ~15s and shouldn't page anyone).
+function scheduleOfflineAlert(machineId: string) {
+  const existing = offlineAlertTimers.get(machineId);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(async () => {
+    offlineAlertTimers.delete(machineId);
+    const [rows] = await db.execute(
+      `SELECT m.hostname, m.status, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
+      [machineId]
+    ) as any;
+    const m = rows[0];
+    if (!m || m.status !== 'offline' || !m.contact_email) return;
+    await sendMail(m.contact_email, `⚠️ Máquina offline: ${m.hostname}`,
+      alertEmailHtml('Máquina offline', [
+        `A máquina <strong>${m.hostname}</strong> está desconectada há mais de 2 minutos.`,
+      ], '#ef4444'));
+  }, OFFLINE_ALERT_DELAY_MS);
+  offlineAlertTimers.set(machineId, timer);
+}
+
+function cancelOfflineAlert(machineId: string) {
+  const existing = offlineAlertTimers.get(machineId);
+  if (existing) { clearTimeout(existing); offlineAlertTimers.delete(machineId); }
+}
+
+async function sendResilienceAlert(machineId: string, service: string, event: string) {
+  const [rows] = await db.execute(
+    `SELECT m.hostname, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
+    [machineId]
+  ) as any;
+  const m = rows[0];
+  if (!m?.contact_email) return;
+  if (event === 'down') {
+    await sendMail(m.contact_email, `⚠️ Serviço parado: ${service} em ${m.hostname}`,
+      alertEmailHtml('Serviço parado', [
+        `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> parou e não está configurado para reiniciar automaticamente.`,
+      ], '#ef4444'));
+  } else if (event === 'auto_restarted') {
+    await sendMail(m.contact_email, `🔄 Serviço reiniciado automaticamente: ${service} em ${m.hostname}`,
+      alertEmailHtml('Serviço reiniciado automaticamente', [
+        `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> parou e foi reiniciado automaticamente pela regra de resiliência.`,
+      ], '#f59e0b'));
+  } else if (event === 'recovered') {
+    await sendMail(m.contact_email, `✅ Serviço normalizado: ${service} em ${m.hostname}`,
+      alertEmailHtml('Serviço normalizado', [
+        `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> voltou a funcionar normalmente.`,
+      ], '#10b981'));
+  }
 }
 
 // ── Auth middleware ───────────────────────────────────────────
@@ -1350,6 +1413,7 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
         // Trigger immediate update check on agent
         setTimeout(() => { try { socket.send(JSON.stringify({ type: 'check_update' })); } catch {} }, 3000);
     agentSockets.set(machineId, socket);
+    cancelOfflineAlert(machineId);
     socket.on('message', async (raw: Buffer) => {
       try {
         const msg = JSON.parse(raw.toString());
@@ -1394,6 +1458,12 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
           }
           case 'rdp_frame': { const cb=sessionCallbacks.get(msg.payload?.session_id+':frame'); if (cb) cb(msg.payload); break; }
           case 'pong': break;
+          case 'resilience_event': {
+            const { service, event } = msg.payload ?? {};
+            app.log.info(`[RESILIENCE] ${machineId} ${service} -> ${event}`);
+            if (service && event) sendResilienceAlert(machineId, service, event).catch(() => {});
+            break;
+          }
           default: app.log.warn(`[WS] Unknown: ${msg.type}`);
         }
       } catch (err) { app.log.error(`[WS] Error: ${err}`); }
@@ -1402,6 +1472,7 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
       app.log.info(`[WS] Disconnected: ${machineId}`);
       agentSockets.delete(machineId);
       db.execute('UPDATE machines SET status=? WHERE id=?',['offline',machineId]).catch(()=>{});
+      scheduleOfflineAlert(machineId);
     });
     const ping=setInterval(()=>{ if (socket.readyState===socket.OPEN) socket.send(JSON.stringify({type:'ping'})); },30_000);
     socket.on('close',()=>clearInterval(ping));
