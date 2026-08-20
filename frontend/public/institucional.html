@@ -4,6 +4,7 @@
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
 <title>Spektr RMM — Inteligência para sua Infraestrutura de TI</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAADFklEQVRYhcXXX0hTURwH8AObbvfe3ZmUmrq7uXnX3GxTNwgqeolA/NM//+ZSa5ppqaVuvkRRmdBDGEERZT5pEIo+CCH0x+oh6MlZkdhD5YORPRToVAgDf3Hu/qRYbvdcWwd+7PHz3TmHc38/hFYst41JdNvZzjY7O95qZxfa7GpozWGhJYeFs9ksnAlUc5YKmrJU0GhTwWlcVhWcsjLQYGWgfjsDJ3FlMlCXycAJCw21ZnrBZaG8rgzqSqWNSUR/Wu2OuFK3nfW57WrA8IbhFhpqcJlpcJlpOJZB+apNVMka3ONQL/9r/HgGhQPgWg6FcPu33RdFHKpNFFSZqDkXr0pA+Mz/Aw6V25TgNCo6cIDXUnHPTlY0fhSXUeFFbXZ2Xgp+YW8cfOhNI8CVUMErfUgKjn/f92hhskcrGnfiAEYlIClnPtCSBItPDDDRzRHhR3glIFLcs4uFLwN6+Pmc9wcgwMt5BSDS2/72NifgwQAkeHm6AhAJfrd6M/hG0lcFIMHLggHE4M0OBqYfpIVwXJ/7dTB+ixPKG6iJexw07WDWxUsNCkBiH5lXXamr8L/Vy2spYfESHEAMfr0kHmYfGsLiU/e1UGulw+LFhlhAkeL1Ngam+nRh8e/Deugs3BQRXqyPBRTp2/60IxmWRtfHf4zyMHJ+a8R4kRAgAvxSbhx8Gw6/9ZM9HFSaIscPp8UCiuSr9uhiMkx0a+FdNxeqr4P+RyhYM4N6aN2tEoUfwgFIP6mfVtyHxccG6GtMEI0f1MUAIsFdmTTMDP3eAe9NDREuBCBpJjx7WJgb8d+J6X4d1GXTRPgBIQBBJ9NVtgmWnvHCm3CjIp4Y36+NAUTSyQy1JwkBXlxNkYQX4gAknQx+Zj/26qDKTEnCCzg5oFoL5RPbTLy5w8G5fWrJeIFGPodqzNS42GaiwUFLxzk55GtkXoTHJdJmQhLOySEvVXYZ4VkNj0vRx+WzhcloizAd4TEpMC5FB9fIl3NTZUWr5kMcAo9L0fjna/DgwrMaHpecRsWYk1fObxSez8nn8zSyMXzmoW0PrF/MNoN1j76ItwAAAABJRU5ErkJggg=="/>
 <link rel="preconnect" href="https://fonts.googleapis.com"/>
 <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet"/>
 <style>
@@ -230,13 +231,14 @@ nav {
 /* ── PLANS ── */
 .plans-grid {
   display: grid; grid-template-columns: repeat(4,1fr);
-  gap: 16px; margin-top: 56px; align-items: start;
+  gap: 16px; margin-top: 56px; align-items: stretch;
 }
 .plan-card {
   background: var(--bg2); border: 1px solid var(--border);
   border-radius: 20px; overflow: hidden;
   transition: transform .2s, border-color .2s;
   position: relative;
+  display: flex; flex-direction: column;
 }
 .plan-card:hover { transform: translateY(-4px); }
 .plan-card.featured {
@@ -276,7 +278,7 @@ nav {
   font-size: 12px; color: var(--amber);
   font-weight: 500; margin-top: auto;
 }
-.plan-features { padding: 0 24px 24px; border-top: 1px solid var(--border); margin-top: 0; }
+.plan-features { padding: 0 24px 24px; border-top: 1px solid var(--border); margin-top: 0; flex: 1; }
 .plan-features h4 {
   font-size: 11px; font-weight: 600; letter-spacing: 2px;
   color: var(--muted); text-transform: uppercase;

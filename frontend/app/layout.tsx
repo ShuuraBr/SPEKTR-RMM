@@ -18,8 +18,10 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'Spektr RMM',
   },
+  // Regular favicon comes from the app/icon.png file convention below
+  // (Next.js picks it up automatically) — only apple-touch-icon needs
+  // to be declared manually here.
   icons: {
-    icon: [{ url: '/icon-192.png', sizes: '192x192', type: 'image/png' }],
     apple: [{ url: '/icon-180.png', sizes: '180x180', type: 'image/png' }],
   },
 };
