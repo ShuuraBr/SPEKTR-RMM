@@ -53,7 +53,7 @@ export default function LoginPage() {
     // Cookie sem domain — acessível no mesmo hostname independente de porta
     document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
     if (data.must_change_password) { setForcedChange(data); return; }
-    if (data.lgpd_consent_required) { setNeedsConsent(data); return; }
+    if (data.consent_required) { setNeedsConsent(data); return; }
     router.push(data.user.role === 'superadmin' ? '/admin' : '/');
   };
 
@@ -84,7 +84,7 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? 'Erro ao trocar senha.'); setLoading(false); return; }
-      if (forcedChange.lgpd_consent_required) { setNeedsConsent(forcedChange); setForcedChange(null); setLoading(false); return; }
+      if (forcedChange.consent_required) { setNeedsConsent(forcedChange); setForcedChange(null); setLoading(false); return; }
       router.push(forcedChange.user.role === 'superadmin' ? '/admin' : '/');
     } catch {
       setError('Erro de conexão com o servidor.');
@@ -145,17 +145,22 @@ export default function LoginPage() {
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
           {needsConsent ? (
             <>
-              <h2 className="text-white font-semibold text-lg mb-1">Privacidade e proteção de dados</h2>
-              <p className="text-gray-400 text-xs mb-4 leading-relaxed">
+              <h2 className="text-white font-semibold text-lg mb-1">Termos de Serviço e Privacidade</h2>
+              <p className="text-gray-400 text-xs mb-3 leading-relaxed">
                 A Spektr RMM coleta e processa dados técnicos das máquinas monitoradas (inventário de hardware, telemetria,
                 software instalado) e dados de acesso dos usuários da plataforma, conforme a Lei Geral de Proteção de Dados
                 (LGPD). Esses dados são usados exclusivamente para a prestação do serviço de monitoramento contratado e
-                retidos por até 90 dias para dados de telemetria. Ao continuar, você confirma estar ciente desse
-                processamento, nos termos também previstos em contrato.
+                retidos por até 90 dias para dados de telemetria.
+              </p>
+              <p className="text-gray-400 text-xs mb-4 leading-relaxed">
+                Ao continuar, você confirma estar ciente desse processamento e concorda com os{' '}
+                <a href="/termos" target="_blank" rel="noopener noreferrer" className="text-amber-400 hover:text-amber-300 underline">
+                  Termos de Serviço
+                </a>.
               </p>
               <button onClick={handleAcceptConsent} disabled={loading}
                 className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors">
-                {loading ? 'Continuando...' : 'Li e estou ciente'}
+                {loading ? 'Continuando...' : 'Li e concordo'}
               </button>
             </>
           ) : forcedChange ? (

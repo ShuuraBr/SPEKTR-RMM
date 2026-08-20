@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS users (
   mfa_method    VARCHAR(10)  NULL     COMMENT 'totp | email | NULL (2FA off)',
   must_change_password TINYINT(1) NOT NULL DEFAULT 0 COMMENT 'Forces password change on next login (set on account creation)',
   lgpd_consent_at DATETIME(6) NULL COMMENT 'When the user accepted the LGPD data-processing banner',
+  tos_accepted_at DATETIME(6) NULL COMMENT 'When the user accepted the Terms of Service',
   last_login    DATETIME(6)  NULL,
   is_active     TINYINT(1)   NOT NULL DEFAULT 1,
   created_at    DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
