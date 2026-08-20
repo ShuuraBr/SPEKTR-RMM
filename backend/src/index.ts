@@ -1625,6 +1625,24 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
     req.raw.on('close',()=>{ sessionCallbacks.delete(sessionId+':frame'); sessionCallbacks.delete(sessionId); });
     const ka=setInterval(()=>reply.raw.write(': keepalive\n\n'),15_000); req.raw.on('close',()=>clearInterval(ka));
   });
+  // Input via WebSocket — mousemove/keydown can fire dozens of times/sec;
+  // POSTing each one (full HTTP request + JWT verify) was the main source
+  // of perceived RDP input lag. One persistent, auth-once connection
+  // forwards straight to the agent socket with no per-event overhead.
+  app.get('/api/machines/:id/rdp/input-ws/:sessionId', { websocket: true }, (socket, req: any) => {
+    const { id, sessionId } = req.params;
+    const token = (req.query as any)?.token;
+    try { verifyToken(token); } catch { socket.close(1008, 'Unauthorized'); return; }
+    socket.on('message', (raw: Buffer) => {
+      const agentSocket = agentSockets.get(id);
+      if (!agentSocket) return;
+      try {
+        const { input_type, data } = JSON.parse(raw.toString());
+        agentSocket.send(JSON.stringify({ type: 'rdp_input', payload: { session_id: sessionId, input_type, data } }));
+      } catch {}
+    });
+  });
+
   app.get('/api/machines/:id/terminal/stream/:sessionId', async (req: any, reply) => {
     const {sessionId}=req.params;
     reply.raw.writeHead(200,{'Content-Type':'text/event-stream','Cache-Control':'no-cache','Connection':'keep-alive','Access-Control-Allow-Origin':'*'});

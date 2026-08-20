@@ -23,6 +23,7 @@ export default function RDPPage() {
   const canvasRef    = useRef<HTMLCanvasElement>(null);
   const wrapRef      = useRef<HTMLDivElement>(null);
   const esRef        = useRef<EventSource|null>(null);
+  const inputWsRef   = useRef<WebSocket|null>(null);
   const sessionRef   = useRef('');
   const machineRef   = useRef('');
   const fpsRef       = useRef(0);
@@ -103,6 +104,16 @@ export default function RDPPage() {
 
       // EventSource não suporta headers — token via query param
       const token = localStorage.getItem('spektr_token') ?? '';
+
+      // Canal dedicado de input — evita 1 requisição HTTP (+ verificação de
+      // JWT) por evento de mouse/teclado, que era a principal causa de
+      // lag percebido. Autentica uma vez na conexão, depois é só stream.
+      const wsBase = API.replace(/^https:/, 'wss:').replace(/^http:/, 'ws:');
+      const inputWs = new WebSocket(
+        `${wsBase}/api/machines/${selectedId}/rdp/input-ws/${data.session_id}?token=${encodeURIComponent(token)}`
+      );
+      inputWsRef.current = inputWs;
+
       const es = new EventSource(
         `${API}/api/machines/${selectedId}/rdp/stream/${data.session_id}?token=${encodeURIComponent(token)}`
       );
@@ -153,6 +164,7 @@ export default function RDPPage() {
 
   const stopRDP = async () => {
     esRef.current?.close(); esRef.current = null;
+    inputWsRef.current?.close(); inputWsRef.current = null;
     cancelAnimationFrame(rafRef.current);
     if (sessionRef.current && machineRef.current) {
       authFetch(`${API}/api/machines/${machineRef.current}/rdp/stop`, {
@@ -202,6 +214,12 @@ export default function RDPPage() {
 
   const sendInput = useCallback((inputType: string, data: Record<string, unknown>) => {
     if (!inputEnabled || statusRef.current !== 'connected' || !sessionRef.current) return;
+    const ws = inputWsRef.current;
+    if (ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ input_type: inputType, data }));
+      return;
+    }
+    // Fallback: WS ainda conectando (raro, só na primeira fração de segundo)
     authFetch(`${API}/api/machines/${machineRef.current}/rdp/input`, {
       method: 'POST',
       body: JSON.stringify({ session_id: sessionRef.current, input_type: inputType, data }),
@@ -230,7 +248,11 @@ export default function RDPPage() {
   // lag, since every one of those competed with frame delivery on the same
   // connection budget for no visible benefit above the remote's own fps.
   const lastMoveSentRef = useRef(0);
-  const MOUSEMOVE_MIN_INTERVAL_MS = 50;
+  // Now that input rides the WS channel (no per-event HTTP+JWT overhead),
+  // this can track the capture rate (~67ms/15fps) more closely without
+  // adding real load — keeps the remote cursor from visibly lagging the
+  // local overlay once frames catch up.
+  const MOUSEMOVE_MIN_INTERVAL_MS = 33;
 
   const onMouseMove  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const { x, y } = getCanvasCoords(e);
@@ -413,17 +435,19 @@ export default function RDPPage() {
         className="relative bg-black rounded-xl overflow-hidden border border-gray-800 flex items-center justify-center"
         style={{ flex: 1, minHeight: fullscreen ? 0 : 500 }}>
 
-        {/* Custom cursor dot — follows real mouse, not the translated position */}
+        {/* Custom cursor — rendered at full local framerate (not capped by
+            the remote's ~15fps capture) so movement feels instant even
+            though the frame content itself lags slightly behind. Tip of
+            the arrow is the hotspot, so no centering transform here. */}
         {connected && inputEnabled && cursorPos.visible && (
           <div style={{
             position: 'fixed', left: cursorPos.x, top: cursorPos.y,
-            transform: 'translate(-50%,-50%)', pointerEvents: 'none', zIndex: 9999,
+            pointerEvents: 'none', zIndex: 9999,
           }}>
-            <div style={{
-              width: 12, height: 12, borderRadius: '50%',
-              background: '#F59E0B', border: '2px solid white',
-              boxShadow: '0 0 4px rgba(0,0,0,0.5)',
-            }}/>
+            <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}>
+              <path d="M2 1 L2 17 L6.5 13.2 L9.2 19.5 L11.8 18.4 L9.1 12.1 L15 12 Z"
+                fill="#F59E0B" stroke="white" strokeWidth="1.3" strokeLinejoin="round"/>
+            </svg>
           </div>
         )}
 
