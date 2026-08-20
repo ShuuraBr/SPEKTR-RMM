@@ -46,8 +46,8 @@ import (
 var defaultServer = ""
 var defaultKey = ""
 
-// Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts —
-// they drove auto-update out of sync for 7 releases when only one was updated.
+// Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
+// (Their divergence drove auto-update out of sync for 7 releases.)
 const (
 	AgentVersion     = "2.50.11"
 	TelemetryEvery   = 60 * time.Second
