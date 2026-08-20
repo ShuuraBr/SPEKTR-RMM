@@ -49,7 +49,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.11"
+	AgentVersion     = "2.50.12"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2629,6 +2629,20 @@ func collectInventory(prevHash string) *HardwareInventory {
 	inv.HashChanged = prevHash != "" && prevHash != inv.HardwareHash
 	return inv
 }
+// execTimeout runs an external command bounded by a timeout, instead of the
+// bare exec.Command(...).Output() this replaced — a single hung subprocess
+// (query/qwinsta/powershell have all been observed to hang indefinitely on
+// real machines, e.g. right after an RDP session ends) permanently froze
+// whichever goroutine called it, since none of these calls ever had a
+// timeout. telemetryLoop is single-threaded, so one hang here stopped
+// telemetry — and therefore the panel's "current user" and live agent
+// version — forever, until the service was restarted.
+func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).Output()
+}
+
 func collectCurrentUser() string {
 	// Method 1: WMI Win32_ComputerSystem.UserName
 	var r []Win32_ComputerSystem
@@ -2636,7 +2650,7 @@ func collectCurrentUser() string {
 		return clean(r[0].UserName)
 	}
 	// Method 2: "query user" — USERNAME is fields[0], strip leading >
-	out2, err2 := exec.Command("query", "user").Output()
+	out2, err2 := execTimeout(5*time.Second, "query", "user")
 	if err2 == nil {
 		lines := strings.Split(decodeWindows(out2), "\n")
 		for _, line := range lines[1:] {
@@ -2650,7 +2664,7 @@ func collectCurrentUser() string {
 		}
 	}
 	// Method 2b: "qwinsta" — SESSIONNAME is fields[0], USERNAME is fields[1]
-	out2b, err2b := exec.Command("qwinsta").Output()
+	out2b, err2b := execTimeout(5*time.Second, "qwinsta")
 	if err2b == nil {
 		lines := strings.Split(decodeWindows(out2b), "\n")
 		for _, line := range lines[1:] {
@@ -2674,7 +2688,7 @@ func collectCurrentUser() string {
 		`(Get-WmiObject -Query 'SELECT * FROM Win32_LoggedOnUser' | Select-Object -First 1 | ForEach-Object { $_.Antecedent } | ForEach-Object { ($_ -split '"')[1] }`,
 		"[System.Security.Principal.WindowsIdentity]::GetCurrent().Name",
 	} {
-		out2, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+		out2, err := execTimeout(5*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 		if err == nil {
 			u := strings.TrimSpace(decodeWindows(out2))
 			if u != "" && !strings.EqualFold(u, "null") && !strings.Contains(strings.ToUpper(u), "SYSTEM") && !strings.Contains(strings.ToUpper(u), "SERVICE") {
@@ -2691,7 +2705,7 @@ func collectLastLogins(max int) []LoginEntry {
 		Where-Object { $_.Properties[8].Value -in @(2,10,11) } |
 		Select-Object -First ` + fmt.Sprintf("%d", max) + ` |
 		ForEach-Object { "$($_.Properties[5].Value)|$($_.Properties[6].Value)|$($_.Properties[8].Value)|$($_.TimeCreated.ToString('o'))" }`
-	out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).Output()
+	out, err := execTimeout(10*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	if err != nil {
 		return nil
 	}
@@ -3310,7 +3324,12 @@ func (a *Agent) checkUpdate() {
 		return
 	}
 	base := strings.Replace(strings.Replace(strings.TrimSuffix(a.serverURL, "/ws"), "ws://", "http://", 1), "wss://", "https://", 1)
-	resp, err := http.Get(base + "/api/agent/version")
+	// http.Get uses http.DefaultClient, which has no timeout — a stuck TCP
+	// connection or unresponsive server would hang this call (and therefore
+	// updateLoop) forever, exactly like the untimed-out subprocess calls in
+	// collectCurrentUser() did for telemetryLoop.
+	httpClient := http.Client{Timeout: 15 * time.Second}
+	resp, err := httpClient.Get(base + "/api/agent/version")
 	if err != nil {
 		return
 	}
