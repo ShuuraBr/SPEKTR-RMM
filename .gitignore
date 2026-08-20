@@ -22,7 +22,9 @@ frontend/.env.local
 *.env.local
 
 # Go
-go.sum
+# go.sum is NOT ignored — it must be committed for reproducible builds.
+# Was ignored here before; CI (a fresh clone with no local module cache)
+# failed every build with "missing go.sum entry" until this was fixed.
 vendor/
 
 # OS
