@@ -487,7 +487,10 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
 
 // ── New Client Modal ──────────────────────────────────────────────────
 function NewClientModal({ plans, onClose, onCreated }: any) {
-  const [form, setForm] = useState<any>({ plan: 'basic', payment_day: 10, payment_method: 'boleto', monthly_value: 0 });
+  const [form, setForm] = useState<any>(() => {
+    const basic = plans.find((p: any) => p.slug === 'basic');
+    return { plan: 'basic', payment_day: 10, payment_method: 'boleto', monthly_value: Number(basic?.price_monthly ?? 0) };
+  });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
   const [result, setResult] = useState<any>(null);
@@ -563,13 +566,21 @@ function NewClientModal({ plans, onClose, onCreated }: any) {
           ))}
           <div>
             <p className={labelCls}>Plano</p>
-            <select className={inputCls} value={form.plan} onChange={e => setForm((f: any) => ({...f, plan: e.target.value}))}>
+            <select className={inputCls} value={form.plan} onChange={e => {
+              const slug = e.target.value;
+              // Value follows the plan for the three fixed-price tiers —
+              // only Enterprise ("sob consulta") is freely editable.
+              const selected = plans.find((p: any) => p.slug === slug);
+              setForm((f: any) => ({...f, plan: slug, monthly_value: slug === 'enterprise' ? f.monthly_value : Number(selected?.price_monthly ?? 0)}));
+            }}>
               {plans.map((p: any) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
             </select>
           </div>
           <div>
             <p className={labelCls}>Valor Mensal (R$)</p>
-            <input type="text" inputMode="decimal" className={inputCls} value={formatBRLNumber(form.monthly_value)} onChange={e => setForm((f: any) => ({...f, monthly_value: unmaskCurrencyToNumber(e.target.value)}))}/>
+            <input type="text" inputMode="decimal" className={inputCls} disabled={form.plan !== 'enterprise'}
+              value={formatBRLNumber(form.monthly_value)} onChange={e => setForm((f: any) => ({...f, monthly_value: unmaskCurrencyToNumber(e.target.value)}))}/>
+            {form.plan !== 'enterprise' && <p className="text-[10px] text-gray-600 mt-1">Definido pelo plano — só editável no Empresarial</p>}
           </div>
           <div>
             <p className={labelCls}>Dia de Vencimento</p>
