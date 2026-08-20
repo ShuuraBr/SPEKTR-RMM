@@ -304,8 +304,15 @@ export default function RDPPage() {
 
   const onMouseLeave = useCallback(() => {
     setCursorPos(p => ({ ...p, visible: false }));
-    canvasRef.current?.blur();
-    (navigator as any).keyboard?.unlock?.();
+    // Mouse/click coordinates already only ever fire while actually over
+    // the canvas — no extra gating needed there. Keyboard focus is NOT
+    // released here: normal typing means clicking to position the cursor,
+    // then moving the mouse away while still typing — blurring on every
+    // hover-exit broke exactly that (regression from an earlier version
+    // of this fix). Focus now only leaves when the browser's own default
+    // behavior moves it elsewhere (clicking a different element), which
+    // still satisfies "leaves the operator's keyboard alone once you're
+    // not interacting with the remote screen at all".
   }, []);
 
   const onMouseDown  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
