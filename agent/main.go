@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.9"
+	AgentVersion     = "2.50.10"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -791,8 +791,25 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	// Formato: [2-byte w big-endian][2-byte h big-endian][JPEG data]
 	ticker := time.NewTicker(67 * time.Millisecond) // ~15fps
 	defer ticker.Stop()
+	// Timing instrumentation: captureScreenGDI does BitBlt/StretchBlt +
+	// GetDIBits + a manual per-pixel BGRA->RGBA loop + JPEG encode, all
+	// synchronous on this one goroutine — if that whole cycle routinely
+	// takes longer than the 67ms tick, the ticker just self-throttles
+	// (Go's time.Ticker doesn't queue up backlog), which alone would cap
+	// fps well below 15 even with zero network involvement. Logged
+	// periodically to find out whether that's actually happening here.
+	var capN, capSlowN int
+	var capTotalMs, sendTotalMs float64
+	lastReport := time.Now()
 	for range ticker.C {
+		capStart := time.Now()
 		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), getScale(), getQuality())
+		capMs := float64(time.Since(capStart).Microseconds()) / 1000
+		capN++
+		capTotalMs += capMs
+		if capMs > 67 {
+			capSlowN++
+		}
 		if ferr != nil || len(frame) == 0 {
 			continue
 		}
@@ -800,7 +817,16 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 		binary.BigEndian.PutUint16(buf[0:2], uint16(w))
 		binary.BigEndian.PutUint16(buf[2:4], uint16(h))
 		copy(buf[4:], frame)
+		sendStart := time.Now()
 		sendMsg(0x01, buf)
+		sendTotalMs += float64(time.Since(sendStart).Microseconds()) / 1000
+		if time.Since(lastReport) >= 5*time.Second && capN > 0 {
+			log.Printf("[CAP] Timing: %d frames, captura média %.1fms (max-tick %d/%d lentos), envio médio %.1fms",
+				capN, capTotalMs/float64(capN), capSlowN, capN, sendTotalMs/float64(capN))
+			capN, capSlowN = 0, 0
+			capTotalMs, sendTotalMs = 0, 0
+			lastReport = time.Now()
+		}
 	}
 }
 
@@ -1296,6 +1322,14 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 			scaleMin  = 25
 			scaleStep = 25
 		)
+		// Same kind of timing instrumentation as the subprocess capture
+		// loop, but for this side: how often the helper simply had no
+		// frame ready within the 200ms wait (subprocess falling behind,
+		// or the earlier read already drained it), and how often
+		// sendDroppable actually dropped a frame (WS write lock
+		// contended by a concurrent telemetry/inventory send).
+		var helperTimeouts, droppedSends, totalTicks int
+		lastTimingReport := time.Now()
 		for {
 			select {
 			case <-sess.StopChan:
@@ -1309,6 +1343,7 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				var w, h int
 				var err error
 				var helperState *captureHelperState
+				totalTicks++
 				if hDesk != 0 {
 					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, curScale, quality)
 				} else {
@@ -1321,12 +1356,19 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 							w, h = cf.w, cf.h
 						case <-time.After(200 * time.Millisecond):
 							// Helper timeout - sem frame neste ciclo
+							helperTimeouts++
 						}
 					} else {
 						time.Sleep(50 * time.Millisecond)
 					}
 				}
-				if err != nil {
+				if time.Since(lastTimingReport) >= 5*time.Second && totalTicks > 0 {
+					log.Printf("[RDP] Timing: %d ticks, %d timeouts do helper (%.0f%%), %d envios descartados",
+						totalTicks, helperTimeouts, 100*float64(helperTimeouts)/float64(totalTicks), droppedSends)
+					totalTicks, helperTimeouts, droppedSends = 0, 0, 0
+					lastTimingReport = time.Now()
+				}
+				if err != nil || len(frame) == 0 {
 					continue
 				}
 				fw, fh := w, h
@@ -1347,6 +1389,9 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				// A dropped frame (lock contended by another concurrent
 				// send) is at least as bad a signal as a slow one — count
 				// it the same way so adaptive quality/scale still react.
+				if !sent {
+					droppedSends++
+				}
 				if !sent || time.Since(sendStart) > 55*time.Millisecond {
 					slowFrames++
 				}
