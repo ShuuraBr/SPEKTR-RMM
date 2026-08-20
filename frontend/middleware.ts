@@ -13,7 +13,8 @@ export function middleware(request: NextRequest) {
     pathname.startsWith('/favicon') ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/sw.js' ||
-    pathname.startsWith('/icon-')
+    pathname.startsWith('/icon-') ||
+    pathname === '/institucional.html'
   ) {
     return NextResponse.next();
   }
