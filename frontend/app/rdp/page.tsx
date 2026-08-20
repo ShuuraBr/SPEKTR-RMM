@@ -224,14 +224,33 @@ export default function RDPPage() {
     };
   }, []);
 
+  // Throttles mousemove POSTs to roughly the capture frame rate (~15fps on
+  // the agent side) — sending one HTTP request per raw mousemove event
+  // (which can fire 60-240x/sec) was the main source of the reported input
+  // lag, since every one of those competed with frame delivery on the same
+  // connection budget for no visible benefit above the remote's own fps.
+  const lastMoveSentRef = useRef(0);
+  const MOUSEMOVE_MIN_INTERVAL_MS = 50;
+
   const onMouseMove  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const { x, y } = getCanvasCoords(e);
     if (x < 0) { setCursorPos(p => ({ ...p, visible: false })); return; }
     setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
+    const now = performance.now();
+    if (now - lastMoveSentRef.current < MOUSEMOVE_MIN_INTERVAL_MS) return;
+    lastMoveSentRef.current = now;
     sendInput('mousemove', { x, y });
   }, [sendInput, getCanvasCoords]);
 
-  const onMouseLeave = useCallback(() => setCursorPos(p => ({ ...p, visible: false })), []);
+  // Input só é capturado enquanto o ponteiro está sobre a tela remota —
+  // ao sair, o foco volta pro operador (teclado/mouse locais voltam ao
+  // normal) em vez de ficar "preso" mandando eventos pro agente.
+  const onMouseEnter = useCallback(() => { canvasRef.current?.focus(); }, []);
+
+  const onMouseLeave = useCallback(() => {
+    setCursorPos(p => ({ ...p, visible: false }));
+    canvasRef.current?.blur();
+  }, []);
 
   const onMouseDown  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
@@ -421,6 +440,7 @@ export default function RDPPage() {
             cursor: connected && inputEnabled ? 'none' : 'default',
             imageRendering: 'pixelated',
           }}
+          onMouseEnter={onMouseEnter}
           onMouseMove={onMouseMove}
           onMouseLeave={onMouseLeave}
           onMouseDown={onMouseDown}
