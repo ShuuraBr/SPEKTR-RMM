@@ -38,7 +38,6 @@ jobs:
           go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent.exe .
 
       - name: Sign binary
-        if: ${{ secrets.AGENT_SIGNING_PFX_B64 != '' }}
         env:
           AGENT_SIGNING_PFX_B64: ${{ secrets.AGENT_SIGNING_PFX_B64 }}
         # Self-signed cert, no CA chain — this doesn't clear Windows'
@@ -46,7 +45,14 @@ jobs:
         # the first time, but it does give the file a real Authenticode
         # signature block, which matters for some AV heuristics and stops
         # every automated rebuild from silently reverting to unsigned.
+        # The secrets context can't be read directly in a step-level `if:`
+        # (GH Actions rejects that at parse time), so the skip check lives
+        # in the script instead.
         run: |
+          if [ -z "$AGENT_SIGNING_PFX_B64" ]; then
+            echo "AGENT_SIGNING_PFX_B64 not set, skipping signing."
+            exit 0
+          fi
           sudo apt-get update -qq && sudo apt-get install -y osslsigncode
           echo "$AGENT_SIGNING_PFX_B64" | base64 -d > /tmp/signing.pfx
           osslsigncode sign \
