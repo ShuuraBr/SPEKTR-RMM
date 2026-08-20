@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.5"
+	AgentVersion     = "2.50.6"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -104,6 +104,8 @@ var (
 	procGlobalAlloc                  = modKernel32.NewProc("GlobalAlloc")
 	procGlobalLock                   = modKernel32.NewProc("GlobalLock")
 	procGlobalUnlock                 = modKernel32.NewProc("GlobalUnlock")
+	procSetProcessDpiAwarenessCtx    = modUser32.NewProc("SetProcessDpiAwarenessContext")
+	procSetProcessDPIAware           = modUser32.NewProc("SetProcessDPIAware")
 )
 
 const (
@@ -1117,7 +1119,10 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{DwFlags: flags}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
 	case "keydown", "keyup":
-		vk := uint16(data["keyCode"].(float64))
+		vk := uint16(getFloat("keyCode"))
+		if vk == 0 {
+			return
+		}
 		scan, _, _ := procMapVirtualKey.Call(uintptr(vk), 0)
 		var flags uint32
 		if inputType == "keyup" {
@@ -1393,14 +1398,22 @@ func (a *Agent) stopRDPSession(sessionID string) {
 func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {
 	if v, ok := rdpSessions.Load(sessionID); ok {
 		v.(*RDPSession).MonitorIdx = monitorIdx
+	} else {
+		log.Printf("[RDP] changeRDPMonitor: sessao %s nao encontrada", sessionID)
 	}
 	// Notificar subprocess para trocar o monitor capturado
 	if v, ok := captureHelpers.Load(sessionID); ok {
 		state := v.(*captureHelperState)
 		cmd := map[string]interface{}{"monitor_idx": monitorIdx}
 		if j, err := json.Marshal(cmd); err == nil {
-			state.sendHelperCmd(0x04, j)
+			if err := state.sendHelperCmd(0x04, j); err != nil {
+				log.Printf("[RDP] changeRDPMonitor: falha ao enviar cmd ao helper: %v", err)
+			} else {
+				log.Printf("[RDP] changeRDPMonitor: monitor_idx=%d enviado ao helper session=%s", monitorIdx, sessionID)
+			}
 		}
+	} else {
+		log.Printf("[RDP] changeRDPMonitor: capture helper nao encontrado para session=%s", sessionID)
 	}
 }
 
@@ -3550,6 +3563,30 @@ func uninstallService() {
 
 // ── Main ──────────────────────────────────────────────────────
 
+// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, per winuser.h (defined as -4,
+// sign-extended to the 64-bit HANDLE width Windows expects here).
+const dpiAwarenessContextPerMonitorAwareV2 uintptr = 0xFFFFFFFFFFFFFFFC
+
+// setDpiAwareness declares this process as per-monitor DPI aware. Without
+// this, GDI screen capture (CreateDC("DISPLAY") + StretchBlt) on a
+// multi-monitor setup with per-monitor scaling silently returns the
+// primary monitor's content for every monitor — the capture "works" and
+// enumeration is correct, but switching monitors never changes what's
+// actually captured. Must be called once per process (parent service AND
+// the capture-helper subprocess each need their own call — it's a runtime
+// API call, not a manifest, so it isn't inherited across CreateProcess).
+func setDpiAwareness() {
+	if err := procSetProcessDpiAwarenessCtx.Find(); err == nil {
+		if r, _, _ := procSetProcessDpiAwarenessCtx.Call(dpiAwarenessContextPerMonitorAwareV2); r != 0 {
+			return
+		}
+	}
+	// Fallback for Windows versions older than 1703 (no per-monitor-v2 API)
+	if err := procSetProcessDPIAware.Find(); err == nil {
+		procSetProcessDPIAware.Call()
+	}
+}
+
 // safeEnumMonitors returns a default monitor without calling any desktop API.
 // EnumDisplayMonitors (user32.dll) causes SEH exceptions in Session 0 (service)
 // that cannot be caught by Go's recover(). Never call any display API here.
@@ -3558,6 +3595,7 @@ func safeEnumMonitors() []RDPMonitorInfo {
 }
 
 func main() {
+	setDpiAwareness()
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
 	// Log para arquivo — visível mesmo em serviço Windows
 	if lf, lerr := os.OpenFile(`C:\Windows\Temp\spektr_agent.log`,

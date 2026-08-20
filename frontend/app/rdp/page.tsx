@@ -120,6 +120,7 @@ export default function RDPPage() {
           if (msg.type === 'rdp_ready') {
             setS('connected', '');
             if (msg.payload?.monitors?.length) setMonitors(msg.payload.monitors);
+            requestAnimationFrame(() => canvasRef.current?.focus());
             return;
           }
           if (msg.type === 'rdp_clipboard') {
@@ -234,6 +235,10 @@ export default function RDPPage() {
 
   const onMouseDown  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    // preventDefault() above also suppresses the browser's default
+    // focus-on-click behavior, so without this the canvas can never
+    // receive keyboard focus and onKeyDown/onKeyUp never fire.
+    canvasRef.current?.focus();
     const { x, y } = getCanvasCoords(e);
     if (x < 0) return;
     sendInput('mousedown', { button: e.button === 2 ? 'right' : 'left', x, y });

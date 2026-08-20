@@ -1,15 +1,15 @@
 { 
   "FixedFileInfo": { 
-    "FileVersion": {"Major":2,"Minor":50,"Patch":5,"Build":0},
-    "ProductVersion": {"Major":2,"Minor":50,"Patch":5,"Build":0},
+    "FileVersion": {"Major":2,"Minor":50,"Patch":6,"Build":0},
+    "ProductVersion": {"Major":2,"Minor":50,"Patch":6,"Build":0},
     "FileFlagsMask":"3f","FileFlags":"00","FileOS":"040004","FileType":"01","FileSubType":"00"
   },
   "StringFileInfo": {
     "CompanyName":"Spektr RMM",
     "FileDescription":"Spektr RMM Agent",
-    "FileVersion":"2.50.5.0",
+    "FileVersion":"2.50.6.0",
     "ProductName":"Spektr RMM",
-    "ProductVersion":"2.50.5.0",
+    "ProductVersion":"2.50.6.0",
     "LegalCopyright":"Copyright 2026 Spektr RMM", 
     "OriginalFilename":"spektr-agent.exe" 
   }, 
