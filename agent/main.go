@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.7"
+	AgentVersion     = "2.50.8"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2019,15 +2019,20 @@ type HardwareInventory struct {
 
 // Telemetry snapshot
 type Telemetry struct {
-	MachineID, CurrentUser           string
-	Timestamp                        time.Time
-	CPUUsagePct, RAMUsagePct         float64
-	RAMTotalMB, RAMUsedMB            uint64
-	NetworkSentKbps, NetworkRecvKbps float64
-	DiskReadMbps, DiskWriteMbps      float64
-	DiskVolumes                      map[string]float64
-	BatteryPct                       *uint16
-	LastLogins                       []LoginEntry
+	MachineID       string             `json:"machine_id"`
+	CurrentUser     string             `json:"current_user"`
+	Timestamp       time.Time          `json:"timestamp"`
+	CPUUsagePct     float64            `json:"cpu_usage_pct"`
+	RAMUsagePct     float64            `json:"ram_usage_pct"`
+	RAMTotalMB      uint64             `json:"ram_total_mb"`
+	RAMUsedMB       uint64             `json:"ram_used_mb"`
+	NetworkSentKbps float64            `json:"net_sent_kbps"`
+	NetworkRecvKbps float64            `json:"net_recv_kbps"`
+	DiskReadMbps    float64            `json:"disk_read_mbps"`
+	DiskWriteMbps   float64            `json:"disk_write_mbps"`
+	DiskVolumes     map[string]float64 `json:"disk_usage_pct"`
+	BatteryPct      *uint16            `json:"battery_pct"`
+	LastLogins      []LoginEntry       `json:"last_logins"`
 }
 
 // GeoInfo

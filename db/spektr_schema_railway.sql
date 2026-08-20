@@ -364,8 +364,10 @@ CREATE TABLE IF NOT EXISTS telemetry (
   -- JSON for multi-drive support: {"C:": {"used_pct": 72.5, "temp_c": 38.0}}
   disk_usage        JSON         NULL,
 
-  net_upload_kbps   INT UNSIGNED NULL,
-  net_download_kbps INT UNSIGNED NULL,
+  net_sent_kbps     INT UNSIGNED NULL,
+  net_recv_kbps     INT UNSIGNED NULL,
+  disk_read_mbps    DECIMAL(10,2) NULL,
+  disk_write_mbps   DECIMAL(10,2) NULL,
   uptime_hours      INT UNSIGNED NULL,
 
   recorded_at       DATETIME(6)  NOT NULL,
