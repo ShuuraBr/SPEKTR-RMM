@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.8"
+	AgentVersion     = "2.50.9"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1335,7 +1335,7 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 					fh = 1080 * curScale / 100
 				}
 				sendStart := time.Now()
-				a.send(map[string]interface{}{
+				sent := a.sendDroppable(map[string]interface{}{
 					"type": "rdp_frame",
 					"payload": map[string]interface{}{
 						"session_id": sessionID,
@@ -1344,7 +1344,10 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 						"height":     fh,
 					},
 				})
-				if time.Since(sendStart) > 55*time.Millisecond {
+				// A dropped frame (lock contended by another concurrent
+				// send) is at least as bad a signal as a slow one — count
+				// it the same way so adaptive quality/scale still react.
+				if !sent || time.Since(sendStart) > 55*time.Millisecond {
 					slowFrames++
 				}
 				frameN++
@@ -2847,6 +2850,29 @@ func (a *Agent) send(msg interface{}) {
 	}
 	a.conn.WriteMessage(websocket.TextMessage, data)
 }
+
+// sendDroppable is send() without waiting for the shared connection lock —
+// used for RDP frames, where a message that's late is worse than a
+// message that's skipped. Every message (telemetry, inventory, RDP
+// frames, ...) goes over the same single WS connection guarded by a.mu;
+// a slow telemetry/inventory send holding that lock used to stall the
+// RDP frame goroutine for its whole duration (it's a synchronous call in
+// a straight-line per-tick loop), which is what live testing showed as
+// fps randomly collapsing to 0 despite adaptive quality/scale already
+// being at their least-demanding settings. Dropping the frame and letting
+// the next tick try again keeps the capture loop free-running instead.
+func (a *Agent) sendDroppable(msg interface{}) bool {
+	if !a.mu.TryLock() {
+		return false
+	}
+	defer a.mu.Unlock()
+	if a.conn == nil {
+		return false
+	}
+	data, _ := json.Marshal(msg)
+	return a.conn.WriteMessage(websocket.TextMessage, data) == nil
+}
+
 func (a *Agent) connect(ctx context.Context) {
 	for {
 		select {
