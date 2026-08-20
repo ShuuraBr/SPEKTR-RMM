@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { authFetch } from '@/lib/auth';
 import PlanModal from './PlanModal';
-import { Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code, BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText } from 'lucide-react';
+import { Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code, BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText, Menu, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import UpgradeModal from './UpgradeModal';
 
@@ -33,6 +33,11 @@ export default function Sidebar() {
   const [features, setFeatures] = useState<string[]>(['machines','inventory','telemetry','map']);
   const [upgradeFeature, setUpgradeFeature] = useState('');
   const [showPlanModal, setShowPlanModal] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Close the drawer on route change (link tap) so it doesn't stay open
+  // after navigating on mobile.
+  useEffect(() => { setMobileOpen(false); }, [path]);
 
   useEffect(() => {
     try {
@@ -66,11 +71,35 @@ export default function Sidebar() {
   };
 
   return (
-    <aside className="w-56 bg-gray-900 border-r border-gray-800 flex flex-col">
+    <>
+      {/* Mobile top bar — hidden on desktop, replaces the always-visible
+          sidebar with a hamburger toggle since a 224px-wide fixed sidebar
+          eats most of a phone screen otherwise. */}
+      <div className="md:hidden fixed top-0 inset-x-0 z-40 h-14 bg-gray-900 border-b border-gray-800 flex items-center justify-between px-4">
+        <span className="text-lg font-bold tracking-widest text-amber-400">SPEKTR</span>
+        <button onClick={() => setMobileOpen(true)} aria-label="Abrir menu"
+          className="p-2 -mr-2 text-gray-300 hover:text-white">
+          <Menu size={22}/>
+        </button>
+      </div>
+
+      {mobileOpen && (
+        <div className="md:hidden fixed inset-0 z-40 bg-black/60" onClick={() => setMobileOpen(false)}/>
+      )}
+
+      <aside className={`w-64 md:w-56 bg-gray-900 border-r border-gray-800 flex-col
+        fixed md:static inset-y-0 left-0 z-50 flex
+        ${!mobileOpen ? 'max-md:hidden' : ''}`}>
       {/* Logo */}
-      <div className="p-5 border-b border-gray-800">
-        <span className="text-xl font-bold tracking-widest text-amber-400">SPEKTR</span>
-        <p className="text-xs text-gray-500 mt-0.5">RMM Platform</p>
+      <div className="p-5 border-b border-gray-800 flex items-center justify-between">
+        <div>
+          <span className="text-xl font-bold tracking-widest text-amber-400">SPEKTR</span>
+          <p className="text-xs text-gray-500 mt-0.5">RMM Platform</p>
+        </div>
+        <button onClick={() => setMobileOpen(false)} aria-label="Fechar menu"
+          className="md:hidden p-1 text-gray-400 hover:text-white">
+          <X size={20}/>
+        </button>
       </div>
 
       {/* Nav */}
@@ -157,6 +186,7 @@ export default function Sidebar() {
           <LogOut size={11}/> Sair da conta
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }

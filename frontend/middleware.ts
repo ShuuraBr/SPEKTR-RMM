@@ -4,8 +4,17 @@ import type { NextRequest } from 'next/server';
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // Rotas públicas
-  if (pathname.startsWith('/login') || pathname.startsWith('/_next') || pathname.startsWith('/favicon')) {
+  // Rotas públicas — inclui os arquivos que o PWA precisa buscar sem
+  // autenticação (o service worker falha ao registrar se receber o HTML
+  // da tela de login em vez do JS/manifest reais).
+  if (
+    pathname.startsWith('/login') ||
+    pathname.startsWith('/_next') ||
+    pathname.startsWith('/favicon') ||
+    pathname === '/manifest.webmanifest' ||
+    pathname === '/sw.js' ||
+    pathname.startsWith('/icon-')
+  ) {
     return NextResponse.next();
   }
 
