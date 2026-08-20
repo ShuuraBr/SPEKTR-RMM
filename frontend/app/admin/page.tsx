@@ -10,6 +10,7 @@ import {
   Wifi, WifiOff, Pencil, Trash2, ArrowLeft,
 } from 'lucide-react';
 import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
+import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -174,11 +175,17 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
     setAddingUser(false);
   };
 
-  const removeClient = async () => {
-    if (!confirm(`Remover o cliente "${data?.name}"? Ele será desativado — máquinas param de faturar e o acesso é bloqueado, mas o histórico é preservado.`)) return;
+  const [confirmToggle, setConfirmToggle] = useState(false);
+  const toggleActive = async () => {
+    setConfirmToggle(false);
     try {
-      await apiFetch(`/api/admin/clients/${clientId}`, { method: 'DELETE' });
-      onUpdated(); onClose();
+      if (data?.is_active) {
+        await apiFetch(`/api/admin/clients/${clientId}`, { method: 'DELETE' });
+        onUpdated(); onClose();
+      } else {
+        await apiFetch(`/api/admin/clients/${clientId}`, { method: 'PATCH', body: JSON.stringify({ ...data, is_active: 1 }) });
+        onUpdated(); load();
+      }
     } catch (e: any) { setMsg(e.message); }
   };
 
@@ -259,9 +266,13 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                       </button>
                     </div>
                   : <div className="flex gap-2">
-                      <button onClick={removeClient} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-400 border border-red-500/30 rounded-lg hover:bg-red-500/10">
-                        <Trash2 size={12}/> Remover
-                      </button>
+                      {data.is_active
+                        ? <button onClick={() => setConfirmToggle(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-400 border border-red-500/30 rounded-lg hover:bg-red-500/10">
+                            <Trash2 size={12}/> Remover
+                          </button>
+                        : <button onClick={() => setConfirmToggle(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-emerald-400 border border-emerald-500/30 rounded-lg hover:bg-emerald-500/10">
+                            <RefreshCw size={12}/> Reativar
+                          </button>}
                       <button onClick={() => setEditing(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/10">
                         <Pencil size={12}/> Editar
                       </button>
@@ -563,6 +574,18 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
         onClose={() => setShowDownload(false)}
       />
     )}
+
+    <ConfirmDialog
+      open={confirmToggle}
+      danger={!!data?.is_active}
+      title={data?.is_active ? 'Remover cliente' : 'Reativar cliente'}
+      message={data?.is_active
+        ? `Remover o cliente "${data?.name}"? Ele será desativado — máquinas param de faturar e o acesso é bloqueado, mas o histórico é preservado.`
+        : `Reativar o cliente "${data?.name}"? Máquinas voltam a conectar e o acesso é liberado normalmente.`}
+      confirmLabel={data?.is_active ? 'Remover' : 'Reativar'}
+      onConfirm={toggleActive}
+      onCancel={() => setConfirmToggle(false)}
+    />
     </>
   );
 }
