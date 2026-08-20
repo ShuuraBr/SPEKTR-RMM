@@ -12,7 +12,11 @@ function authFetch(url: string, opts: RequestInit = {}) {
   return fetch(url, {
     ...opts,
     headers: {
-      'Content-Type': 'application/json',
+      // Content-Type: application/json with no body (PATCH/DELETE calls that
+      // send nothing) makes Fastify reject the request with 400
+      // FST_ERR_CTP_EMPTY_JSON_BODY before the route handler ever runs —
+      // only set it when there's actually a body.
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(opts.headers ?? {}),
     },

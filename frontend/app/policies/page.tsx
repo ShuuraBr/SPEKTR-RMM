@@ -9,10 +9,12 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 function authFetch(url: string, opts: RequestInit = {}) {
   const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
+  // Content-Type: application/json with no body (the DELETE below sends
+  // none) makes Fastify reject with 400 before the route handler runs.
   return fetch(url, {
     ...opts,
     headers: {
-      'Content-Type': 'application/json',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(opts.headers ?? {}),
     },

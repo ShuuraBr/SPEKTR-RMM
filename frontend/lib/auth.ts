@@ -16,10 +16,14 @@ export function getToken(): string | null {
   return null;
 }
 
-export function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+// Content-Type: application/json with no body (bodyless PATCH/DELETE calls,
+// e.g. restore/reactivate/kill actions) makes Fastify reject the request
+// with 400 FST_ERR_CTP_EMPTY_JSON_BODY before the route handler ever runs —
+// only set it when there's actually a body being sent.
+export function authHeaders(extra: Record<string, string> = {}, hasBody = false): Record<string, string> {
   const token = getToken();
   return {
-    'Content-Type': 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
     ...extra,
   };
@@ -31,7 +35,7 @@ export async function authFetch(path: string, opts: RequestInit = {}): Promise<R
   return fetch(url, {
     ...opts,
     headers: {
-      'Content-Type': 'application/json',
+      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(opts.headers ?? {}),
     },

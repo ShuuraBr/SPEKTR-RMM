@@ -29,12 +29,16 @@ function authFetch(url: string, opts: RequestInit = {}) {
 // ────────────────────────────────────────────────────────────
 
 // ── helpers ──────────────────────────────────────────────────────────
-function authHeaders() {
+// Content-Type: application/json with no body (bodyless PATCH/DELETE calls,
+// e.g. remove/reactivate) makes Fastify reject with 400
+// FST_ERR_CTP_EMPTY_JSON_BODY before the route handler ever runs — only
+// set it when there's actually a body being sent.
+function authHeaders(hasBody: boolean) {
   const t = localStorage.getItem('spektr_token');
-  return { 'Content-Type': 'application/json', ...(t ? { Authorization: `Bearer ${t}` } : {}) };
+  return { ...(hasBody ? { 'Content-Type': 'application/json' } : {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) };
 }
 async function apiFetch(path: string, opts?: RequestInit) {
-  const r = await fetch(`${API}${path}`, { ...opts, headers: { ...authHeaders(), ...(opts?.headers ?? {}) } });
+  const r = await fetch(`${API}${path}`, { ...opts, headers: { ...authHeaders(!!opts?.body), ...(opts?.headers ?? {}) } });
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
