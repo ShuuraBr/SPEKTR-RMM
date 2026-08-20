@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.6"
+	AgentVersion     = "2.50.7"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -690,6 +690,9 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	var curQuality int64 = 85
 	getQuality := func() int { return int(atomic.LoadInt64(&curQuality)) }
 	setQuality := func(v int) { atomic.StoreInt64(&curQuality, int64(v)) }
+	var curScaleVal int64 = int64(scalePercent)
+	getScale := func() int { return int(atomic.LoadInt64(&curScaleVal)) }
+	setScale := func(v int) { atomic.StoreInt64(&curScaleVal, int64(v)) }
 
 	// sendMsg envia uma mensagem com prefixo de tipo ao serviço
 	sendMsg := func(msgType byte, data []byte) {
@@ -738,7 +741,7 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 				if json.Unmarshal(buf, &cmd) == nil {
 					sess := &RDPSession{
 						MonitorIdx: getCurMonitor(),
-						Scale:      scalePercent,
+						Scale:      getScale(),
 						Monitors:   mons,
 					}
 					if mode == "silent" {
@@ -772,6 +775,14 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 				sendMsg(0x07, []byte(text))
 			case 0x08: // Escrever texto no clipboard (Session 1)
 				setClipboardText(string(buf))
+			case 0x09: // Ajuste de escala de captura (adaptativo por banda, decidido pelo serviço)
+				var cmd struct {
+					Scale int `json:"scale"`
+				}
+				if json.Unmarshal(buf, &cmd) == nil && cmd.Scale > 0 {
+					setScale(cmd.Scale)
+					log.Printf("[CAP] Escala ajustada para %d%%", cmd.Scale)
+				}
 			}
 		}
 	}()
@@ -781,7 +792,7 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	ticker := time.NewTicker(67 * time.Millisecond) // ~15fps
 	defer ticker.Stop()
 	for range ticker.C {
-		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), scalePercent, getQuality())
+		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), getScale(), getQuality())
 		if ferr != nil || len(frame) == 0 {
 			continue
 		}
@@ -1274,6 +1285,17 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 		)
 		frameN := 0
 		slowFrames := 0
+		// Second adaptive tier: once quality has already bottomed out at
+		// qualityMin and frames are still arriving slowly, there's no more
+		// room in the quality lever — drop capture resolution too. origScale
+		// is the ceiling (what the operator picked at connect time);
+		// curScale only ever recovers back up to it, never past.
+		origScale := sess.Scale
+		curScale := sess.Scale
+		const (
+			scaleMin  = 25
+			scaleStep = 25
+		)
 		for {
 			select {
 			case <-sess.StopChan:
@@ -1288,7 +1310,7 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				var err error
 				var helperState *captureHelperState
 				if hDesk != 0 {
-					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, sess.Scale, quality)
+					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, curScale, quality)
 				} else {
 					// Authorized mode: try helper subprocess first, then fallback
 					if v, ok := captureHelpers.Load(sessionID); ok {
@@ -1309,8 +1331,8 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				}
 				fw, fh := w, h
 				if fw == 0 || fh == 0 {
-					fw = 1920 * sess.Scale / 100
-					fh = 1080 * sess.Scale / 100
+					fw = 1920 * curScale / 100
+					fh = 1080 * curScale / 100
 				}
 				sendStart := time.Now()
 				a.send(map[string]interface{}{
@@ -1347,6 +1369,30 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 							}
 						}
 						log.Printf("[RDP] Qualidade JPEG ajustada: %d -> %d (banda)", quality, newQuality)
+					}
+					// Segundo nível: qualidade já no piso e ainda lento —
+					// reduz a resolução de captura. Só recupera de volta até
+					// origScale (o que o operador pediu), nunca além.
+					newScale := curScale
+					if slowFrames > windowSize/2 && quality <= qualityMin && curScale > scaleMin {
+						newScale = curScale - scaleStep
+						if newScale < scaleMin {
+							newScale = scaleMin
+						}
+					} else if slowFrames == 0 && quality >= qualityMax && curScale < origScale {
+						newScale = curScale + scaleStep
+						if newScale > origScale {
+							newScale = origScale
+						}
+					}
+					if newScale != curScale {
+						if helperState != nil {
+							if j, jerr := json.Marshal(map[string]int{"scale": newScale}); jerr == nil {
+								helperState.sendHelperCmd(0x09, j)
+							}
+						}
+						log.Printf("[RDP] Escala de captura ajustada: %d%% -> %d%% (banda)", curScale, newScale)
+						curScale = newScale
 					}
 					frameN, slowFrames = 0, 0
 				}

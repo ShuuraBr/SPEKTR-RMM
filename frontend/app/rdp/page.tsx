@@ -52,6 +52,29 @@ export default function RDPPage() {
     statusRef.current = s; setStatus(s); if (msg) setStatusMsg(msg);
   };
 
+  // Toggle real browser fullscreen (Fullscreen API) instead of a CSS-only
+  // overlay — the Keyboard Lock API below (which is what lets OS-reserved
+  // keys like the Windows key reach the remote machine instead of the
+  // operator's own OS) only works while document.fullscreenElement is
+  // actually set; CSS "fake fullscreen" never satisfies that.
+  const toggleFullscreen = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      wrapRef.current?.requestFullscreen().catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const isFs = document.fullscreenElement === wrapRef.current;
+      setFullscreen(isFs);
+      if (!isFs) (navigator as any).keyboard?.unlock?.();
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
   // Warn before unload if session active
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -267,11 +290,22 @@ export default function RDPPage() {
   // Input só é capturado enquanto o ponteiro está sobre a tela remota —
   // ao sair, o foco volta pro operador (teclado/mouse locais voltam ao
   // normal) em vez de ficar "preso" mandando eventos pro agente.
-  const onMouseEnter = useCallback(() => { canvasRef.current?.focus(); }, []);
+  const onMouseEnter = useCallback(() => {
+    canvasRef.current?.focus();
+    // Reserved OS shortcuts (Windows key, Alt+Tab, etc.) only route to the
+    // remote machine instead of the operator's own OS while both (a) the
+    // page is genuinely fullscreen and (b) keyboard.lock() has been
+    // granted — outside fullscreen this call rejects harmlessly and those
+    // keys keep going to the local OS as before.
+    if (document.fullscreenElement) {
+      (navigator as any).keyboard?.lock?.().catch(() => {});
+    }
+  }, []);
 
   const onMouseLeave = useCallback(() => {
     setCursorPos(p => ({ ...p, visible: false }));
     canvasRef.current?.blur();
+    (navigator as any).keyboard?.unlock?.();
   }, []);
 
   const onMouseDown  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -323,7 +357,7 @@ export default function RDPPage() {
               {frameW > 0 && <span className="text-gray-600">{frameW}×{frameH}</span>}
             </div>
           )}
-          <button onClick={() => setFullscreen(v => !v)}
+          <button onClick={toggleFullscreen}
             className="p-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-gray-400 hover:text-white transition-colors">
             {fullscreen ? <Minimize2 size={14}/> : <Maximize2 size={14}/>}
           </button>
