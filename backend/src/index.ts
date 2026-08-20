@@ -27,9 +27,13 @@ const db: Pool = createPool({
 const n = (v: any): any => (v === undefined || v === '' ? null : v);
 const JWT_SECRET     = process.env.JWT_SECRET!;
 const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
-// Versão do agente — sempre lida do código, não do .env (evita dessincronização)
-// Se AGENT_VERSION estiver no .env, deve ser removido para usar a versão correta
-const CODE_AGENT_VERSION = '2.50.4';
+// Versão do agente — sempre lida do código, não do .env (evita dessincronização).
+// Se AGENT_VERSION estiver no .env, deve ser removido para usar a versão correta.
+// IMPORTANTE: bump manual — ficou parada em '2.50.4' por 7 versões (real chegou
+// a 2.50.11) sem ninguém notar, porque nada quebra visivelmente: os agentes só
+// silenciosamente param de se auto-atualizar (comparação de versão nunca bate
+// do jeito certo). Sempre atualizar junto com AgentVersion em agent/main.go.
+const CODE_AGENT_VERSION = '2.50.11';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
