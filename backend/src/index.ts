@@ -46,6 +46,24 @@ const PLAN_FEATURES: Record<string, string[]> = {
   'Enterprise':    ['machines','inventory','telemetry','map','terminal','deploy','scripts','patches','usb','rdp','ai','reports','audit','processes','resilience'],
   'default':       ['machines','inventory','telemetry','map'],
 };
+// clients.plan stores the plans.slug value ('basic'/'intermediate'/
+// 'premium'/'enterprise', set by the admin's plan <select>, which is
+// populated directly from plans.slug) — normalizes that (or a legacy
+// accented Portuguese value) into the PLAN_FEATURES key. Used by both
+// finishLogin() and GET /api/auth/me; used to live duplicated in each
+// with 'enterprise' missing from the checks entirely, so every
+// Enterprise/Empresarial client silently fell through to 'Básico'
+// (the *least* privileged plan) for actual feature access — the badge
+// elsewhere displayed "Empresarial" correctly since that's a separate
+// lookup table, so this only showed up as broken access, never as a
+// wrong label.
+function resolvePlanSlug(rawPlan: string | null | undefined): string {
+  const p = (rawPlan ?? '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  if (p === 'premium') return 'Premium';
+  if (p.startsWith('interm')) return 'Intermediário';
+  if (p.startsWith('enterprise') || p.startsWith('empresarial')) return 'Enterprise';
+  return 'Básico';
+}
 // Hostinger only deploys the contents of backend/ (as cwd) — no sibling
 // agent/ folder exists at runtime — so the binary has to live inside
 // backend/ itself, not one level up in the monorepo.
@@ -99,8 +117,7 @@ async function finishLogin(user: any) {
     if (clients.length) { client = clients[0]; plan = { slug: client.plan, max_devices: client.max_devices }; }
   }
   const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
-  const rawSlug = (client?.plan ?? '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'');
-  const planSlug: string = rawSlug === 'premium' ? 'Premium' : rawSlug.startsWith('interm') ? 'Intermediário' : 'Básico';
+  const planSlug: string = resolvePlanSlug(client?.plan);
   const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
   const isSuperAdmin = user.role === 'superadmin';
   return {
@@ -108,7 +125,12 @@ async function finishLogin(user: any) {
     user: { id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id, plan: planSlug, features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v,i,a)=>a.indexOf(v)===i) : features },
     client, plan,
     must_change_password: !!user.must_change_password,
-    lgpd_consent_required: !user.lgpd_consent_at,
+    // One combined gate for both the LGPD data-processing notice and
+    // Terms of Service acceptance — shown as a single screen. Existing
+    // users who already accepted the LGPD banner before ToS tracking
+    // existed will still have tos_accepted_at NULL, so they're correctly
+    // re-prompted once when this ships.
+    consent_required: !user.lgpd_consent_at || !user.tos_accepted_at,
   };
 }
 
@@ -431,13 +453,7 @@ async function main() {
     ) as any;
     const u = rows[0];
     if (!u) return null;
-    const rawPlan: string = u.plan ?? '';
-    const plan: string = (() => {
-      const p = rawPlan.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
-      if (p === 'premium') return 'Premium';
-      if (p === 'intermediario' || p.startsWith('interm')) return 'Intermediário';
-      return 'Básico';
-    })();
+    const plan: string = resolvePlanSlug(u.plan);
     const features: string[] = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
     return { ...u, plan, features };
   });
@@ -529,7 +545,7 @@ async function main() {
   // LGPD — consentimento, exportação de dados
   // ══════════════════════════════════════════════════════════════
   app.post('/api/auth/consent', { preHandler: requireAuth }, async (req: any) => {
-    await db.execute('UPDATE users SET lgpd_consent_at=NOW() WHERE id=?', [req.user.id]);
+    await db.execute('UPDATE users SET lgpd_consent_at=NOW(), tos_accepted_at=NOW() WHERE id=?', [req.user.id]);
     return { ok: true };
   });
 
@@ -537,7 +553,7 @@ async function main() {
   // that's tied to this specific user's identity.
   app.get('/api/auth/me/export', { preHandler: requireAuth }, async (req: any) => {
     const [users] = await db.execute(
-      `SELECT id,email,name,role,client_id,mfa_method,last_login,created_at,lgpd_consent_at FROM users WHERE id=?`,
+      `SELECT id,email,name,role,client_id,mfa_method,last_login,created_at,lgpd_consent_at,tos_accepted_at FROM users WHERE id=?`,
       [req.user.id]
     ) as any;
     const [auditEntries] = await db.execute(
