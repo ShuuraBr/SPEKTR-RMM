@@ -2070,6 +2070,7 @@ type HardwareInventory struct {
 // Telemetry snapshot
 type Telemetry struct {
 	MachineID       string             `json:"machine_id"`
+	AgentVersion    string             `json:"agent_version"`
 	CurrentUser     string             `json:"current_user"`
 	Timestamp       time.Time          `json:"timestamp"`
 	CPUUsagePct     float64            `json:"cpu_usage_pct"`
@@ -2728,7 +2729,7 @@ func collectLastLogins(max int) []LoginEntry {
 }
 
 func collectTelemetry(machineID string) Telemetry {
-	tel := Telemetry{MachineID: machineID, Timestamp: time.Now().UTC(), DiskVolumes: make(map[string]float64)}
+	tel := Telemetry{MachineID: machineID, AgentVersion: AgentVersion, Timestamp: time.Now().UTC(), DiskVolumes: make(map[string]float64)}
 	var procs []Win32_PerfFormattedData_PerfOS_Processor
 	if wmi.Query(`SELECT Name,PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'`, &procs) == nil && len(procs) > 0 {
 		tel.CPUUsagePct = float64(procs[0].PercentProcessorTime)

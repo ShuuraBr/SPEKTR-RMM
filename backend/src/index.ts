@@ -283,7 +283,8 @@ async function saveInventory(machineId: string, inv: any, clientId: string) {
       previous_hash=hardware_hash,
       hardware_hash=IF(VALUES(hardware_hash) IS NOT NULL AND VALUES(hardware_hash)!='',VALUES(hardware_hash),hardware_hash),
       hash_changed_at=IF(hardware_hash!=VALUES(hardware_hash),NOW(),hash_changed_at),
-      agent_version=VALUES(agent_version),last_seen=NOW(),status=\'online\'
+      agent_version=VALUES(agent_version),last_seen=NOW(),status=\'online\',
+      agent_update_target=CASE WHEN agent_update_target=VALUES(agent_version) THEN NULL ELSE agent_update_target END
   `, [machineId,clientId,n(inv.hostname)??machineId.split('-').slice(0,-1).join('-'),n(inv.os),n(inv.os_version),n(inv.os_arch),
       n(inv.cpu?.name),n(inv.total_ram_mb),n(inv.hardware_hash)??'',
       n(inv.prev_hash)??'',inv.hash_changed?now:null,n(inv.agent_version)]);
@@ -360,11 +361,20 @@ async function saveTelemetry(machineId: string, tel: any) {
   // Atualiza usuário logado e histórico de logins
   const cu = tel.current_user ?? null;
   const ll = tel.last_logins?.length ? JSON.stringify(tel.last_logins) : null;
+  // agent_version só vinha do inventário completo (a cada 6h), então o painel
+  // podia ficar mostrando a versão antiga por até 6h depois de um auto-update
+  // real ter acontecido. Telemetria roda a cada ~60s, então usá-la pra isso
+  // também deixa o painel muito mais próximo do tempo real — e junto, limpa
+  // agent_update_target assim que a versão reportada bate com o alvo, o que
+  // é o sinal de "terminou de atualizar".
+  const av = tel.agent_version ?? null;
   // Upsert básico para garantir que a máquina existe mesmo antes do inventário
   await db.execute(
-    `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status) VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online')
-     ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online', \`current_user\`=?, last_logins=?`,
-    [machineId, machineId, cu, ll]
+    `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status, agent_version) VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online', ?)
+     ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online', \`current_user\`=?, last_logins=?,
+       agent_version=COALESCE(?, agent_version),
+       agent_update_target=CASE WHEN agent_update_target=? THEN NULL ELSE agent_update_target END`,
+    [machineId, machineId, av, cu, ll, av, av]
   );
 }
 
@@ -1636,7 +1646,7 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
         switch (msg.type) {
           case 'inventory': await saveInventory(machineId, msg.payload, clientId); app.log.info(`[INV] ${machineId}`); break;
           case 'agent_update_available':
-            await db.execute('UPDATE machines SET agent_version=? WHERE id=?', [msg.payload?.current ?? '', machineId]);
+            await db.execute('UPDATE machines SET agent_version=?, agent_update_target=? WHERE id=?', [msg.payload?.current ?? '', msg.payload?.latest ?? null, machineId]);
             app.log.info(`[UPDATE_AVAIL] ${machineId}: ${msg.payload?.current} -> ${msg.payload?.latest}`);
             break;
           case 'telemetry': await saveTelemetry(machineId, msg.payload); break;

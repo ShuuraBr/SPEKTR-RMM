@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key } from 'lucide-react';
+import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
@@ -137,6 +137,12 @@ export default function InventoryPage() {
               <Field label="BIOS"          value={bios?.version}/>
               <Field label="Serial BIOS"   value={bios?.serial_number || baseboard?.serial_number || 'N/D'}/>
               <Field label="Agente"        value={machine.agent_version}/>
+              {machine.agent_update_target && (
+                <div className="text-xs py-0.5 col-span-2 text-amber-400 flex items-center gap-1.5">
+                  <RefreshCw size={11} className="animate-spin"/>
+                  Atualizando para {machine.agent_update_target}…
+                </div>
+              )}
               <Field label="Usuário atual" value={machine.current_user || '— ninguém logado'} span/>
             </Grid2>
           </Card>
