@@ -18,10 +18,15 @@ export const metadata: Metadata = {
     statusBarStyle: 'black-translucent',
     title: 'Spektr RMM',
   },
-  // Regular favicon comes from the app/icon.png file convention below
-  // (Next.js picks it up automatically) — only apple-touch-icon needs
-  // to be declared manually here.
+  // A plain static file in public/, not the app/icon.png convention —
+  // that route generates favicon.ico by converting the PNG at request
+  // time (needs sharp's native binary), which produced a generic
+  // black-circle-white-triangle placeholder in production on Hostinger
+  // instead of the actual icon. Same class of native-binding issue that
+  // forced Turbopack off for the production build. A pre-made static
+  // PNG needs no server-side conversion at all.
   icons: {
+    icon: [{ url: '/favicon.png', type: 'image/png' }],
     apple: [{ url: '/icon-180.png', sizes: '180x180', type: 'image/png' }],
   },
 };
