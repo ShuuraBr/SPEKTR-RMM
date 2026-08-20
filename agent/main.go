@@ -49,7 +49,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.12"
+	AgentVersion     = "2.50.13"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3413,26 +3413,22 @@ func (a *Agent) doUpdate(url string) {
 		return
 	}
 
-	// ── 3. Executar o .bat em background com permissões elevadas ──
-	psScript := fmt.Sprintf(
-		`Start-Process cmd.exe -ArgumentList '/c "%s" "%s" "%s"' -Verb RunAs -WindowStyle Hidden`,
-		batchPath, tmpExe, exePath,
-	)
-	cmd := exec.Command("powershell.exe",
-		"-NonInteractive", "-WindowStyle", "Hidden",
-		"-Command", psScript,
-	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000} // CREATE_NO_WINDOW
+	// ── 3. Executar o .bat em background ──
+	// -Verb RunAs pedia elevação UAC — mas o serviço já roda como LocalSystem
+	// (o nível de privilégio mais alto do Windows) e não tem desktop
+	// interativo pra exibir o prompt de consentimento, então a chamada
+	// travava ou falhava silenciosamente sem nunca rodar o .bat. É por isso
+	// que updates vinham baixando o binário mas nunca trocando de fato —
+	// confirmado no log: "Script de atualização iniciado" seguido de nada,
+	// repetidas vezes. LocalSystem já pode parar o serviço e copiar o
+	// arquivo sem elevação nenhuma.
+	cmd := exec.Command("cmd.exe", "/c", batchPath, tmpExe, exePath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000200 | 0x08000000} // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 	if startErr := cmd.Start(); startErr != nil {
-		// Fallback: tentar direto sem RunAs (pode funcionar se serviço já tem admin)
-		log.Printf("[UPDATE] PowerShell RunAs falhou (%v), tentando fallback direto", startErr)
-		fallback := exec.Command("cmd.exe", "/c", "start", "/min", "/b",
-			batchPath, tmpExe, exePath)
-		fallback.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x08000000}
-		fallback.Start()
-	} else {
-		cmd.Process.Release()
+		log.Printf("[UPDATE] Falha ao iniciar script de atualização: %v", startErr)
+		return
 	}
+	cmd.Process.Release()
 
 	log.Printf("[UPDATE] Script de atualização iniciado — encerrando serviço para reinício")
 	os.Exit(0)
