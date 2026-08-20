@@ -47,7 +47,7 @@ var defaultServer = ""
 var defaultKey = ""
 
 const (
-	AgentVersion     = "2.50.10"
+	AgentVersion     = "2.50.11"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2410,6 +2410,25 @@ func queryPrinters() []PrinterInfo {
 	}
 	return out
 }
+// Processos cujo kill trava/derruba a máquina inteira (BSOD ou logoff
+// forçado sem recuperação remota possível) — bem diferente de algo como
+// explorer.exe, que só derruba a área de trabalho e é recuperável via
+// Task Manager. Ver incidente: kill em processo causou tela preta.
+var protectedProcessNames = map[string]bool{
+	"csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
+	"services.exe": true, "lsass.exe": true, "smss.exe": true,
+	"system": true, "spektr-agent.exe": true,
+}
+
+func processNameByPID(pid int) string {
+	var procs []struct{ Name string }
+	wmi.Query(fmt.Sprintf(`SELECT Name FROM Win32_Process WHERE ProcessId=%d`, pid), &procs)
+	if len(procs) > 0 {
+		return procs[0].Name
+	}
+	return ""
+}
+
 func querySoftware() []SoftwareEntry {
 	type rq struct {
 		hive registry.Key
@@ -3144,8 +3163,18 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 			json.Unmarshal(cmd["payload"], &kreq)
 			go func() {
 				var success bool
-				if p, err := os.FindProcess(kreq.PID); err == nil {
+				var reason string
+				if kreq.PID == os.Getpid() {
+					reason = "protected"
+				} else if name := processNameByPID(kreq.PID); protectedProcessNames[strings.ToLower(name)] {
+					reason = "protected"
+				} else if p, err := os.FindProcess(kreq.PID); err == nil {
 					success = p.Kill() == nil
+					if !success {
+						reason = "failed"
+					}
+				} else {
+					reason = "not_found"
 				}
 				a.send(map[string]interface{}{
 					"type": "kill_ack",
@@ -3153,6 +3182,7 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 						"req_id":  kreq.ReqID,
 						"pid":     kreq.PID,
 						"success": success,
+						"reason":  reason,
 					},
 				})
 			}()

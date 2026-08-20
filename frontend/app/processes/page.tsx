@@ -34,11 +34,21 @@ export default function ProcessesPage() {
   useEffect(()=>{refresh();},[refresh]);
 
   const [confirmKillPid, setConfirmKillPid] = useState<number | null>(null);
+  const [killMsg, setKillMsg] = useState('');
+  const REASON_LABEL: Record<string,string> = {
+    protected: 'Processo protegido — encerrá-lo travaria a máquina inteira.',
+    not_found: 'Processo não encontrado (já foi encerrado?).',
+    failed: 'Falha ao encerrar o processo.',
+  };
   const kill=async(pid:number)=>{
-    setConfirmKillPid(null);
+    setConfirmKillPid(null); setKillMsg('');
     setKilling(p=>new Set(p).add(pid));
-    try{await authFetch(`${API}/api/machines/${sel}/processes/${pid}`,{method:'DELETE'});setTimeout(refresh,1200);}
-    finally{setKilling(p=>{const s=new Set(p);s.delete(pid);return s;});}
+    try{
+      const r = await authFetch(`${API}/api/machines/${sel}/processes/${pid}`,{method:'DELETE'});
+      const d = await r.json();
+      if (!d.success && d.reason) setKillMsg(REASON_LABEL[d.reason] ?? 'Não foi possível encerrar o processo.');
+      setTimeout(refresh,1200);
+    } finally{setKilling(p=>{const s=new Set(p);s.delete(pid);return s;});}
   };
 
   const toggleSort=(k:keyof Process)=>{
@@ -83,9 +93,15 @@ export default function ProcessesPage() {
         </div>
       </div>
       {sel&&!loading&&<div className="text-sm text-gray-400">
-        <span className="text-white font-medium">{filtered.length}</span> processos · 
+        <span className="text-white font-medium">{filtered.length}</span> processos ·
         <span className="text-white font-medium ml-1">{(filtered.reduce((s,p)=>s+p.mem_mb,0)/1024).toFixed(1)}</span> GB RAM
       </div>}
+      {killMsg && (
+        <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg px-4 py-2.5 text-sm text-amber-400 flex items-center justify-between">
+          {killMsg}
+          <button onClick={()=>setKillMsg('')} className="text-amber-400/60 hover:text-amber-400"><X size={14}/></button>
+        </div>
+      )}
       <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-auto">
         <table className="w-full text-sm min-w-[640px]">
           <thead className="border-b border-gray-800"><tr>
