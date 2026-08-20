@@ -152,6 +152,28 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
     } catch (e: any) { setMsg(e.message); }
   };
 
+  const [showAddUser, setShowAddUser] = useState(false);
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'admin' });
+  const [addingUser, setAddingUser] = useState(false);
+  const [createdCreds, setCreatedCreds] = useState<{email:string;password:string}|null>(null);
+
+  const addUser = async () => {
+    if (!newUser.email || !newUser.name) return;
+    setAddingUser(true);
+    try {
+      const password = newUser.password || `Spektr${Math.random().toString(36).slice(2,8)}@${new Date().getFullYear()}`;
+      await apiFetch(`/api/admin/clients/${clientId}/users`, {
+        method: 'POST',
+        body: JSON.stringify({ ...newUser, password }),
+      });
+      setCreatedCreds({ email: newUser.email, password });
+      setNewUser({ email: '', name: '', password: '', role: 'admin' });
+      setShowAddUser(false);
+      load();
+    } catch (e: any) { setMsg(e.message); }
+    setAddingUser(false);
+  };
+
   const removeClient = async () => {
     if (!confirm(`Remover o cliente "${data?.name}"? Ele será desativado — máquinas param de faturar e o acesso é bloqueado, mas o histórico é preservado.`)) return;
     try {
@@ -408,6 +430,53 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
           {/* ── USUÁRIOS ── */}
           {tab === 'usuarios' && (
             <div className="space-y-3">
+              <div className="flex justify-end">
+                <button onClick={() => { setShowAddUser(v => !v); setCreatedCreds(null); }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/10">
+                  <UserPlus size={12}/> {showAddUser ? 'Cancelar' : 'Adicionar usuário'}
+                </button>
+              </div>
+
+              {showAddUser && (
+                <div className="bg-gray-900 border border-gray-800 rounded-lg p-4 space-y-3">
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <p className={labelCls}>Nome</p>
+                      <input className={inputCls} value={newUser.name} onChange={e => setNewUser(u => ({...u, name: e.target.value}))}/>
+                    </div>
+                    <div>
+                      <p className={labelCls}>E-mail</p>
+                      <input className={inputCls} value={newUser.email} onChange={e => setNewUser(u => ({...u, email: e.target.value}))}/>
+                    </div>
+                    <div>
+                      <p className={labelCls}>Senha (opcional — gera uma se vazio)</p>
+                      <input className={inputCls} value={newUser.password} onChange={e => setNewUser(u => ({...u, password: e.target.value}))}/>
+                    </div>
+                    <div>
+                      <p className={labelCls}>Papel</p>
+                      <select className={inputCls} value={newUser.role} onChange={e => setNewUser(u => ({...u, role: e.target.value}))}>
+                        <option value="owner">Owner</option>
+                        <option value="admin">Admin</option>
+                        <option value="technician">Técnico</option>
+                        <option value="viewer">Visualizador</option>
+                      </select>
+                    </div>
+                  </div>
+                  <button onClick={addUser} disabled={addingUser || !newUser.email || !newUser.name}
+                    className="px-3 py-1.5 text-xs bg-amber-500 text-black rounded-lg font-medium hover:bg-amber-400 disabled:opacity-50">
+                    {addingUser ? 'Criando…' : 'Criar usuário'}
+                  </button>
+                </div>
+              )}
+
+              {createdCreds && (
+                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-4 py-3 text-xs text-emerald-400 space-y-1">
+                  <p className="font-medium">Usuário criado. Envie estas credenciais ao cliente:</p>
+                  <p>E-mail: <span className="font-mono">{createdCreds.email}</span></p>
+                  <p>Senha temporária: <span className="font-mono">{createdCreds.password}</span> (troca obrigatória no 1º login)</p>
+                </div>
+              )}
+
               {(data.users ?? []).map((u: any) => (
                 <div key={u.id} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-lg px-4 py-3">
                   <div className="flex items-center gap-3">

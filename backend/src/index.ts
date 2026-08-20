@@ -664,7 +664,7 @@ async function main() {
     return { ...client, payments, users, keys, machines };
   });
 
-  app.post('/api/admin/clients', { preHandler: requireSuperAdmin }, async (req: any) => {
+  app.post('/api/admin/clients', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const {
       name, contact_email, contact_phone, cnpj,
       plan, monthly_value, payment_day, payment_method,
@@ -675,24 +675,46 @@ async function main() {
     const keyValue = createHash('sha256').update(`${id}${Date.now()}${randomUUID()}`).digest('hex').slice(0,32);
     const keyId    = randomUUID();
     const keyHash  = createHash('sha256').update(keyValue).digest('hex');
-    await db.execute(`
-      INSERT INTO clients
-        (id,name,contact_email,contact_phone,cnpj,plan,monthly_value,
-         payment_day,payment_method,contract_start,contract_end,
-         responsible_name,responsible_phone,notes,api_key_hash,is_active)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
-    `,[id,name,contact_email,n(contact_phone),n(cnpj),toPt(plan),
-       Number(monthly_value)||0, Number(payment_day)||10,
-       payment_method||'boleto', n(contract_start), n(contract_end),
-       n(responsible_name), n(responsible_phone), n(notes), keyHash]);
-    await db.execute(`INSERT INTO agent_keys (id,client_id,key_value,name) VALUES (?,?,?,?)`,[keyId,id,keyValue,'Default']);
-
-    // Primeiro login do cliente — criado junto, credenciais mandadas por email
     const userId = randomUUID();
     const password = generatePassword();
     const pwdHash = await bcrypt.hash(password, 10);
-    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,'owner',1)`,
-      [userId, id, contact_email, n(responsible_name) ?? name, pwdHash]);
+
+    // Client + agent key + owner user must land together — previously these
+    // were 3 separate db.execute() calls with no transaction, so a failure
+    // on the LAST one (e.g. contact_email colliding with users.uq_users_email,
+    // which happens whenever a client's contact email is already used by
+    // another account) left a client permanently stuck in the DB with no
+    // owner user and no way to log in, and no UI to fix it after the fact.
+    const conn = await db.getConnection();
+    try {
+      await conn.beginTransaction();
+      await conn.execute(`
+        INSERT INTO clients
+          (id,name,contact_email,contact_phone,cnpj,plan,monthly_value,
+           payment_day,payment_method,contract_start,contract_end,
+           responsible_name,responsible_phone,notes,api_key_hash,is_active)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1)
+      `,[id,name,contact_email,n(contact_phone),n(cnpj),toPt(plan),
+         Number(monthly_value)||0, Number(payment_day)||10,
+         payment_method||'boleto', n(contract_start), n(contract_end),
+         n(responsible_name), n(responsible_phone), n(notes), keyHash]);
+      await conn.execute(`INSERT INTO agent_keys (id,client_id,key_value,name) VALUES (?,?,?,?)`,[keyId,id,keyValue,'Default']);
+      // Primeiro login do cliente — criado junto, credenciais mandadas por email
+      await conn.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,'owner',1)`,
+        [userId, id, contact_email, n(responsible_name) ?? name, pwdHash]);
+      await conn.commit();
+    } catch (e: any) {
+      await conn.rollback();
+      if (e.code === 'ER_DUP_ENTRY') {
+        const field = String(e.sqlMessage||'').includes('uq_users_email') ? 'E-mail' : 'CNPJ';
+        return reply.status(409).send({ error: `${field} já cadastrado para outro cliente/usuário.` });
+      }
+      req.log.error(e);
+      return reply.status(500).send({ error: 'Falha ao criar cliente.' });
+    } finally {
+      conn.release();
+    }
+
     const emailSent = await sendMail(contact_email, 'Seu acesso à Spektr RMM', welcomeEmailHtml(name, contact_email, password));
 
     return { id, key_value: keyValue, user_id: userId, initial_password: password, email_sent: emailSent };
@@ -728,12 +750,17 @@ async function main() {
   });
 
   // Criar usuário para cliente
-  app.post('/api/admin/clients/:id/users', { preHandler: requireSuperAdmin }, async (req: any) => {
+  app.post('/api/admin/clients/:id/users', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const { email, name, password, role } = req.body as any;
     const hash   = await bcrypt.hash(password || 'Spektr@2026', 10);
     const userId = randomUUID();
-    await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,?,1)`,
-      [userId, req.params.id, email, name, hash, role ?? 'admin']);
+    try {
+      await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,?,1)`,
+        [userId, req.params.id, email, name, hash, role ?? 'admin']);
+    } catch (e: any) {
+      if (e.code === 'ER_DUP_ENTRY') return reply.status(409).send({ error: 'E-mail já cadastrado para outro usuário.' });
+      throw e;
+    }
     return { id: userId };
   });
 
