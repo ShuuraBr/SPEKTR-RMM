@@ -60,7 +60,7 @@ const PAY_COLOR: Record<string, string> = {
   overdue: 'bg-red-500/10 text-red-400',
   cancelled: 'bg-gray-500/10 text-gray-400',
 };
-function fmt(v: number) { return v?.toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
+function fmt(v: number) { return Number(v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); }
 function fmtDate(d: any) { return d ? new Date(d).toLocaleDateString('pt-BR') : '—'; }
 function toDateInput(d: any) { if (!d) return ''; try { return new Date(d).toISOString().slice(0,10); } catch { return ''; } }
 function Badge({ plan }: { plan: string }) {
@@ -803,9 +803,16 @@ const filtered = clients.filter((c: any) => {
     { id: 'financial', label: 'Financeiro', icon: CreditCard },
   ] as const;
 
+  // Matches the feature keys actually stored in plans.features (a JSON
+  // array of enabled keys, e.g. ["machines","inventory",...] — see
+  // db/spektr_schema_railway.sql) and gated on in Sidebar.tsx. Order here
+  // is display order in the plan card.
   const FEAT_LABEL: Record<string, string> = {
-    rdp: 'Acesso Remoto', terminal: 'Terminal', ai: 'IA Preditiva',
-    support: 'Suporte', sla: 'SLA', max_users: 'Usuários',
+    machines: 'Máquinas', inventory: 'Inventário', telemetry: 'Telemetria',
+    map: 'Mapa', terminal: 'Terminal', deploy: 'Deploy', scripts: 'Scripts',
+    patches: 'Patches', usb: 'Controle de USB', processes: 'Processos',
+    rdp: 'Acesso Remoto (RDP)', ai: 'IA Preditiva', reports: 'Relatórios',
+    audit: 'Auditoria', resilience: 'Resiliência',
   };
 
   return (
@@ -976,7 +983,14 @@ const filtered = clients.filter((c: any) => {
               <h1 className="text-xl font-bold text-white">Planos</h1>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                 {safePlans.map((p: any) => {
-                  const feats = typeof p.features === 'string' ? JSON.parse(p.features || '{}') : (p.features ?? {});
+                  // plans.features is a JSON *array* of enabled feature
+                  // keys (e.g. ["machines","inventory",...]), not a
+                  // {key: boolean} flags object — Object.entries() on an
+                  // array yields numeric-index keys ("0","1",...), which
+                  // is why this used to render as bare numbers with every
+                  // row checked (any non-empty string is truthy).
+                  const raw = typeof p.features === 'string' ? JSON.parse(p.features || '[]') : (p.features ?? []);
+                  const enabled: string[] = Array.isArray(raw) ? raw : Object.keys(raw).filter(k => raw[k]);
                   return (
                     <div key={p.id} className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
                       <div className="flex items-center justify-between">
@@ -989,19 +1003,19 @@ const filtered = clients.filter((c: any) => {
                       </p>
                       <div className="space-y-1 text-xs text-gray-400">
                         <p>Até {p.max_machines >= 9999 ? 'ilimitadas' : p.max_machines} máquinas</p>
-                        <p>Até {feats.max_users >= 999 ? 'ilimitados' : feats.max_users ?? '—'} usuários</p>
                       </div>
                       <div className="space-y-1">
-                        {Object.entries(feats).filter(([k]) => !['max_users','support','sla'].includes(k)).map(([k, v]) => (
-                          <div key={k} className="flex items-center gap-2 text-xs">
-                            {v
-                              ? <Check size={11} className="text-emerald-400 flex-shrink-0"/>
-                              : <X size={11} className="text-gray-600 flex-shrink-0"/>}
-                            <span className={v ? 'text-gray-300' : 'text-gray-600'}>{FEAT_LABEL[k] ?? k}</span>
-                          </div>
-                        ))}
-                        {feats.support && <p className="text-xs text-gray-500">Suporte: <span className="text-gray-300">{feats.support}</span></p>}
-                        {feats.sla && <p className="text-xs text-gray-500">SLA: <span className="text-amber-400">{feats.sla}</span></p>}
+                        {Object.entries(FEAT_LABEL).map(([k, label]) => {
+                          const v = enabled.includes(k);
+                          return (
+                            <div key={k} className="flex items-center gap-2 text-xs">
+                              {v
+                                ? <Check size={11} className="text-emerald-400 flex-shrink-0"/>
+                                : <X size={11} className="text-gray-600 flex-shrink-0"/>}
+                              <span className={v ? 'text-gray-300' : 'text-gray-600'}>{label}</span>
+                            </div>
+                          );
+                        })}
                       </div>
                       <div className="pt-2 border-t border-gray-800 flex justify-between text-xs text-gray-500">
                         <span><span className="text-emerald-400 font-semibold">{p.active_clients}</span> ativos</span>
