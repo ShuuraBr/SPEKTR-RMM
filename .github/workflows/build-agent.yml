@@ -37,6 +37,27 @@ jobs:
           mkdir -p ../backend/agent-binary
           go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent.exe .
 
+      - name: Sign binary
+        if: ${{ secrets.AGENT_SIGNING_PFX_B64 != '' }}
+        env:
+          AGENT_SIGNING_PFX_B64: ${{ secrets.AGENT_SIGNING_PFX_B64 }}
+        # Self-signed cert, no CA chain — this doesn't clear Windows'
+        # "Unknown Publisher" warning for a client seeing the binary for
+        # the first time, but it does give the file a real Authenticode
+        # signature block, which matters for some AV heuristics and stops
+        # every automated rebuild from silently reverting to unsigned.
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y osslsigncode
+          echo "$AGENT_SIGNING_PFX_B64" | base64 -d > /tmp/signing.pfx
+          osslsigncode sign \
+            -pkcs12 /tmp/signing.pfx -pass "" \
+            -n "Spektr RMM Agent" \
+            -t http://timestamp.digicert.com \
+            -in backend/agent-binary/spektr-agent.exe \
+            -out backend/agent-binary/spektr-agent-signed.exe
+          mv backend/agent-binary/spektr-agent-signed.exe backend/agent-binary/spektr-agent.exe
+          rm -f /tmp/signing.pfx
+
       - name: Commit binary if it changed
         run: |
           git config user.name "github-actions[bot]"
