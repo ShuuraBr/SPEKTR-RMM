@@ -602,9 +602,9 @@ CREATE TABLE IF NOT EXISTS plans (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 INSERT INTO plans (slug, name, price_monthly, max_machines, features) VALUES
-  ('basic',        'Básico',        1200.00, 20,  '["machines","inventory","telemetry","map"]'),
-  ('intermediate', 'Intermediário', 2400.00, 60,  '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
-  ('premium',      'Premium',       4200.00, 150, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
+  ('basic',        'Básico',        1200.00, 100, '["machines","inventory","telemetry","map"]'),
+  ('intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
+  ('premium',      'Premium',       4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
   ('enterprise',   'Enterprise',    0.00,    0,   '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
 ON DUPLICATE KEY UPDATE slug=slug;
 
