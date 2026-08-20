@@ -156,18 +156,17 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
   const [showAddUser, setShowAddUser] = useState(false);
   const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'admin' });
   const [addingUser, setAddingUser] = useState(false);
-  const [createdCreds, setCreatedCreds] = useState<{email:string;password:string}|null>(null);
+  const [createdCreds, setCreatedCreds] = useState<{email:string;password:string;emailSent:boolean}|null>(null);
 
   const addUser = async () => {
     if (!newUser.email || !newUser.name) return;
     setAddingUser(true);
     try {
-      const password = newUser.password || `Spektr${Math.random().toString(36).slice(2,8)}@${new Date().getFullYear()}`;
-      await apiFetch(`/api/admin/clients/${clientId}/users`, {
+      const d = await apiFetch(`/api/admin/clients/${clientId}/users`, {
         method: 'POST',
-        body: JSON.stringify({ ...newUser, password }),
+        body: JSON.stringify(newUser),
       });
-      setCreatedCreds({ email: newUser.email, password });
+      setCreatedCreds({ email: newUser.email, password: d.initial_password, emailSent: !!d.email_sent });
       setNewUser({ email: '', name: '', password: '', role: 'admin' });
       setShowAddUser(false);
       load();
@@ -481,8 +480,10 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
               )}
 
               {createdCreds && (
-                <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-lg px-4 py-3 text-xs text-emerald-400 space-y-1">
-                  <p className="font-medium">Usuário criado. Envie estas credenciais ao cliente:</p>
+                <div className={`border rounded-lg px-4 py-3 text-xs space-y-1 ${createdCreds.emailSent ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-amber-500/10 border-amber-500/30 text-amber-400'}`}>
+                  <p className="font-medium">
+                    {createdCreds.emailSent ? 'Usuário criado — credenciais enviadas por e-mail.' : 'Usuário criado, mas o e-mail não pôde ser enviado (SMTP indisponível). Envie manualmente:'}
+                  </p>
                   <p>E-mail: <span className="font-mono">{createdCreds.email}</span></p>
                   <p>Senha temporária: <span className="font-mono">{createdCreds.password}</span> (troca obrigatória no 1º login)</p>
                 </div>

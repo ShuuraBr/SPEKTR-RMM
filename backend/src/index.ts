@@ -751,8 +751,9 @@ async function main() {
 
   // Criar usuário para cliente
   app.post('/api/admin/clients/:id/users', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
-    const { email, name, password, role } = req.body as any;
-    const hash   = await bcrypt.hash(password || 'Spektr@2026', 10);
+    const { email, name, role } = req.body as any;
+    const password = req.body.password || generatePassword();
+    const hash   = await bcrypt.hash(password, 10);
     const userId = randomUUID();
     try {
       await db.execute(`INSERT INTO users (id,client_id,email,name,pwd_hash,role,must_change_password) VALUES (?,?,?,?,?,?,1)`,
@@ -761,7 +762,10 @@ async function main() {
       if (e.code === 'ER_DUP_ENTRY') return reply.status(409).send({ error: 'E-mail já cadastrado para outro usuário.' });
       throw e;
     }
-    return { id: userId };
+    const [clientRows] = await db.execute('SELECT name FROM clients WHERE id=?', [req.params.id]) as any;
+    const clientName = clientRows[0]?.name ?? name;
+    const emailSent = await sendMail(email, 'Seu acesso à Spektr RMM', welcomeEmailHtml(clientName, email, password));
+    return { id: userId, initial_password: password, email_sent: emailSent };
   });
 
   // Direito ao esquecimento (LGPD art. 18, VI) — anonimiza os dados

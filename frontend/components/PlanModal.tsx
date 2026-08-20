@@ -9,15 +9,15 @@ const WHATSAPP_MSG = (plan: string, current: string) =>
 
 const PLANS = [
   {
-    id: 'Básico', label: 'Básico', icon: Star, color: '#6b7280', price: 'Gratuito',
+    id: 'Básico', label: 'Básico', icon: Star, color: '#6b7280', price: 'R$ 1.200/mês',
     features: ['Inventário de máquinas','Inventário de hardware','Telemetria em tempo real','Mapa de ativos'],
   },
   {
-    id: 'Intermediário', label: 'Intermediário', icon: Zap, color: '#3b82f6', price: 'Consulte',
+    id: 'Intermediário', label: 'Intermediário', icon: Zap, color: '#3b82f6', price: 'R$ 2.400/mês',
     features: ['Tudo do Básico','Terminal remoto','Deploy de software','Scripts automáticos','Patches & updates','Controle de USB','Gerenciador de processos'],
   },
   {
-    id: 'Premium', label: 'Premium', icon: Crown, color: '#f59e0b', price: 'Consulte',
+    id: 'Premium', label: 'Premium', icon: Crown, color: '#f59e0b', price: 'R$ 4.200/mês',
     features: ['Tudo do Intermediário','Acesso visual remoto (RDP)','IA preditiva','Relatórios avançados','Auditoria imutável','Mecanismo de resiliência'],
   },
   {

@@ -51,7 +51,7 @@ export default function UpgradeModal({ currentPlan, requiredFeature, onClose }: 
               <Zap size={16} className="text-amber-400"/>
             </div>
             <div>
-              <h2 className="text-white font-semibold text-sm">Faça upgrade agora e desfrute</h2>
+              <h2 className="text-white font-semibold text-sm">Desbloqueie mais controle sobre sua operação</h2>
               <p className="text-xs text-gray-500">
                 Seu plano <span className="text-amber-400">{currentPlan}</span> não inclui este módulo
               </p>
@@ -69,12 +69,14 @@ export default function UpgradeModal({ currentPlan, requiredFeature, onClose }: 
               const isCurrent = p.name === currentPlan;
               const wasRequested = requested === p.name;
               return (
-                <div key={p.name} className={`rounded-xl border p-4 relative ${p.color} ${isCurrent ? 'opacity-50' : ''}`}>
-                  {p.badge && (
-                    <span className="absolute -top-2 left-3 text-xs bg-amber-500 text-black font-bold px-2 py-0.5 rounded-full">
-                      {p.badge}
-                    </span>
-                  )}
+                <div key={p.name} className={`rounded-xl border p-4 ${p.color} ${isCurrent ? 'opacity-50' : ''}`}>
+                  <div className="h-5 mb-2">
+                    {p.badge && (
+                      <span className="text-xs bg-amber-500 text-black font-bold px-2 py-0.5 rounded-full">
+                        {p.badge}
+                      </span>
+                    )}
+                  </div>
                   <div className="font-semibold text-white text-sm mb-1">{p.name}</div>
                   <div className="text-xs text-amber-400 font-medium mb-3">{p.price}</div>
                   <ul className="space-y-1.5">
