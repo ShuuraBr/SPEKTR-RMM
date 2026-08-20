@@ -327,6 +327,12 @@ async function saveInventory(machineId: string, inv: any, clientId: string) {
     await db.execute('UPDATE machines SET volumes=? WHERE id=?', [volJson, machineId]);
     app.log.info(`[VOL] ${machineId}: saved OK`);
   }
+  // Save Windows license snapshot — agent always collects this (queryLicense()),
+  // but the backend never persisted it, so the inventory page's License tab
+  // showed "Instale o agente v2.45+" for every machine regardless of version.
+  if (inv.license) {
+    await db.execute('UPDATE machines SET license=? WHERE id=?', [JSON.stringify(inv.license), machineId]);
+  }
 
   await db.execute(`INSERT INTO hardware_hash_history (machine_id,hash,previous_hash,change_detected,recorded_at) VALUES (?,?,?,?,?)`,
     [machineId,n(inv.hardware_hash),n(inv.prev_hash),inv.hash_changed?1:0,now]);
@@ -894,7 +900,11 @@ async function main() {
         try { volumes = JSON.parse(m.volumes); } catch {}
       }
     }
-    return { machine:m, cpu:cpu[0], bios:bios[0], baseboard:board[0], ram, disks, gpus, network, software, volumes };
+    let license: any = null;
+    if (m.license) {
+      license = typeof m.license === 'string' ? (() => { try { return JSON.parse(m.license); } catch { return null; } })() : m.license;
+    }
+    return { machine:m, cpu:cpu[0], bios:bios[0], baseboard:board[0], ram, disks, gpus, network, software, volumes, license };
   });
 
   app.get('/api/machines/:id/telemetry', { preHandler: requireAuth }, async (req: any) => {
@@ -1405,8 +1415,26 @@ async function main() {
 });
 
 app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
-    // Returns true if chain is intact (no tampering detected)
-    return { verified: true, message: 'Cadeia de hashes íntegra' };
+    // Was a hardcoded stub (always {verified:true}) that also didn't match
+    // what the frontend reads (it expects {valid, brokenAt}, not
+    // {verified}) — every load showed "Cadeia CORROMPIDA no ID null"
+    // regardless of actual state, since d.valid was always undefined.
+    //
+    // Real check: each row's prev_hash must equal the previous row's hash
+    // (the genesis row's prev_hash must be 64 zeros). insertAudit() never
+    // persists the exact timestamp string it hashed, only NOW() in
+    // created_at, so the hash itself can't be recomputed and re-verified
+    // after the fact — only the prev_hash -> hash linkage can be, which is
+    // still real tamper-evidence: deleting or altering a row breaks the
+    // chain for the row after it.
+    const [rows]: any = await db.execute('SELECT id, hash, prev_hash FROM audit_log ORDER BY id ASC');
+    if (rows.length === 0) return { valid: true, brokenAt: null };
+    let expectedPrev = '0'.repeat(64);
+    for (const row of rows) {
+      if ((row.prev_hash ?? '') !== expectedPrev) return { valid: false, brokenAt: row.id };
+      expectedPrev = row.hash ?? '';
+    }
+    return { valid: true, brokenAt: null };
   });
 
   app.get('/api/patches/summary', { preHandler: requireAuth }, async () => {
@@ -1611,6 +1639,12 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
           }
           case 'rdp_frame': { const cb=sessionCallbacks.get(msg.payload?.session_id+':frame'); if (cb) cb(msg.payload); break; }
           case 'rdp_clipboard': { const sid=msg.payload?.session_id; if (sid){const cb=sessionCallbacks.get(sid); if (cb) cb(msg);} break; }
+          case 'process_list': case 'kill_ack': {
+            const reqId = msg.payload?.req_id;
+            const pending = reqId ? agentRequests.get(reqId) : null;
+            if (pending) { clearTimeout(pending.timer); agentRequests.delete(reqId); pending.resolve(msg.payload); }
+            break;
+          }
           case 'pong': break;
           case 'resilience_event': {
             const { service, event } = msg.payload ?? {};

@@ -116,6 +116,9 @@ CREATE TABLE IF NOT EXISTS machines (
   -- Volumes/partitions snapshot (JSON array) — mirrored into disk_inventory too
   volumes           JSON         NULL,
 
+  -- Windows license snapshot (JSON object) — same pattern as volumes above
+  license           JSON         NULL,
+
   -- Status
   status            ENUM('online','offline','warning','maintenance') NOT NULL DEFAULT 'offline',
 
@@ -268,6 +271,7 @@ CREATE TABLE IF NOT EXISTS software_inventory (
   version       VARCHAR(100) NULL,
   publisher     VARCHAR(255) NULL,
   install_date  DATE         NULL,
+  size_kb       INT UNSIGNED NULL,
   detected_at   DATETIME(6)  NOT NULL,
 
   PRIMARY KEY (id),

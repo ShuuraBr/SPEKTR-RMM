@@ -152,6 +152,14 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
     } catch (e: any) { setMsg(e.message); }
   };
 
+  const removeClient = async () => {
+    if (!confirm(`Remover o cliente "${data?.name}"? Ele será desativado — máquinas param de faturar e o acesso é bloqueado, mas o histórico é preservado.`)) return;
+    try {
+      await apiFetch(`/api/admin/clients/${clientId}`, { method: 'DELETE' });
+      onUpdated(); onClose();
+    } catch (e: any) { setMsg(e.message); }
+  };
+
   if (!data) return (
     <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
       <div className="bg-gray-900 rounded-xl p-8 text-center space-y-3">
@@ -228,9 +236,14 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                         {saving ? 'Salvando…' : 'Salvar'}
                       </button>
                     </div>
-                  : <button onClick={() => setEditing(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/10">
-                      <Pencil size={12}/> Editar
-                    </button>
+                  : <div className="flex gap-2">
+                      <button onClick={removeClient} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-red-400 border border-red-500/30 rounded-lg hover:bg-red-500/10">
+                        <Trash2 size={12}/> Remover
+                      </button>
+                      <button onClick={() => setEditing(true)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs text-amber-400 border border-amber-500/30 rounded-lg hover:bg-amber-500/10">
+                        <Pencil size={12}/> Editar
+                      </button>
+                    </div>
                 }
               </div>
               <div className="grid grid-cols-2 gap-4">

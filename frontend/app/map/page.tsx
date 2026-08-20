@@ -43,6 +43,8 @@ export default function MapPage() {
   const [loading, setLoading]       = useState(true);
   const [center, setCenter]         = useState<[number,number]>([-47.93, -15.78]);
   const [zoom, setZoom]             = useState(11);
+  const [pinning, setPinning]       = useState(false);
+  const [pinMsg, setPinMsg]         = useState('');
 
   const fetchLocations = useCallback(async () => {
     setLoading(true);
@@ -70,6 +72,31 @@ export default function MapPage() {
   }, []);
 
   useEffect(() => { fetchLocations(); }, []);
+
+  // IP-geolocation is only city-level accurate. This lets whoever is
+  // physically at the machine (or standing next to it with a phone) pin its
+  // exact coordinates via the browser's own Geolocation API — hits an
+  // endpoint (/api/machines/:id/location) that already existed on the
+  // backend but had no UI calling it.
+  const pinExactLocation = (machineId: string) => {
+    if (!navigator.geolocation) { setPinMsg('Geolocalização não suportada neste navegador.'); return; }
+    setPinning(true); setPinMsg('');
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          await authFetch(`${API}/api/machines/${machineId}/location`, {
+            method: 'PATCH',
+            body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+          });
+          setPinMsg('Localização exata salva.');
+          await fetchLocations();
+        } catch { setPinMsg('Erro ao salvar localização.'); }
+        setPinning(false);
+      },
+      () => { setPinMsg('Não foi possível obter sua localização (permissão negada?).'); setPinning(false); },
+      { enableHighAccuracy: true, timeout: 15000 }
+    );
+  };
 
   const fmt = (d: string) => d ? new Date(d).toLocaleString('pt-BR') : '—';
   const online  = locations.filter(l => l.status === 'online').length;
@@ -245,6 +272,11 @@ export default function MapPage() {
                 className="flex items-center justify-center gap-1.5 w-full py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs font-medium transition-colors">
                 <Navigation size={11}/> Ver inventário completo
               </Link>
+              <button onClick={() => pinExactLocation(selected.id)} disabled={pinning}
+                className="flex items-center justify-center gap-1.5 w-full py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-medium transition-colors disabled:opacity-50">
+                <MapPin size={11}/> {pinning ? 'Obtendo localização…' : 'Definir localização exata (estou aqui)'}
+              </button>
+              {pinMsg && <p className="text-[11px] text-gray-500 text-center">{pinMsg}</p>}
             </div>
           )}
 
