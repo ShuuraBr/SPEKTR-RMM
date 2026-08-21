@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.29"
+	AgentVersion     = "2.50.30"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2419,13 +2419,18 @@ func queryPrinters() []PrinterInfo {
 	return out
 }
 // Processos cujo kill trava/derruba a máquina inteira (BSOD ou logoff
-// forçado sem recuperação remota possível) — bem diferente de algo como
-// explorer.exe, que só derruba a área de trabalho e é recuperável via
-// Task Manager. Ver incidente: kill em processo causou tela preta.
+// forçado sem recuperação remota possível). explorer.exe originalmente
+// ficou de fora dessa lista com a justificativa de que "só derruba a área
+// de trabalho e é recuperável via Task Manager" — verdade com acesso
+// físico à máquina, mas não faz sentido pra gestão remota: sem
+// explorer.exe rodando pra compor a área de trabalho, a tela vista via
+// RDP fica preta, e não tem como abrir o Task Manager remotamente pra se
+// recuperar. Confirmado em produção: kill em explorer.exe deixou a
+// máquina inacessível pela visão remota. Protegido igual aos outros.
 var protectedProcessNames = map[string]bool{
 	"csrss.exe": true, "wininit.exe": true, "winlogon.exe": true,
 	"services.exe": true, "lsass.exe": true, "smss.exe": true,
-	"system": true, "spektr-agent.exe": true,
+	"system": true, "spektr-agent.exe": true, "explorer.exe": true,
 }
 
 func processNameByPID(pid int) string {
