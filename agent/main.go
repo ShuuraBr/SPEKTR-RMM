@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.17"
+	AgentVersion     = "2.50.18"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -67,6 +67,7 @@ var (
 	procWTSQueryUserToken            = modWtsapi32.NewProc("WTSQueryUserToken")
 	procWTSQuerySessionInformation   = modWtsapi32.NewProc("WTSQuerySessionInformationW")
 	procWTSFreeMemory                = modWtsapi32.NewProc("WTSFreeMemory")
+	procWTSEnumerateSessions         = modWtsapi32.NewProc("WTSEnumerateSessionsW")
 	procCreateProcessAsUser          = modAdvapi32.NewProc("CreateProcessAsUserW")
 	procDuplicateTokenEx             = modAdvapi32.NewProc("DuplicateTokenEx")
 	procGetLogicalDrives             = modKernel32.NewProc("GetLogicalDrives")
@@ -2646,21 +2647,22 @@ func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, er
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
-// wtsActiveConsoleUserName asks Terminal Services directly for the console
-// session's logged-on user — the same WTS API the RDP subsystem already
-// relies on (getSessionToken/WTSGetActiveConsoleSessionId), and the correct
-// way for a SYSTEM-context service to identify the interactive user.
-// Win32_ComputerSystem.UserName via WMI is documented to be unreliable when
-// queried from a SYSTEM/Session-0 caller — this was the actual reason
-// "usuário atual" never populated even once telemetry itself was confirmed
-// running fine (agent_version was updating via the same telemetry cycle).
-func wtsActiveConsoleUserName() string {
-	sessID, _, _ := procWTSGetActiveConsoleSessionId.Call()
-	if sessID == 0xFFFFFFFF {
-		return ""
-	}
-	const wtsCurrentServerHandle = 0
-	const wtsUserName = 5
+const wtsCurrentServerHandle = 0
+const wtsUserName = 5
+const wtsActiveState = 0 // WTS_CONNECTSTATE_CLASS.WTSActive
+
+// wtsSessionInfoW mirrors WTS_SESSION_INFOW (wtsapi32.h) — 24 bytes on amd64:
+// DWORD(4) + 4 padding to 8-align the pointer, LPWSTR(8), then the State
+// enum(4) + 4 trailing padding to keep the array element size 8-aligned.
+type wtsSessionInfoW struct {
+	SessionID      uint32
+	_              uint32
+	WinStationName *uint16
+	State          uint32
+	_              uint32
+}
+
+func wtsUserNameForSession(sessID uintptr) string {
 	var buf uintptr
 	var bytesReturned uint32
 	r, _, _ := procWTSQuerySessionInformation.Call(
@@ -2681,8 +2683,54 @@ func wtsActiveConsoleUserName() string {
 	return strings.TrimRight(name, "\x00")
 }
 
+// wtsActiveConsoleUserName asks Terminal Services directly for the console
+// (physical keyboard/monitor) session's logged-on user — the same WTS API
+// the RDP subsystem already relies on (getSessionToken/
+// WTSGetActiveConsoleSessionId), and the correct way for a SYSTEM-context
+// service to identify the interactive user. Win32_ComputerSystem.UserName
+// via WMI is documented to be unreliable when queried from a SYSTEM/
+// Session-0 caller — this was the actual reason "usuário atual" never
+// populated even once telemetry itself was confirmed running fine
+// (agent_version was updating via the same telemetry cycle). This alone
+// still missed a user connected over RDP rather than sitting at the
+// console, hence wtsAnyActiveSessionUserName below as a further fallback.
+func wtsActiveConsoleUserName() string {
+	sessID, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	if sessID == 0xFFFFFFFF {
+		return ""
+	}
+	return wtsUserNameForSession(sessID)
+}
+
+// wtsAnyActiveSessionUserName enumerates every Terminal Services session
+// (covers RDP, not just the physical console) and returns the user of the
+// first one in the WTSActive state.
+func wtsAnyActiveSessionUserName() string {
+	var sessionInfo uintptr
+	var count uint32
+	r, _, _ := procWTSEnumerateSessions.Call(wtsCurrentServerHandle, 0, 1,
+		uintptr(unsafe.Pointer(&sessionInfo)), uintptr(unsafe.Pointer(&count)))
+	if r == 0 || sessionInfo == 0 {
+		return ""
+	}
+	defer procWTSFreeMemory.Call(sessionInfo)
+	entries := (*[1 << 10]wtsSessionInfoW)(unsafe.Pointer(sessionInfo))[:count:count]
+	for _, e := range entries {
+		if e.State != wtsActiveState {
+			continue
+		}
+		if name := wtsUserNameForSession(uintptr(e.SessionID)); name != "" {
+			return name
+		}
+	}
+	return ""
+}
+
 func collectCurrentUser() string {
 	if name := wtsActiveConsoleUserName(); name != "" {
+		return clean(name)
+	}
+	if name := wtsAnyActiveSessionUserName(); name != "" {
 		return clean(name)
 	}
 	log.Printf("[USER] WTS console session vazia, tentando fallbacks")
