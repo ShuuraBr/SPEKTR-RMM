@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.24"
+	AgentVersion     = "2.50.25"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3496,19 +3496,37 @@ func (a *Agent) telemetryLoop(ctx context.Context) {
 		}
 	}
 }
+// runCheckUpdateBounded runs checkUpdate() with an outer deadline, same
+// lesson learned from telemetryLoop today: checkUpdate() calls doUpdate()
+// synchronously, and doUpdate()'s own worst case (15s version check + 60s
+// toast wait + 90s download timeout + file ops) is around 170s. Without
+// this, a genuine hang anywhere in that chain would permanently wedge
+// updateInProgress — every later tick would see "already in progress" and
+// do nothing, forever, since only the original stuck call's own defer ever
+// clears that flag.
+func (a *Agent) runCheckUpdateBounded() {
+	done := make(chan struct{})
+	go func() { a.checkUpdate(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(240 * time.Second):
+		log.Printf("[UPDATE] checkUpdate travou (timeout geral 240s)")
+	}
+}
+
 func (a *Agent) updateLoop(ctx context.Context) {
 	select {
 	case <-time.After(10 * time.Second):
 	case <-ctx.Done():
 		return
 	}
-	a.checkUpdate()
+	a.runCheckUpdateBounded()
 	tick := time.NewTicker(UpdateCheckEvery)
 	defer tick.Stop()
 	for {
 		select {
 		case <-tick.C:
-			a.checkUpdate()
+			a.runCheckUpdateBounded()
 		case <-ctx.Done():
 			return
 		}
