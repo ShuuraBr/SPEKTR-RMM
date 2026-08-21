@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.32"
+	AgentVersion     = "2.50.33"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3727,8 +3727,14 @@ func (a *Agent) doUpdate(url string) {
 	// direto pro "sc start", reiniciando o serviço com o binário INALTERADO.
 	// Agora espera de verdade o serviço parar (poll em vez de sleep fixo) e
 	// tenta o copy várias vezes antes de desistir.
+	// LOG grava num arquivo próprio — o .bat roda DEPOIS que o processo do
+	// agente já morreu, então log.Printf() daqui não existe mais pra
+	// registrar nada. Sem isso, cada etapa (stop confirmado ou não, cada
+	// tentativa de copy, resultado do sc start) era uma caixa preta total.
 	batch := "@echo off\r\n" +
-		"sc stop SpektrAgent\r\n" +
+		"set LOG=C:\\Windows\\Temp\\spektr_update_log.txt\r\n" +
+		"echo %date% %time% [BAT] iniciando, origem=%1 destino=%2 >> \"%LOG%\"\r\n" +
+		"sc stop SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
 		"set w=0\r\n" +
 		":waitstop\r\n" +
 		"sc query SpektrAgent | find \"STOPPED\" >nul\r\n" +
@@ -3738,16 +3744,20 @@ func (a *Agent) doUpdate(url string) {
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"goto waitstop\r\n" +
 		":stopped\r\n" +
+		"echo %date% %time% [BAT] parada confirmada apos w=%w% tentativas >> \"%LOG%\"\r\n" +
 		"set c=0\r\n" +
 		":trycopy\r\n" +
-		"copy /y \"%1\" \"%2\" >nul\r\n" +
+		"copy /y \"%1\" \"%2\" >>\"%LOG%\" 2>&1\r\n" +
 		"if not errorlevel 1 goto copied\r\n" +
 		"set /a c+=1\r\n" +
+		"echo %date% %time% [BAT] copy falhou tentativa %c% >> \"%LOG%\"\r\n" +
 		"if %c% geq 15 goto copied\r\n" +
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"goto trycopy\r\n" +
 		":copied\r\n" +
-		"sc start SpektrAgent\r\n" +
+		"echo %date% %time% [BAT] copy encerrado apos c=%c% tentativas >> \"%LOG%\"\r\n" +
+		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
+		"echo %date% %time% [BAT] fim >> \"%LOG%\"\r\n" +
 		"del \"%~f0\"\r\n"
 	batchPath := filepath.Join(os.TempDir(), "spektr_update.bat")
 	if err := os.WriteFile(batchPath, []byte(batch), 0755); err != nil {
