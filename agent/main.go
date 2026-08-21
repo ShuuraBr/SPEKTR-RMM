@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.25"
+	AgentVersion     = "2.50.26"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2647,6 +2647,34 @@ func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, er
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
+// execTimeoutCombined is execTimeout but captures stderr too (mirrors
+// CombinedOutput), for callers that log the command's error text.
+func execTimeoutCombined(timeout time.Duration, name string, args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+}
+
+// writeFileTimeout bounds os.WriteFile with a deadline. Plain os.WriteFile
+// has no timeout and, if the destination is being scanned/locked by AV or
+// held open a moment longer than expected, can block forever — silently
+// hanging the entire install with zero further log output (confirmed in
+// production: installService() got stuck here, never reaching the sc
+// create/start steps, for 5+ minutes with no CPU use and no new log lines).
+// This can't cancel the underlying blocked write, only stop waiting for it —
+// same caveat as every other *Timeout helper here — but that's enough to
+// fail loudly via log.Fatalf instead of hanging the process indefinitely.
+func writeFileTimeout(timeout time.Duration, path string, data []byte, perm os.FileMode) error {
+	errCh := make(chan error, 1)
+	go func() { errCh <- os.WriteFile(path, data, perm) }()
+	select {
+	case err := <-errCh:
+		return err
+	case <-time.After(timeout):
+		return fmt.Errorf("timeout (%s) escrevendo %s", timeout, path)
+	}
+}
+
 const wtsCurrentServerHandle = 0
 const wtsUserName = 5
 const wtsActiveState = 0 // WTS_CONNECTSTATE_CLASS.WTSActive
@@ -3959,22 +3987,27 @@ func installService(serverURL, apiKey string) {
 	// hadn't released the file yet. Poll "sc query" for the STOPPED state
 	// instead, and retry the copy itself a few times as a second line of
 	// defense for any remaining handle-release delay.
-	exec.Command("sc", "stop", serviceName).Run()
+	log.Printf("[INSTALL] parando serviço existente...")
+	execTimeoutCombined(10*time.Second, "sc", "stop", serviceName)
 	for i := 0; i < 20; i++ {
-		out, _ := exec.Command("sc", "query", serviceName).CombinedOutput()
+		out, _ := execTimeoutCombined(5*time.Second, "sc", "query", serviceName)
 		if strings.Contains(string(out), "STOPPED") || !strings.Contains(string(out), "RUNNING") {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
-	exec.Command("sc", "delete", serviceName).Run()
+	execTimeoutCombined(10*time.Second, "sc", "delete", serviceName)
 	time.Sleep(1 * time.Second)
+	log.Printf("[INSTALL] serviço antigo removido")
 
 	if exePath != destPath {
 		input, _ := os.ReadFile(exePath)
 		var copyErr error
 		for attempt := 0; attempt < 5; attempt++ {
-			if copyErr = os.WriteFile(destPath, input, 0755); copyErr == nil {
+			// 20s per attempt — generous enough that a legitimate slow AV
+			// scan still finishes, but bounded so a truly stuck syscall
+			// fails loudly instead of hanging installService() forever.
+			if copyErr = writeFileTimeout(20*time.Second, destPath, input, 0755); copyErr == nil {
 				break
 			}
 			log.Printf("[INSTALL] copiar (tentativa %d): %v", attempt+1, copyErr)
@@ -3983,20 +4016,25 @@ func installService(serverURL, apiKey string) {
 		if copyErr != nil {
 			log.Fatalf("[INSTALL] copiar: %v", copyErr)
 		}
+		log.Printf("[INSTALL] binário copiado para %s", destPath)
 	}
 	machineID := generateMachineID()
 	if err := saveConfig(&AgentConfig{ServerURL: serverURL, APIKey: apiKey, MachineID: machineID}); err != nil {
 		log.Fatalf("[INSTALL] config: %v", err)
 	}
-	out, err := exec.Command("sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, destPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem").CombinedOutput()
+	log.Printf("[INSTALL] config salva, criando serviço...")
+	out, err := execTimeoutCombined(15*time.Second, "sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, destPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem")
 	if err != nil {
 		log.Fatalf("[INSTALL] sc create: %v | %s", err, out)
 	}
-	exec.Command("sc", "description", serviceName, "Spektr Remote Monitoring Agent").Run()
-	exec.Command("sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000").Run()
-	if out, err = exec.Command("sc", "start", serviceName).CombinedOutput(); err != nil {
+	execTimeoutCombined(10*time.Second, "sc", "description", serviceName, "Spektr Remote Monitoring Agent")
+	execTimeoutCombined(10*time.Second, "sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000")
+	if out, err = execTimeoutCombined(30*time.Second, "sc", "start", serviceName); err != nil {
 		log.Printf("[INSTALL] start: %v | %s", err, out)
+	} else {
+		log.Printf("[INSTALL] serviço iniciado")
 	}
+	log.Printf("Spektr Agent instalado! MachineID: %s Servidor: %s Config: %s", machineID, serverURL, configPath)
 	fmt.Printf("Spektr Agent instalado!\n  MachineID: %s\n  Servidor : %s\n  Config   : %s\n", machineID, serverURL, configPath)
 }
 
