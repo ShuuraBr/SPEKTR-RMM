@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.23"
+	AgentVersion     = "2.50.24"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3473,13 +3473,23 @@ func (a *Agent) telemetryLoop(ctx context.Context) {
 			// simply discarded — the next tick starts a fresh attempt
 			// either way, so the loop can never be stuck for more than one
 			// TelemetryEvery interval past this deadline.
+			// 45s was actually SHORTER than the worst-case sum of every
+			// individual timeout inside collectTelemetry() (5 WMI @5s + 2
+			// WTS @5s + WMI-for-user @5s + query/qwinsta @5s each + 3x
+			// PowerShell @5s + collectLastLogins @10s ≈ 75s) — meaning this
+			// outer deadline could fire and discard a result the inner
+			// timeouts were still legitimately in the middle of producing,
+			// every single cycle, on a machine where several of those were
+			// each genuinely slow rather than fast. 150s gives real margin
+			// above that worst case while still being well under the 60s×N
+			// ticker interval's practical patience.
 			resultCh := make(chan Telemetry, 1)
 			go func() { resultCh <- collectTelemetry(a.machineID) }()
 			select {
 			case tel := <-resultCh:
 				a.send(map[string]interface{}{"type": "telemetry", "payload": tel})
-			case <-time.After(45 * time.Second):
-				log.Printf("[TEL] coleta travou (timeout geral 45s) — pulando ciclo")
+			case <-time.After(150 * time.Second):
+				log.Printf("[TEL] coleta travou (timeout geral 150s) — pulando ciclo")
 			}
 		case <-ctx.Done():
 			return
