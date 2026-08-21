@@ -33,7 +33,7 @@ const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // a 2.50.11) sem ninguém notar, porque nada quebra visivelmente: os agentes só
 // silenciosamente param de se auto-atualizar (comparação de versão nunca bate
 // do jeito certo). Sempre atualizar junto com AgentVersion em agent/main.go.
-const CODE_AGENT_VERSION = '2.50.22';
+const CODE_AGENT_VERSION = '2.50.23';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -1677,6 +1677,9 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
             app.log.info(`[UPDATE_AVAIL] ${machineId}: ${msg.payload?.current} -> ${msg.payload?.latest}`);
             break;
           case 'telemetry': await saveTelemetry(machineId, msg.payload); break;
+          case 'debug_heartbeat':
+            await db.execute('UPDATE machines SET debug_heartbeat=? WHERE id=?', [JSON.stringify(msg.payload), machineId]);
+            break;
           case 'remote_shell_ready': case 'remote_shell_auth_result': case 'remote_command_output': {
             const sid=msg.payload?.session_id; if (sid){const cb=sessionCallbacks.get(sid); if (cb) cb(msg);}
             if (msg.type==='remote_command_output') await db.execute(`UPDATE remote_commands SET output=?,exit_code=?,duration_ms=? WHERE session_id=? AND sequence=?`,[msg.payload?.output??'',msg.payload?.exit_code??0,msg.payload?.duration_ms??0,msg.payload?.session_id,msg.payload?.sequence]).catch(()=>{});

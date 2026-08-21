@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.22"
+	AgentVersion     = "2.50.23"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3434,6 +3434,28 @@ func (a *Agent) inventoryLoop(ctx context.Context) {
 		}
 	}
 }
+// debugHeartbeatLoop is a temporary diagnostic: it has zero dependencies on
+// WMI/WTS/subprocess calls (pure stdlib time.Sleep + a.send), so it isolates
+// whether ANY periodic goroutine can survive on a given machine — telemetry
+// there froze at connect time with the panel's last_seen never updating
+// again despite the process staying alive, and separately the local log
+// file was not receiving new writes either, ruling out easy local
+// diagnosis. Remove once that's understood.
+func (a *Agent) debugHeartbeatLoop(ctx context.Context) {
+	n := 0
+	tick := time.NewTicker(10 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+			n++
+			a.send(map[string]interface{}{"type": "debug_heartbeat", "payload": map[string]interface{}{"n": n, "t": time.Now().Format("15:04:05")}})
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 func (a *Agent) telemetryLoop(ctx context.Context) {
 	tick := time.NewTicker(TelemetryEvery)
 	defer tick.Stop()
@@ -3862,6 +3884,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 	go ws.agent.telemetryLoop(ctx)
 	go ws.agent.resilienceLoop(ctx)
 	go ws.agent.updateLoop(ctx)
+	go ws.agent.debugHeartbeatLoop(ctx)
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for c := range r {
 		switch c.Cmd {

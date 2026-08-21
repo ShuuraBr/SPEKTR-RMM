@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS machines (
   -- Agent
   agent_version     VARCHAR(20)  NULL,
   agent_update_target VARCHAR(20) NULL COMMENT 'Set when an auto-update starts, cleared once agent_version reports this value',
+  debug_heartbeat     VARCHAR(64) NULL COMMENT 'Temporary diagnostic: last debug_heartbeat payload received, independent of telemetryLoop',
   agent_key         CHAR(64)     NOT NULL COMMENT 'Per-machine HMAC secret',
   last_seen         DATETIME(6)  NULL,
 
