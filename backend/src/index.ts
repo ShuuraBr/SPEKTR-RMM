@@ -33,7 +33,7 @@ const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // a 2.50.11) sem ninguém notar, porque nada quebra visivelmente: os agentes só
 // silenciosamente param de se auto-atualizar (comparação de versão nunca bate
 // do jeito certo). Sempre atualizar junto com AgentVersion em agent/main.go.
-const CODE_AGENT_VERSION = '2.50.26';
+const CODE_AGENT_VERSION = '2.50.27';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {

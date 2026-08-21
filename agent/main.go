@@ -50,10 +50,11 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.26"
+	AgentVersion     = "2.50.27"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
+	WriteTimeout     = 10 * time.Second
 	UpdateCheckEvery = 5 * time.Minute
 )
 
@@ -3122,7 +3123,26 @@ func (a *Agent) send(msg interface{}) {
 		}
 		return
 	}
-	a.conn.WriteMessage(websocket.TextMessage, data)
+	// WriteMessage has no deadline by default — if the underlying TCP
+	// connection is dead/black-holed but the local socket hasn't noticed
+	// yet (no ACK from the peer, some AV/firewall silently dropping
+	// packets), this Write blocks forever while still holding a.mu.
+	// Because every loop (telemetry, inventory, resilience, update,
+	// heartbeat) shares this one lock, that single stuck write silently
+	// deadlocks all of them at once — confirmed in production: one
+	// message went through right after connect, then every send from
+	// every loop went silent forever with zero further log output. A
+	// bounded write deadline turns that into a fast, visible failure that
+	// tears the connection down and lets connect() reconnect instead.
+	a.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
+	if err := a.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		log.Printf("[WS] write falhou, derrubando conexão: %v", err)
+		a.conn.Close()
+		a.conn = nil
+		if len(a.offlineQ) < 500 {
+			a.offlineQ = append(a.offlineQ, data)
+		}
+	}
 }
 
 // sendDroppable is send() without waiting for the shared connection lock —
@@ -3144,7 +3164,13 @@ func (a *Agent) sendDroppable(msg interface{}) bool {
 		return false
 	}
 	data, _ := json.Marshal(msg)
-	return a.conn.WriteMessage(websocket.TextMessage, data) == nil
+	a.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
+	if err := a.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		a.conn.Close()
+		a.conn = nil
+		return false
+	}
+	return true
 }
 
 func (a *Agent) connect(ctx context.Context) {
@@ -3168,7 +3194,10 @@ func (a *Agent) connect(ctx context.Context) {
 		a.offlineQ = nil
 		a.mu.Unlock()
 		for _, m := range queue {
-			conn.WriteMessage(websocket.TextMessage, m)
+			conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
+			if err := conn.WriteMessage(websocket.TextMessage, m); err != nil {
+				break
+			}
 		}
 		a.readLoop(ctx, conn)
 		a.mu.Lock()
