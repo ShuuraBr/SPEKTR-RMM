@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.21"
+	AgentVersion     = "2.50.22"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2732,11 +2732,30 @@ func wtsAnyActiveSessionUserName() string {
 	return ""
 }
 
+// stringFnTimeout runs a string-returning function with a time bound. The
+// WTS calls (wtsActiveConsoleUserName/wtsAnyActiveSessionUserName) look like
+// plain local syscalls but actually RPC into the Terminal Services service
+// (termsrv.exe) — if that service is wedged (plausible after the extensive
+// RDP testing done on these exact machines today), the call can hang same
+// as the WMI/subprocess calls already wrapped elsewhere in this file, and
+// unlike those, nothing protected this one — collectCurrentUser() put WTS
+// first, so a hang here blocked every other fallback from ever running.
+func stringFnTimeout(timeout time.Duration, fn func() string) string {
+	ch := make(chan string, 1)
+	go func() { ch <- fn() }()
+	select {
+	case s := <-ch:
+		return s
+	case <-time.After(timeout):
+		return ""
+	}
+}
+
 func collectCurrentUser() string {
-	if name := wtsActiveConsoleUserName(); name != "" {
+	if name := stringFnTimeout(5*time.Second, wtsActiveConsoleUserName); name != "" {
 		return clean(name)
 	}
-	if name := wtsAnyActiveSessionUserName(); name != "" {
+	if name := stringFnTimeout(5*time.Second, wtsAnyActiveSessionUserName); name != "" {
 		return clean(name)
 	}
 	log.Printf("[USER] WTS console session vazia, tentando fallbacks")
@@ -3421,7 +3440,25 @@ func (a *Agent) telemetryLoop(ctx context.Context) {
 	for {
 		select {
 		case <-tick.C:
-			a.send(map[string]interface{}{"type": "telemetry", "payload": collectTelemetry(a.machineID)})
+			// Belt-and-suspenders on top of the individual timeouts already
+			// inside collectTelemetry() (5 WMI calls, WTS calls, subprocess
+			// fallbacks) — confirmed in production that a single cycle can
+			// still hang past all of those combined (observed 17+ minutes
+			// with zero [TEL] log lines despite every known blocking call
+			// having its own timeout), so this bounds the whole collection
+			// as a last resort. If it does eventually finish after this
+			// gives up, the result lands in the buffered channel and is
+			// simply discarded — the next tick starts a fresh attempt
+			// either way, so the loop can never be stuck for more than one
+			// TelemetryEvery interval past this deadline.
+			resultCh := make(chan Telemetry, 1)
+			go func() { resultCh <- collectTelemetry(a.machineID) }()
+			select {
+			case tel := <-resultCh:
+				a.send(map[string]interface{}{"type": "telemetry", "payload": tel})
+			case <-time.After(45 * time.Second):
+				log.Printf("[TEL] coleta travou (timeout geral 45s) — pulando ciclo")
+			}
 		case <-ctx.Done():
 			return
 		}
