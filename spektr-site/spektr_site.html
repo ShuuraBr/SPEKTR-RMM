@@ -87,6 +87,25 @@ nav {
   display: flex; align-items: center;
   padding: 120px 0 80px;
   position: relative;
+  overflow: hidden;
+}
+.hero::before, .hero::after {
+  content: '';
+  position: absolute;
+  top: 50%; transform: translateY(-50%);
+  width: 520px; height: 720px;
+  border-radius: 50%;
+  filter: blur(110px);
+  pointer-events: none;
+  z-index: 0;
+}
+.hero::before {
+  left: -160px;
+  background: radial-gradient(circle, rgba(245,158,11,0.14), transparent 70%);
+}
+.hero::after {
+  right: -160px;
+  background: radial-gradient(circle, rgba(16,185,129,0.10), transparent 70%);
 }
 .hero-grid {
   display: grid; grid-template-columns: 1fr 1fr;
