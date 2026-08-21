@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.30"
+	AgentVersion     = "2.50.31"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3772,8 +3772,20 @@ func (a *Agent) doUpdate(url string) {
 	}
 	cmd.Process.Release()
 
-	log.Printf("[UPDATE] Script de atualização iniciado — encerrando serviço para reinício")
-	os.Exit(0)
+	// os.Exit(0) aqui parecia certo mas nunca funcionava: do ponto de vista
+	// do SCM, o processo do serviço apenas MORREU sem passar pelo controle
+	// de parada — exatamente o que installService() configura como falha
+	// via "sc failure ... actions=restart/5000/...". O SCM reinicia o
+	// serviço em ~5s, quase sempre ANTES do .bat terminar de copiar o
+	// binário novo, e o que sobe de volta é o binário ANTIGO intacto —
+	// confirmado em produção: LastWriteTime do exe instalado nunca mudava
+	// apesar do agente reconectar poucos segundos depois "atualizado".
+	// "sc stop" formal avisa o SCM que essa parada é intencional, então a
+	// recuperação automática não dispara — o .bat some sem concorrência.
+	log.Printf("[UPDATE] Script de atualização iniciado — solicitando parada formal via SCM")
+	if out, err := execTimeoutCombined(15*time.Second, "sc", "stop", serviceName); err != nil {
+		log.Printf("[UPDATE] sc stop: %v | %s — encerrando mesmo assim", err, out)
+	}
 }
 
 // ── Script execution ──────────────────────────────────────────
