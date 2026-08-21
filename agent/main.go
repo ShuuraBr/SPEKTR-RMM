@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.34"
+	AgentVersion     = "2.50.35"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3731,9 +3731,19 @@ func (a *Agent) doUpdate(url string) {
 	// agente já morreu, então log.Printf() daqui não existe mais pra
 	// registrar nada. Sem isso, cada etapa (stop confirmado ou não, cada
 	// tentativa de copy, resultado do sc start) era uma caixa preta total.
+	// %1/%2 chegam AQUI já com aspas incluídas na substituição — o Go já
+	// entrega os caminhos entre aspas na linha de comando pro cmd.exe
+	// (necessário já que "C:\Program Files\Spektr\..." tem espaço), e o
+	// batch não sabe disso e adicionava as SUAS próprias aspas em cima:
+	// "%1" virava a string literal ""C:\...""  — aspas duplicadas, sintaxe
+	// inválida. Confirmado em produção: EVERY copy attempt this whole
+	// investigation failed with "A sintaxe do comando está incorreta",
+	// mascarado atrás de teorias de race condition que nunca foram a causa
+	// real. %~1/%~2 removem as aspas do argumento original antes da gente
+	// adicionar as nossas — forma correta de lidar com caminho com espaço.
 	batch := "@echo off\r\n" +
 		"set LOG=C:\\Windows\\Temp\\spektr_update_log.txt\r\n" +
-		"echo %date% %time% [BAT] iniciando, origem=%1 destino=%2 >> \"%LOG%\"\r\n" +
+		"echo %date% %time% [BAT] iniciando, origem=%~1 destino=%~2 >> \"%LOG%\"\r\n" +
 		"sc stop SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
 		"set w=0\r\n" +
 		":waitstop\r\n" +
@@ -3747,7 +3757,7 @@ func (a *Agent) doUpdate(url string) {
 		"echo %date% %time% [BAT] parada confirmada apos w=%w% tentativas >> \"%LOG%\"\r\n" +
 		"set c=0\r\n" +
 		":trycopy\r\n" +
-		"copy /y \"%1\" \"%2\" >>\"%LOG%\" 2>&1\r\n" +
+		"copy /y \"%~1\" \"%~2\" >>\"%LOG%\" 2>&1\r\n" +
 		"if not errorlevel 1 goto copied\r\n" +
 		"set /a c+=1\r\n" +
 		"echo %date% %time% [BAT] copy falhou tentativa %c% >> \"%LOG%\"\r\n" +
