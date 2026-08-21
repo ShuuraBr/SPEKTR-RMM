@@ -49,7 +49,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.13"
+	AgentVersion     = "2.50.14"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2644,13 +2644,39 @@ func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, er
 }
 
 func collectCurrentUser() string {
-	// Method 1: WMI Win32_ComputerSystem.UserName
-	var r []Win32_ComputerSystem
-	if wmi.Query("SELECT UserName FROM Win32_ComputerSystem", &r) == nil && len(r) > 0 && r[0].UserName != "" {
-		return clean(r[0].UserName)
+	// Method 1: WMI Win32_ComputerSystem.UserName. wmi.Query has no built-in
+	// timeout/context support, and a stuck WMI provider (observed hanging
+	// this exact call in production, permanently freezing telemetryLoop —
+	// not even the timeout-protected fallbacks below ever ran, since
+	// execution never reached them) would block forever without this.
+	type wmiResult struct {
+		rows []Win32_ComputerSystem
+		err  error
+	}
+	wmiCh := make(chan wmiResult, 1)
+	go func() {
+		var r []Win32_ComputerSystem
+		err := wmi.Query("SELECT UserName FROM Win32_ComputerSystem", &r)
+		wmiCh <- wmiResult{rows: r, err: err}
+	}()
+	select {
+	case res := <-wmiCh:
+		if res.err == nil && len(res.rows) > 0 && res.rows[0].UserName != "" {
+			return clean(res.rows[0].UserName)
+		}
+		if res.err != nil {
+			log.Printf("[USER] WMI falhou: %v", res.err)
+		} else {
+			log.Printf("[USER] WMI vazio (rows=%d)", len(res.rows))
+		}
+	case <-time.After(5 * time.Second):
+		log.Printf("[USER] WMI travou (timeout 5s)")
 	}
 	// Method 2: "query user" — USERNAME is fields[0], strip leading >
 	out2, err2 := execTimeout(5*time.Second, "query", "user")
+	if err2 != nil {
+		log.Printf("[USER] 'query user' falhou: %v", err2)
+	}
 	if err2 == nil {
 		lines := strings.Split(decodeWindows(out2), "\n")
 		for _, line := range lines[1:] {

@@ -33,7 +33,7 @@ const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // a 2.50.11) sem ninguém notar, porque nada quebra visivelmente: os agentes só
 // silenciosamente param de se auto-atualizar (comparação de versão nunca bate
 // do jeito certo). Sempre atualizar junto com AgentVersion em agent/main.go.
-const CODE_AGENT_VERSION = '2.50.13';
+const CODE_AGENT_VERSION = '2.50.14';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -358,8 +358,12 @@ async function saveInventory(machineId: string, inv: any, clientId: string) {
 async function saveTelemetry(machineId: string, tel: any) {
   await db.execute(`INSERT INTO telemetry (machine_id,cpu_usage_pct,cpu_temp_c,ram_used_mb,ram_total_mb,ram_usage_pct,disk_usage,net_sent_kbps,net_recv_kbps,disk_read_mbps,disk_write_mbps,uptime_hours,recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,NOW())`,
     [machineId,n(tel.cpu_usage_pct),n(tel.cpu_temp_c),n(tel.ram_used_mb),n(tel.ram_total_mb),n(tel.ram_usage_pct),tel.disk_usage_pct?JSON.stringify(tel.disk_usage_pct):null,n(tel.net_sent_kbps),n(tel.net_recv_kbps),n(tel.disk_read_mbps),n(tel.disk_write_mbps),n(tel.uptime_hours)]);
-  // Atualiza usuário logado e histórico de logins
-  const cu = tel.current_user ?? null;
+  // Atualiza usuário logado e histórico de logins. A empty string means the
+  // agent genuinely detected nobody logged in — but if it's an empty string
+  // from a transient detection miss (WMI momentarily unavailable, a timed-out
+  // fallback), we don't want that to blank out a previously-known-good value
+  // for one bad cycle. COALESCE-style: only overwrite when non-empty.
+  const cu = tel.current_user || null;
   const ll = tel.last_logins?.length ? JSON.stringify(tel.last_logins) : null;
   // agent_version só vinha do inventário completo (a cada 6h), então o painel
   // podia ficar mostrando a versão antiga por até 6h depois de um auto-update
@@ -371,7 +375,8 @@ async function saveTelemetry(machineId: string, tel: any) {
   // Upsert básico para garantir que a máquina existe mesmo antes do inventário
   await db.execute(
     `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status, agent_version) VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online', ?)
-     ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online', \`current_user\`=?, last_logins=?,
+     ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online',
+       \`current_user\`=COALESCE(?, \`current_user\`), last_logins=?,
        agent_version=COALESCE(?, agent_version),
        agent_update_target=CASE WHEN agent_update_target=? THEN NULL ELSE agent_update_target END`,
     [machineId, machineId, av, cu, ll, av, av]
