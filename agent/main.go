@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.18"
+	AgentVersion     = "2.50.19"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2704,22 +2704,28 @@ func wtsActiveConsoleUserName() string {
 
 // wtsAnyActiveSessionUserName enumerates every Terminal Services session
 // (covers RDP, not just the physical console) and returns the user of the
-// first one in the WTSActive state.
+// first one that actually resolves to a name. Deliberately not filtering by
+// WTSActive state — on some machines (VM console sessions in particular)
+// a genuinely logged-in session was observed not reporting that state, so
+// trying every session and letting an empty username naturally skip
+// non-user sessions (services, listeners) is more robust than guessing
+// which state values count as "logged in" on a given setup.
 func wtsAnyActiveSessionUserName() string {
 	var sessionInfo uintptr
 	var count uint32
 	r, _, _ := procWTSEnumerateSessions.Call(wtsCurrentServerHandle, 0, 1,
 		uintptr(unsafe.Pointer(&sessionInfo)), uintptr(unsafe.Pointer(&count)))
 	if r == 0 || sessionInfo == 0 {
+		log.Printf("[USER] WTSEnumerateSessions falhou (ret=%d)", r)
 		return ""
 	}
 	defer procWTSFreeMemory.Call(sessionInfo)
 	entries := (*[1 << 10]wtsSessionInfoW)(unsafe.Pointer(sessionInfo))[:count:count]
+	log.Printf("[USER] WTSEnumerateSessions: %d sessão(ões)", count)
 	for _, e := range entries {
-		if e.State != wtsActiveState {
-			continue
-		}
-		if name := wtsUserNameForSession(uintptr(e.SessionID)); name != "" {
+		name := wtsUserNameForSession(uintptr(e.SessionID))
+		log.Printf("[USER]   session=%d state=%d user=%q", e.SessionID, e.State, name)
+		if name != "" {
 			return name
 		}
 	}
@@ -3903,16 +3909,18 @@ func safeEnumMonitors() []RDPMonitorInfo {
 func main() {
 	setDpiAwareness()
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
-	// Log para arquivo — visível mesmo em serviço Windows
-	if lf, lerr := os.OpenFile(`C:\Windows\Temp\spektr_agent.log`,
-		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); lerr == nil {
+	// Log para arquivo — visível mesmo em serviço Windows. Era um único
+	// arquivo persistente aberto DUAS VEZES (handle duplicado, vazando um
+	// deles) — e em produção, entradas novas paravam de aparecer depois de
+	// um certo ponto mesmo após múltiplos restarts do serviço, causa nunca
+	// confirmada (arquivo grande, AV, ou o handle duplicado). Rotacionar por
+	// dia contorna qualquer que seja a causa, já que cada dia começa com um
+	// arquivo novo, e junto resolve o handle duplicado (uma única abertura).
+	logPath := fmt.Sprintf(`C:\Windows\Temp\spektr_agent_%s.log`, time.Now().Format("2006-01-02"))
+	if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
 		log.SetOutput(io.MultiWriter(os.Stderr, lf))
-	}
-	// Log para arquivo para diagnóstico (mesmo rodando como serviço)
-	if lf, err := os.OpenFile(`C:\Windows\Temp\spektr_agent.log`,
-		os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
-		log.SetOutput(io.MultiWriter(os.Stderr, lf))
-		// Não fechar lf — precisa permanecer aberto
+	} else {
+		log.Printf("[LOG] falha ao abrir %s: %v", logPath, err)
 	}
 
 	// Capture helper mode — verificado ANTES do isService
