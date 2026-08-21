@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.27"
+	AgentVersion     = "2.50.28"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -4111,6 +4111,11 @@ func safeEnumMonitors() []RDPMonitorInfo {
 func main() {
 	setDpiAwareness()
 	log.SetFlags(log.Ldate | log.Ltime | log.Lmicroseconds)
+
+	// Detecta serviço Windows CEDO — precisa disso antes de configurar o
+	// log de saída (ver abaixo).
+	isService, _ := svc.IsWindowsService()
+
 	// Log para arquivo — visível mesmo em serviço Windows. Era um único
 	// arquivo persistente aberto DUAS VEZES (handle duplicado, vazando um
 	// deles) — e em produção, entradas novas paravam de aparecer depois de
@@ -4118,10 +4123,23 @@ func main() {
 	// confirmada (arquivo grande, AV, ou o handle duplicado). Rotacionar por
 	// dia contorna qualquer que seja a causa, já que cada dia começa com um
 	// arquivo novo, e junto resolve o handle duplicado (uma única abertura).
+	//
+	// io.MultiWriter(os.Stderr, lf) — NUNCA usar isso quando isService: um
+	// serviço Windows não tem console anexado, então Write() em os.Stderr
+	// falha; io.MultiWriter para no primeiro writer que falha e NUNCA
+	// chega no segundo. Resultado: TODO log do serviço ia pro limbo desde
+	// sempre, silenciosamente — confirmado em produção (o processo do
+	// serviço ficava vivo, estável, conectava e atualizava last_seen uma
+	// vez, mas nunca escrevia uma única linha no arquivo, nem a de sucesso
+	// de conexão). Só usa Stderr quando rodando interativo (instalador/CLI).
 	logPath := fmt.Sprintf(`C:\Windows\Temp\spektr_agent_%s.log`, time.Now().Format("2006-01-02"))
 	if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
-		log.SetOutput(io.MultiWriter(os.Stderr, lf))
-	} else {
+		if isService {
+			log.SetOutput(lf)
+		} else {
+			log.SetOutput(io.MultiWriter(os.Stderr, lf))
+		}
+	} else if !isService {
 		log.Printf("[LOG] falha ao abrir %s: %v", logPath, err)
 	}
 
@@ -4140,8 +4158,6 @@ func main() {
 		}
 	}
 
-	// Detecta serviço Windows
-	isService, _ := svc.IsWindowsService()
 	if isService {
 		cfg, err := loadConfig()
 		if err != nil {
