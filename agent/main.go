@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.19"
+	AgentVersion     = "2.50.20"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3839,14 +3839,37 @@ func installService(serverURL, apiKey string) {
 	// from destPath, that process holds the file open and the copy below
 	// fails with "Access is denied" even running as Administrator, no
 	// matter how many permissions you have. Order matters here.
+	//
+	// "sc stop" only REQUESTS a stop and returns immediately — it does not
+	// wait for the process to actually exit. A fixed 2s sleep here was a
+	// race: confirmed in production, the copy below failed with "O arquivo
+	// já está sendo usado por outro processo" because the old process
+	// hadn't released the file yet. Poll "sc query" for the STOPPED state
+	// instead, and retry the copy itself a few times as a second line of
+	// defense for any remaining handle-release delay.
 	exec.Command("sc", "stop", serviceName).Run()
+	for i := 0; i < 20; i++ {
+		out, _ := exec.Command("sc", "query", serviceName).CombinedOutput()
+		if strings.Contains(string(out), "STOPPED") || !strings.Contains(string(out), "RUNNING") {
+			break
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 	exec.Command("sc", "delete", serviceName).Run()
-	time.Sleep(2 * time.Second)
+	time.Sleep(1 * time.Second)
 
 	if exePath != destPath {
 		input, _ := os.ReadFile(exePath)
-		if err := os.WriteFile(destPath, input, 0755); err != nil {
-			log.Fatalf("[INSTALL] copiar: %v", err)
+		var copyErr error
+		for attempt := 0; attempt < 5; attempt++ {
+			if copyErr = os.WriteFile(destPath, input, 0755); copyErr == nil {
+				break
+			}
+			log.Printf("[INSTALL] copiar (tentativa %d): %v", attempt+1, copyErr)
+			time.Sleep(1 * time.Second)
+		}
+		if copyErr != nil {
+			log.Fatalf("[INSTALL] copiar: %v", copyErr)
 		}
 	}
 	machineID := generateMachineID()
