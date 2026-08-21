@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.28"
+	AgentVersion     = "2.50.29"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3707,16 +3707,43 @@ func (a *Agent) doUpdate(url string) {
 
 	// ── 2. Criar script .bat que roda DEPOIS que o serviço parar ──
 	// O script para o serviço, copia o novo exe, e reinicia.
-	// Usando ping como sleep (funciona em qualquer Windows sem dependências).
-	batch := fmt.Sprintf(
-		"@echo off\r\n" +
-			"ping 127.0.0.1 -n 6 > nul\r\n" +
-			"sc stop SpektrAgent\r\n" +
-			"ping 127.0.0.1 -n 8 > nul\r\n" +
-			"copy /y \"%%1\" \"%%2\"\r\n" +
-			"sc start SpektrAgent\r\n" +
-			"del \"%%~f0\"\r\n",
-	)
+	// Usando ping como sleep (funciona em qualquer Windows sem dependências;
+	// "timeout" falha com stdin redirecionado, que é o caso aqui já que o
+	// processo roda destacado sem console).
+	//
+	// A versão original esperava um tempo FIXO (~7s) depois do "sc stop" e
+	// tentava o "copy" uma única vez — exatamente a mesma race já corrigida
+	// dentro de installService() (o processo antigo pode não ter soltado o
+	// handle do arquivo ainda), só que esse script nunca ganhou o mesmo
+	// tratamento. Confirmado ao vivo em produção: duas máquinas com
+	// agent_update_target apontando pra uma versão nova ficaram paradas na
+	// versão antiga por 10+ minutos e vários ciclos de checagem — o "copy"
+	// falhava silenciosamente (sem log, sem erro visível) e o script seguia
+	// direto pro "sc start", reiniciando o serviço com o binário INALTERADO.
+	// Agora espera de verdade o serviço parar (poll em vez de sleep fixo) e
+	// tenta o copy várias vezes antes de desistir.
+	batch := "@echo off\r\n" +
+		"sc stop SpektrAgent\r\n" +
+		"set w=0\r\n" +
+		":waitstop\r\n" +
+		"sc query SpektrAgent | find \"STOPPED\" >nul\r\n" +
+		"if not errorlevel 1 goto stopped\r\n" +
+		"set /a w+=1\r\n" +
+		"if %w% geq 20 goto stopped\r\n" +
+		"ping 127.0.0.1 -n 2 >nul\r\n" +
+		"goto waitstop\r\n" +
+		":stopped\r\n" +
+		"set c=0\r\n" +
+		":trycopy\r\n" +
+		"copy /y \"%1\" \"%2\" >nul\r\n" +
+		"if not errorlevel 1 goto copied\r\n" +
+		"set /a c+=1\r\n" +
+		"if %c% geq 15 goto copied\r\n" +
+		"ping 127.0.0.1 -n 2 >nul\r\n" +
+		"goto trycopy\r\n" +
+		":copied\r\n" +
+		"sc start SpektrAgent\r\n" +
+		"del \"%~f0\"\r\n"
 	batchPath := filepath.Join(os.TempDir(), "spektr_update.bat")
 	if err := os.WriteFile(batchPath, []byte(batch), 0755); err != nil {
 		log.Printf("[UPDATE] Falha ao criar script: %v", err)
