@@ -64,10 +64,10 @@ export default function ScriptsPage() {
   const fetchAll = async () => {
     setLoading(true);
     const [s, sc, g, m] = await Promise.all([
-      fetch(`${API}/api/scripts`).then(r => r.json()),
-      fetch(`${API}/api/schedules`).then(r => r.json()),
-      fetch(`${API}/api/groups`).then(r => r.json()),
-      fetch(`${API}/api/machines`).then(r => r.json()),
+      authFetch(`${API}/api/scripts`).then(r => r.json()),
+      authFetch(`${API}/api/schedules`).then(r => r.json()),
+      authFetch(`${API}/api/groups`).then(r => r.json()),
+      authFetch(`${API}/api/machines`).then(r => r.json()),
     ]);
     setScripts(Array.isArray(s) ? s : []);
     setSchedules(Array.isArray(sc) ? sc : []);
@@ -80,25 +80,25 @@ export default function ScriptsPage() {
   const saveScript = async () => {
     if (!scriptForm.name || !scriptForm.content) return;
     if (editingScript) {
-      await fetch(`${API}/api/scripts/${editingScript.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scriptForm) });
+      await authFetch(`${API}/api/scripts/${editingScript.id}`, { method: 'PUT', body: JSON.stringify(scriptForm) });
     } else {
-      await fetch(`${API}/api/scripts`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(scriptForm) });
+      await authFetch(`${API}/api/scripts`, { method: 'POST', body: JSON.stringify(scriptForm) });
     }
     setShowScriptForm(false); setEditingScript(null); setScriptForm({ name: '', description: '', shell: 'powershell', content: '' });
     fetchAll();
   };
 
   const deleteScript = async (id: string) => {
-    await fetch(`${API}/api/scripts/${id}`, { method: 'DELETE' });
+    await authFetch(`${API}/api/scripts/${id}`, { method: 'DELETE' });
     fetchAll();
   };
 
   const doRunScript = async () => {
     if (!runScript) return;
     const machine_ids = runTargetType === 'group'
-      ? (await fetch(`${API}/api/groups/${runGroupId}/machines`).then(r => r.json())).map((m: any) => m.id)
+      ? (await authFetch(`${API}/api/groups/${runGroupId}/machines`).then(r => r.json())).map((m: any) => m.id)
       : runMachineIds;
-    await fetch(`${API}/api/scripts/${runScript.id}/run`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ machine_ids }) });
+    await authFetch(`${API}/api/scripts/${runScript.id}/run`, { method: 'POST', body: JSON.stringify({ machine_ids }) });
     setRunScript(null); setRunMachineIds([]);
     if (expandedScript === runScript.id) loadExecutions(runScript.id);
   };
@@ -106,14 +106,14 @@ export default function ScriptsPage() {
   const loadExecutions = async (id: string) => {
     if (expandedScript === id) { setExpandedScript(null); return; }
     setExpandedScript(id);
-    const data = await fetch(`${API}/api/scripts/${id}/executions`).then(r => r.json());
+    const data = await authFetch(`${API}/api/scripts/${id}/executions`).then(r => r.json());
     setExecutions(Array.isArray(data) ? data : []);
   };
 
   // ── Schedules ─────────────────────────────────────────────────
   const saveSchedule = async () => {
     if (!scheduleForm.script_id || !scheduleForm.name) return;
-    await fetch(`${API}/api/schedules`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+    await authFetch(`${API}/api/schedules`, { method: 'POST', body: JSON.stringify({
       ...scheduleForm,
       interval_minutes: scheduleForm.interval_minutes ? Number(scheduleForm.interval_minutes) : null,
       target_machine_ids: scheduleForm.target_machine_ids.length ? scheduleForm.target_machine_ids : null,
@@ -124,25 +124,25 @@ export default function ScriptsPage() {
   };
 
   const toggleSchedule = async (id: string) => {
-    await fetch(`${API}/api/schedules/${id}/toggle`, { method: 'PATCH' });
+    await authFetch(`${API}/api/schedules/${id}/toggle`, { method: 'PATCH' });
     fetchAll();
   };
 
   const deleteSchedule = async (id: string) => {
-    await fetch(`${API}/api/schedules/${id}`, { method: 'DELETE' });
+    await authFetch(`${API}/api/schedules/${id}`, { method: 'DELETE' });
     fetchAll();
   };
 
   // ── Groups ────────────────────────────────────────────────────
   const saveGroup = async () => {
     if (!groupForm.name) return;
-    await fetch(`${API}/api/groups`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(groupForm) });
+    await authFetch(`${API}/api/groups`, { method: 'POST', body: JSON.stringify(groupForm) });
     setShowGroupForm(false); setGroupForm({ name: '', description: '', machine_ids: [] });
     fetchAll();
   };
 
   const deleteGroup = async (id: string) => {
-    await fetch(`${API}/api/groups/${id}`, { method: 'DELETE' });
+    await authFetch(`${API}/api/groups/${id}`, { method: 'DELETE' });
     fetchAll();
   };
 

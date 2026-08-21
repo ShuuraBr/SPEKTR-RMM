@@ -44,10 +44,10 @@ export default function DeployPage() {
   }, []);
 
   const fetchMachines = () =>
-    fetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
+    authFetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
 
   const fetchJobs = () =>
-    fetch(`${API}/api/deploy`).then(r => r.json()).then(d => setJobs(Array.isArray(d) ? d : []));
+    authFetch(`${API}/api/deploy`).then(r => r.json()).then(d => setJobs(Array.isArray(d) ? d : []));
 
   const toggleMachine = (id: string) => {
     setForm(f => ({
@@ -67,9 +67,8 @@ export default function DeployPage() {
     if (!form.name || !form.source_url || form.machine_ids.length === 0) return;
     setLoading(true);
     try {
-      await fetch(`${API}/api/deploy`, {
+      await authFetch(`${API}/api/deploy`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(form),
       });
       setForm({ name: '', source_type: 'url', source_url: '', args: '', machine_ids: [] });
@@ -81,7 +80,7 @@ export default function DeployPage() {
   const expandJob = async (jobId: string) => {
     if (expanded === jobId) { setExpanded(null); return; }
     setExpanded(jobId);
-    const res = await fetch(`${API}/api/deploy/${jobId}`);
+    const res = await authFetch(`${API}/api/deploy/${jobId}`);
     const data = await res.json();
     setTargets(Array.isArray(data) ? data : []);
   };

@@ -56,8 +56,8 @@ export default function PatchesPage() {
   const fetchAll = async () => {
     setLoading(true);
     const [s, j] = await Promise.all([
-      fetch(`${API}/api/patches/summary`).then(r => r.json()),
-      fetch(`${API}/api/patches/jobs`).then(r => r.json()),
+      authFetch(`${API}/api/patches/summary`).then(r => r.json()),
+      authFetch(`${API}/api/patches/jobs`).then(r => r.json()),
     ]);
     setSummary(Array.isArray(s) ? s : []);
     setJobs(Array.isArray(j) ? j : []);
@@ -65,7 +65,7 @@ export default function PatchesPage() {
   };
 
   const fetchPatches = async (machineId: string) => {
-    const data = await fetch(`${API}/api/patches?machine_id=${machineId}`).then(r => r.json());
+    const data = await authFetch(`${API}/api/patches?machine_id=${machineId}`).then(r => r.json());
     setPatches(Array.isArray(data) ? data : []);
   };
 
@@ -73,9 +73,8 @@ export default function PatchesPage() {
     if (!selectedMachine || !selectedKBs.length) return;
     setInstalling(true);
     const machine = summary.find(m => m.id === selectedMachine);
-    await fetch(`${API}/api/patches/jobs`, {
+    await authFetch(`${API}/api/patches/jobs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         name: `Patches ${machine?.hostname} — ${new Date().toLocaleString('pt-BR')}`,
         machine_ids: [selectedMachine],
@@ -90,7 +89,7 @@ export default function PatchesPage() {
   const expandJob = async (jobId: string) => {
     if (expandedJob === jobId) { setExpandedJob(null); return; }
     setExpandedJob(jobId);
-    const data = await fetch(`${API}/api/patches/jobs/${jobId}`).then(r => r.json());
+    const data = await authFetch(`${API}/api/patches/jobs/${jobId}`).then(r => r.json());
     setJobResults(Array.isArray(data) ? data : []);
   };
 

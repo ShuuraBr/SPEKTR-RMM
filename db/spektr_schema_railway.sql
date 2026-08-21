@@ -547,6 +547,7 @@ CREATE TABLE IF NOT EXISTS audit_log (
   -- SHA-256( CONCAT(actor_id, action, resource_id, created_at_epoch_ms) )
   -- Verified on export for LGPD audit reports
   integrity_hash  CHAR(64)     NOT NULL,
+  prev_hash       CHAR(64)     NULL COMMENT 'Chain link to previous row''s integrity_hash — verified in /api/audit/verify',
 
   created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 

@@ -39,7 +39,7 @@ export default function TelemetryPage() {
   const [loading, setLoading]     = useState(false);
 
   useEffect(() => {
-    fetch(`${API}/api/machines`)
+    authFetch(`${API}/api/machines`)
       .then(r => r.json())
       .then(d => {
         const list = Array.isArray(d) ? d : [];
@@ -51,7 +51,7 @@ export default function TelemetryPage() {
   const loadTelemetry = (id: string) => {
     if (!id) return;
     setLoading(true);
-    fetch(`${API}/api/machines/${id}/telemetry`)
+    authFetch(`${API}/api/machines/${id}/telemetry`)
       .then(r => r.json())
       .then(d => {
         const rows = Array.isArray(d) ? [...d].reverse() : [];

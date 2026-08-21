@@ -1302,7 +1302,7 @@ async function main() {
   app.post('/api/usb/policies', { preHandler: requireAuth }, async (req: any) => {
     const {name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression}=req.body as any;
     const id=randomUUID();
-    await db.execute(`INSERT INTO usb_policies (id,name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression) VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,name,description??null,action,target_type,target_machine_id??null,target_group_id??null,schedule_type,scheduled_at||null,cron_expression||null]);
+    await db.execute(`INSERT INTO usb_policies (id,name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression) VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,name,description??null,action,target_type,target_machine_id??null,target_group_id??null,schedule_type??null,scheduled_at||null,cron_expression||null]);
     return {id};
   });
   app.patch('/api/usb/policies/:id/toggle', { preHandler: requireAuth }, async (req: any) => { await db.execute('UPDATE usb_policies SET enabled=NOT enabled WHERE id=?',[req.params.id]); return {ok:true}; });
@@ -1480,7 +1480,7 @@ async function main() {
   const limit = Math.min(Number((req.query as any).limit ?? 100), 1000);
   const offset = Number((req.query as any).offset ?? 0);
   const [rows]: any = await db.execute(
-    'SELECT id, user_id, action, resource, details, ip, created_at FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?',
+    'SELECT id, actor_id as user_id, action, resource_id as resource, details, actor_ip as ip, created_at FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?',
     [limit, offset]);
   const [total]: any = await db.execute('SELECT COUNT(*) as n FROM audit_log');
   return reply.send({ events: rows, total: total[0]?.n ?? 0 });
@@ -1499,12 +1499,12 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
     // after the fact — only the prev_hash -> hash linkage can be, which is
     // still real tamper-evidence: deleting or altering a row breaks the
     // chain for the row after it.
-    const [rows]: any = await db.execute('SELECT id, hash, prev_hash FROM audit_log ORDER BY id ASC');
+    const [rows]: any = await db.execute('SELECT id, integrity_hash, prev_hash FROM audit_log ORDER BY id ASC');
     if (rows.length === 0) return { valid: true, brokenAt: null };
     let expectedPrev = '0'.repeat(64);
     for (const row of rows) {
       if ((row.prev_hash ?? '') !== expectedPrev) return { valid: false, brokenAt: row.id };
-      expectedPrev = row.hash ?? '';
+      expectedPrev = row.integrity_hash ?? '';
     }
     return { valid: true, brokenAt: null };
   });
@@ -1797,13 +1797,18 @@ function agentRequest(machineId: string, msgType: string, payload: any = {}, tim
 // ─── Audit helpers ────────────────────────────────────────────────────────────
 async function insertAudit(event: { userId: string; clientId: string; action: string; resource: string; details?: any; ip: string }) {
   try {
-    const [last]: any = await db.execute('SELECT hash FROM audit_log ORDER BY id DESC LIMIT 1');
-    const prevHash = (last[0]?.hash as string) ?? '0'.repeat(64);
+    // Real columns are actor_id/actor_ip/resource_id/integrity_hash, not
+    // the user_id/ip/resource/hash this originally assumed — confirmed via
+    // DESCRIBE audit_log in production, which never had those names. Every
+    // call site here passes a machine ID as `resource`, so it doubles as
+    // both resource_id and machine_id.
+    const [last]: any = await db.execute('SELECT integrity_hash FROM audit_log ORDER BY id DESC LIMIT 1');
+    const prevHash = (last[0]?.integrity_hash as string) ?? '0'.repeat(64);
     const payload = JSON.stringify({ ...event, prevHash, ts: new Date().toISOString() });
     const hash = require('crypto').createHash('sha256').update(payload).digest('hex') ?? '';
     await db.execute(
-      'INSERT INTO audit_log (user_id, client_id, action, resource, details, ip, hash, prev_hash, created_at) VALUES (?,?,?,?,?,?,?,?,NOW())',
-      [event.userId, event.clientId, event.action, event.resource, JSON.stringify(event.details ?? {}), event.ip, hash, prevHash]
+      'INSERT INTO audit_log (actor_type, actor_id, actor_ip, action, resource_id, machine_id, client_id, details, integrity_hash, prev_hash, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,NOW())',
+      [event.userId === 'system' ? 'system' : 'user', event.userId, event.ip, event.action, event.resource, event.resource, event.clientId, JSON.stringify(event.details ?? {}), hash, prevHash]
     );
   } catch(e) { app.log.error('[AUDIT] ' + e); }
 }
