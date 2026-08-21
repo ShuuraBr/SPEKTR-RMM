@@ -49,7 +49,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.15"
+	AgentVersion     = "2.50.16"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -64,6 +64,8 @@ var (
 	procGetCurrentThreadId           = modKernel32.NewProc("GetCurrentThreadId")
 	procWTSGetActiveConsoleSessionId = modKernel32.NewProc("WTSGetActiveConsoleSessionId")
 	procWTSQueryUserToken            = modWtsapi32.NewProc("WTSQueryUserToken")
+	procWTSQuerySessionInformation   = modWtsapi32.NewProc("WTSQuerySessionInformationW")
+	procWTSFreeMemory                = modWtsapi32.NewProc("WTSFreeMemory")
 	procCreateProcessAsUser          = modAdvapi32.NewProc("CreateProcessAsUserW")
 	procDuplicateTokenEx             = modAdvapi32.NewProc("DuplicateTokenEx")
 	procGetLogicalDrives             = modKernel32.NewProc("GetLogicalDrives")
@@ -2643,7 +2645,46 @@ func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, er
 	return exec.CommandContext(ctx, name, args...).Output()
 }
 
+// wtsActiveConsoleUserName asks Terminal Services directly for the console
+// session's logged-on user — the same WTS API the RDP subsystem already
+// relies on (getSessionToken/WTSGetActiveConsoleSessionId), and the correct
+// way for a SYSTEM-context service to identify the interactive user.
+// Win32_ComputerSystem.UserName via WMI is documented to be unreliable when
+// queried from a SYSTEM/Session-0 caller — this was the actual reason
+// "usuário atual" never populated even once telemetry itself was confirmed
+// running fine (agent_version was updating via the same telemetry cycle).
+func wtsActiveConsoleUserName() string {
+	sessID, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	if sessID == 0xFFFFFFFF {
+		return ""
+	}
+	const wtsCurrentServerHandle = 0
+	const wtsUserName = 5
+	var buf uintptr
+	var bytesReturned uint32
+	r, _, _ := procWTSQuerySessionInformation.Call(
+		wtsCurrentServerHandle,
+		sessID,
+		wtsUserName,
+		uintptr(unsafe.Pointer(&buf)),
+		uintptr(unsafe.Pointer(&bytesReturned)),
+	)
+	if r == 0 || buf == 0 {
+		return ""
+	}
+	defer procWTSFreeMemory.Call(buf)
+	if bytesReturned < 2 {
+		return ""
+	}
+	name := syscall.UTF16ToString((*[1 << 16]uint16)(unsafe.Pointer(buf))[: bytesReturned/2 : bytesReturned/2])
+	return strings.TrimRight(name, "\x00")
+}
+
 func collectCurrentUser() string {
+	if name := wtsActiveConsoleUserName(); name != "" {
+		return clean(name)
+	}
+	log.Printf("[USER] WTS console session vazia, tentando fallbacks")
 	// Method 1: WMI Win32_ComputerSystem.UserName. wmi.Query has no built-in
 	// timeout/context support, and a stuck WMI provider (observed hanging
 	// this exact call in production, permanently freezing telemetryLoop —
