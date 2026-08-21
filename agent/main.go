@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.20"
+	AgentVersion     = "2.50.21"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -2864,15 +2864,39 @@ func collectLastLogins(max int) []LoginEntry {
 	return entries
 }
 
+// wmiQueryTimeout wraps wmi.Query with a bound on how long it can block.
+// None of the 5 WMI calls in collectTelemetry() ever had one — only the
+// WMI call inside collectCurrentUser() got this treatment earlier — so any
+// one of these hanging (confirmed happening in production, on a machine
+// where last_seen froze at the exact moment the service started and never
+// updated again despite the process staying alive for 6+ minutes) blocked
+// the entire telemetry cycle forever, before execution ever even reached
+// collectCurrentUser(). This is why fixing that function alone didn't fix
+// "usuário atual" — a different, earlier call in the same function was the
+// one actually stuck. If the query does eventually return after timing
+// out, the result still lands in dst from the leaked goroutine; harmless
+// here since a permanently stuck WMI provider is the observed failure
+// mode, not a transient slow one.
+func wmiQueryTimeout(timeout time.Duration, query string, dst interface{}) error {
+	errCh := make(chan error, 1)
+	go func() { errCh <- wmi.Query(query, dst) }()
+	select {
+	case err := <-errCh:
+		return err
+	case <-time.After(timeout):
+		return fmt.Errorf("timeout after %v", timeout)
+	}
+}
+
 func collectTelemetry(machineID string) Telemetry {
 	tel := Telemetry{MachineID: machineID, AgentVersion: AgentVersion, Timestamp: time.Now().UTC(), DiskVolumes: make(map[string]float64)}
 	var procs []Win32_PerfFormattedData_PerfOS_Processor
-	if wmi.Query(`SELECT Name,PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'`, &procs) == nil && len(procs) > 0 {
+	if wmiQueryTimeout(5*time.Second, `SELECT Name,PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'`, &procs) == nil && len(procs) > 0 {
 		tel.CPUUsagePct = float64(procs[0].PercentProcessorTime)
 	}
 	tel.RAMTotalMB, tel.RAMUsedMB, tel.RAMUsagePct = getMemoryStatus()
 	var disks []Win32_LogicalDisk
-	if wmi.Query("SELECT DeviceID,Size,FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3", &disks) == nil {
+	if wmiQueryTimeout(5*time.Second, "SELECT DeviceID,Size,FreeSpace FROM Win32_LogicalDisk WHERE DriveType=3", &disks) == nil {
 		for _, d := range disks {
 			if d.Size > 0 {
 				tel.DiskVolumes[d.DeviceID] = float64(d.Size-d.FreeSpace) / float64(d.Size) * 100
@@ -2880,7 +2904,7 @@ func collectTelemetry(machineID string) Telemetry {
 		}
 	}
 	var nics []Win32_PerfFormattedData_Tcpip_NetworkInterface
-	if wmi.Query("SELECT Name,BytesSentPerSec,BytesReceivedPerSec FROM Win32_PerfFormattedData_Tcpip_NetworkInterface", &nics) == nil {
+	if wmiQueryTimeout(5*time.Second, "SELECT Name,BytesSentPerSec,BytesReceivedPerSec FROM Win32_PerfFormattedData_Tcpip_NetworkInterface", &nics) == nil {
 		var sent, recv uint64
 		for _, n := range nics {
 			if strings.Contains(n.Name, "Loopback") || strings.Contains(n.Name, "Teredo") || strings.Contains(n.Name, "isatap") {
@@ -2893,12 +2917,12 @@ func collectTelemetry(machineID string) Telemetry {
 		tel.NetworkRecvKbps = float64(recv) / 1024
 	}
 	var diskIO []Win32_PerfFormattedData_PerfDisk_PhysicalDisk
-	if wmi.Query(`SELECT Name,DiskReadBytesPersec,DiskWriteBytesPersec FROM Win32_PerfFormattedData_PerfDisk_PhysicalDisk WHERE Name='_Total'`, &diskIO) == nil && len(diskIO) > 0 {
+	if wmiQueryTimeout(5*time.Second, `SELECT Name,DiskReadBytesPersec,DiskWriteBytesPersec FROM Win32_PerfFormattedData_PerfDisk_PhysicalDisk WHERE Name='_Total'`, &diskIO) == nil && len(diskIO) > 0 {
 		tel.DiskReadMbps = float64(diskIO[0].DiskReadBytesPersec) / (1024 * 1024)
 		tel.DiskWriteMbps = float64(diskIO[0].DiskWriteBytesPersec) / (1024 * 1024)
 	}
 	var bat []Win32_Battery
-	if wmi.Query("SELECT EstimatedChargeRemaining FROM Win32_Battery", &bat) == nil && len(bat) > 0 {
+	if wmiQueryTimeout(5*time.Second, "SELECT EstimatedChargeRemaining FROM Win32_Battery", &bat) == nil && len(bat) > 0 {
 		pct := bat[0].EstimatedChargeRemaining
 		tel.BatteryPct = &pct
 	}
