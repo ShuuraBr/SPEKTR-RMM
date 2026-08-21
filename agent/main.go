@@ -19,6 +19,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -49,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.16"
+	AgentVersion     = "2.50.17"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3391,6 +3392,21 @@ func (a *Agent) checkUpdate() {
 		return
 	}
 	base := strings.Replace(strings.Replace(strings.TrimSuffix(a.serverURL, "/ws"), "ws://", "http://", 1), "wss://", "https://", 1)
+	// The configured server URL carries the raw WebSocket port (e.g. :3001),
+	// which — unlike the standard HTTPS port the web dashboard always uses —
+	// resolves to several IPs on this network, not all of which are actually
+	// reachable. That's the same instability already worked around for the
+	// WS connection itself, but checkUpdate()/doUpdate() were still hitting
+	// it directly for the version check and binary download, which is why
+	// updates kept parking on "Atualizando..." indefinitely even after
+	// adding timeouts — the calls were failing/timing out repeatedly against
+	// bad IPs instead of ever reaching the reliably-proxied path. Stripping
+	// the port routes these HTTP(S) calls through the same standard
+	// HTTPS/443 path the dashboard uses, which has been reliable all along.
+	if u, uerr := url.Parse(base); uerr == nil {
+		u.Host = u.Hostname()
+		base = u.String()
+	}
 	// http.Get uses http.DefaultClient, which has no timeout — a stuck TCP
 	// connection or unresponsive server would hang this call (and therefore
 	// updateLoop) forever, exactly like the untimed-out subprocess calls in

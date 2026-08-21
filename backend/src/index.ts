@@ -33,7 +33,7 @@ const JWT_EXPIRY     = process.env.JWT_EXPIRY ?? '24h';
 // a 2.50.11) sem ninguém notar, porque nada quebra visivelmente: os agentes só
 // silenciosamente param de se auto-atualizar (comparação de versão nunca bate
 // do jeito certo). Sempre atualizar junto com AgentVersion em agent/main.go.
-const CODE_AGENT_VERSION = '2.50.16';
+const CODE_AGENT_VERSION = '2.50.17';
 const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -1008,7 +1008,13 @@ async function main() {
   });
   app.get('/api/agent/version', async (req: any) => {
     const host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT??3001}`;
-    return { version: AGENT_VERSION, download_url: `http://${host}/api/agent/download` };
+    // trustProxy is on, so req.protocol correctly reflects the original
+    // scheme (https) behind Hostinger's proxy even though this process
+    // itself only listens on plain HTTP internally. Was hardcoded to
+    // 'http://', which combined with the agent now hitting this over the
+    // standard HTTPS port (not the raw WS port) meant the returned
+    // download_url pointed at a port nothing actually serves.
+    return { version: AGENT_VERSION, download_url: `${req.protocol}://${host}/api/agent/download` };
   });
   // Agent update available notification
   app.post('/api/machines/:id/agent-update', { preHandler: requireAuth }, async (req: any) => {
