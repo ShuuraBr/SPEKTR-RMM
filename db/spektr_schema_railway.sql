@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS machines (
   debug_heartbeat     VARCHAR(64) NULL COMMENT 'Temporary diagnostic: last debug_heartbeat payload received, independent of telemetryLoop',
   agent_key         CHAR(64)     NOT NULL COMMENT 'Per-machine HMAC secret',
   last_seen         DATETIME(6)  NULL,
+  current_user      VARCHAR(255) NULL COMMENT 'Logged-in Windows user, from telemetry (WTS/WMI detection)',
+  last_logins       JSON         NULL COMMENT 'Recent login history snapshot, from telemetry',
 
   -- Network
   ip_address        VARCHAR(45)  NULL COMMENT 'IPv4 or IPv6',
