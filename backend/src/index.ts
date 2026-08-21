@@ -385,6 +385,22 @@ async function saveTelemetry(machineId: string, tel: any) {
 // compartilhado por TODO o tráfego, de todos os clientes, ao mesmo tempo.
 const app = Fastify({ logger: true, trustProxy: true });
 
+// Some client on at least one machine consistently sends
+// "Content-Type: application/json" on bodyless PATCH/DELETE calls (restore,
+// kill process, etc.) despite the frontend code never setting it there —
+// most likely HTTPS traffic inspection (e.g. Bitdefender) on that network
+// adding the header in transit. Fastify's default JSON parser rejects an
+// empty body under that content-type with FST_ERR_CTP_EMPTY_JSON_BODY
+// before any route handler runs, which silently broke those actions for
+// that client with no way to see why. Treating an empty/whitespace body as
+// {} instead of erroring is a defensible relaxation regardless of the
+// cause — bodyless requests are legitimate everywhere else in this API.
+app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {
+  const str = (body as string).trim();
+  if (str === '') { done(null, {}); return; }
+  try { done(null, JSON.parse(str)); } catch (err) { done(err as Error, undefined); }
+});
+
 async function main() {
   // ── Garantir que colunas NOT NULL tenham DEFAULT correto ────────────────
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN hash VARCHAR(64) NULL DEFAULT ''").catch(()=>{});
