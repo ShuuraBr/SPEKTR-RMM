@@ -49,7 +49,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.14"
+	AgentVersion     = "2.50.15"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -3408,7 +3408,12 @@ func (a *Agent) doUpdate(url string) {
 
 	// ── 1. Baixar novo binário para %TEMP% (sempre gravável, evita bloqueio de Program Files) ──
 	tmpExe := filepath.Join(os.TempDir(), "spektr-agent-update.exe")
-	resp, err := http.Get(url)
+	// http.Get has no timeout — on a network with unreliable routing (this
+	// server resolves to several IPs, not all of which accept connections)
+	// a stuck download here left the machine parked on "Atualizando..."
+	// indefinitely, same failure mode as checkUpdate()'s version-check call.
+	downloadClient := http.Client{Timeout: 90 * time.Second}
+	resp, err := downloadClient.Get(url)
 	if err != nil {
 		log.Printf("[UPDATE] Falha no download: %v", err)
 		return
