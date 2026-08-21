@@ -34,19 +34,33 @@ body {
   line-height: 1.6;
 }
 
-/* ── Grid noise background ── */
+/* ── Ambient side glow ── */
+/* position:fixed keeps this pinned to the viewport through scroll, so it
+   reads as a whole-site side treatment rather than a hero-only effect —
+   four soft points anchored near the left/right edges (not just corners)
+   at different heights, kept subtle enough not to compete with card
+   borders or text contrast. */
 body::before {
   content: '';
   position: fixed;
   inset: 0;
   background-image:
-    radial-gradient(ellipse 80% 50% at 20% -10%, rgba(245,158,11,0.08) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 80% 110%, rgba(16,185,129,0.05) 0%, transparent 60%);
+    radial-gradient(ellipse 42% 38% at 4% 12%, rgba(245,158,11,0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 38% 34% at 97% 42%, rgba(16,185,129,0.06) 0%, transparent 65%),
+    radial-gradient(ellipse 40% 36% at 3% 76%, rgba(245,158,11,0.055) 0%, transparent 65%),
+    radial-gradient(ellipse 36% 32% at 98% 98%, rgba(16,185,129,0.05) 0%, transparent 65%);
   pointer-events: none;
   z-index: 0;
 }
 
-.container { max-width: 1180px; margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+/* Fixed floor keeps the layout identical to before on laptop/desktop;
+   scales up toward the cap only once the viewport has real space to
+   spare, which is what was leaving 1920px+ screens with ~740px of flat
+   empty background split across both gutters. Paragraph elements
+   (.hero-sub, .section-sub) keep their own max-width, so wider screens
+   give the grids more breathing room without stretching prose past a
+   comfortable line length. */
+.container { max-width: clamp(1180px, 90vw, 1480px); margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
 
 h1, h2, h3, h4 { font-family: 'Inter', sans-serif; }
 
@@ -60,7 +74,7 @@ nav {
 }
 .nav-inner {
   display: flex; align-items: center; justify-content: space-between;
-  max-width: 1180px; margin: 0 auto; padding: 0 24px;
+  max-width: clamp(1180px, 90vw, 1480px); margin: 0 auto; padding: 0 24px;
 }
 .logo {
   font-family: 'Inter', sans-serif;
