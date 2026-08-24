@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.36"
+	AgentVersion     = "2.50.37"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1187,8 +1187,24 @@ func (a *Agent) applyGeneralPolicy(policyType, action string) {
 			script = "Set-NetFirewallProfile -All -Enabled False"
 		}
 	case "screen_lock":
-		// action is timeout in seconds, e.g. "300"
-		script = fmt.Sprintf("powercfg /change monitor-timeout-ac %s; powercfg /change monitor-timeout-dc %s", action, action)
+		// action is timeout in seconds, e.g. "300" (5 min) — sent as-is by
+		// the frontend's policy options. Two real bugs here previously:
+		// (1) that seconds value used to feed straight into "powercfg
+		// /change monitor-timeout-ac", but that command takes MINUTES —
+		// "300" became a 300-MINUTE (5h) timeout instead of 5 minutes.
+		// (2) even with the units fixed, monitor-timeout only turns the
+		// display off; it doesn't lock the session (no password required
+		// on resume) — a materially different behavior than "Bloqueio de
+		// Tela" implies. InactivityTimeoutSecs (HKLM — writable directly
+		// as SYSTEM, no per-user profile to target the way HKCU would
+		// need) is the actual Windows policy backing "lock the
+		// workstation after N seconds idle": same seconds unit the
+		// frontend already sends, and it's a real password-protected
+		// lock, same as Win+L. gpupdate forces it to take effect
+		// immediately instead of waiting for the default GPO refresh
+		// interval. A value of 0 is the documented way to disable it,
+		// matching the frontend's "Desativar bloqueio" option.
+		script = fmt.Sprintf(`reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v InactivityTimeoutSecs /t REG_DWORD /d %s /f; gpupdate /target:computer /force`, action)
 	case "windows_update":
 		switch action {
 		case "enable_auto":
