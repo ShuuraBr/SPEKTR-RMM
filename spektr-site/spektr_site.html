@@ -59,8 +59,11 @@ body::before {
    empty background split across both gutters. Paragraph elements
    (.hero-sub, .section-sub) keep their own max-width, so wider screens
    give the grids more breathing room without stretching prose past a
-   comfortable line length. */
-.container { max-width: clamp(1180px, 90vw, 1480px); margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+   comfortable line length. Uses 90% rather than 90vw deliberately — vw
+   units are based on the initial containing block and can include the
+   scrollbar's width in some browsers, while % is based on the parent's
+   actual content box; % avoids that mismatch entirely. */
+.container { max-width: clamp(1180px, 90%, 1480px); margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
 
 h1, h2, h3, h4 { font-family: 'Inter', sans-serif; }
 
@@ -75,7 +78,7 @@ nav {
 }
 .nav-inner {
   display: flex; align-items: center; justify-content: space-between;
-  max-width: clamp(1180px, 90vw, 1480px); margin: 0 auto; padding: 0 24px;
+  max-width: clamp(1180px, 90%, 1480px); margin: 0 auto; padding: 0 24px;
 }
 .logo {
   font-family: 'Inter', sans-serif;
@@ -98,7 +101,14 @@ nav {
 
 /* ── HERO ── */
 .hero {
+  /* 100vh on mobile (especially iOS Safari) is measured against the
+     largest possible viewport, i.e. with the address bar collapsed —
+     taller than what's actually visible on load, which can push the
+     buttons below the fold. 100svh matches the viewport as currently
+     shown; browsers that don't support svh simply ignore that line and
+     keep the 100vh above. */
   min-height: 100vh;
+  min-height: 100svh;
   display: flex; align-items: center;
   padding: 120px 0 80px;
   position: relative;
@@ -509,7 +519,7 @@ footer {
 }
 .footer-inner {
   display: flex; justify-content: space-between;
-  align-items: center; flex-wrap: gap; gap: 16px;
+  align-items: center; flex-wrap: wrap; gap: 16px;
 }
 .footer-logo { font-family: 'Inter', sans-serif; font-weight: 800; letter-spacing: 3px; color: var(--amber); }
 .footer-links { display: flex; gap: 24px; }
@@ -522,6 +532,10 @@ footer {
   .features-grid { grid-template-columns: repeat(2,1fr); }
 }
 @media (max-width: 768px) {
+  .hero { padding: 100px 0 56px; }
+  .nav-inner { padding: 0 16px; }
+  .logo { font-size: 18px; }
+  .nav-cta { padding: 8px 14px; font-size: 13px; }
   .hero-grid, .roi-grid { grid-template-columns: 1fr; gap: 40px; }
   .hero-visual { display: none; }
   .stats-grid { grid-template-columns: repeat(2,1fr); }
@@ -530,6 +544,25 @@ footer {
   .trust-grid { grid-template-columns: 1fr; }
   .nav-links { display: none; }
   .comp-table { display: block; overflow-x: auto; }
+  /* Centered text reads better than left-aligned once everything stacks
+     to a single column — left alignment made sense next to the dashboard
+     mockup on desktop, but with nothing beside it on mobile it just looks
+     like it's drifting to one side. */
+  .hero { text-align: center; }
+  .hero-sub { margin-left: auto; margin-right: auto; }
+  .hero-actions { justify-content: center; }
+  .section-label, .section-title, .section-sub { text-align: center; }
+  .section-sub { margin-left: auto; margin-right: auto; }
+  .footer-inner { justify-content: center; text-align: center; }
+  /* The side-glow blobs exist to fill empty desktop gutters that simply
+     don't exist on a narrow screen — there's no gutter to fill, and their
+     large fixed pixel size (460-520px, anchored with negative left/right
+     offsets) is exactly the kind of thing that risks tripping a mobile
+     rendering edge case around overflow clipping. Removing them outright
+     on mobile is the correct design call here, not just a workaround. */
+  .hero::before, .hero::after,
+  .section::before, .section::after,
+  .faq-section::before { display: none; }
 }
 </style>
 </head>
