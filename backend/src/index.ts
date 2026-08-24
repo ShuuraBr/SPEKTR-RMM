@@ -1667,7 +1667,21 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
         setTimeout(() => { try { socket.send(JSON.stringify({ type: 'check_update' })); } catch {} }, 3000);
     agentSockets.set(machineId, socket);
     cancelOfflineAlert(machineId);
+    // agentSockets held onto sockets purely based on the 'close' event ever
+    // firing — but a connection can go silently dead (network drop, NAT/
+    // proxy killing an idle TCP stream) without either side's socket
+    // object noticing for minutes: confirmed live, an agent's own read
+    // timed out ~6 minutes after its last successful exchange. During that
+    // whole window, agentSockets.get(machineId) still returned this same
+    // socket, .send() succeeded (no error — it just goes into the void),
+    // and callers like /api/policies/:id/apply reported success despite
+    // nothing actually reaching the agent. Tracking last-seen activity and
+    // force-closing once it's stale (a couple of missed pings' worth)
+    // means agentSockets reflects reality much sooner than waiting on
+    // whatever the OS/network eventually decides to report.
+    let lastSeen = Date.now();
     socket.on('message', async (raw: Buffer) => {
+      lastSeen = Date.now();
       try {
         const msg = JSON.parse(raw.toString());
         switch (msg.type) {
@@ -1737,7 +1751,15 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
       db.execute('UPDATE machines SET status=? WHERE id=?',['offline',machineId]).catch(()=>{});
       scheduleOfflineAlert(machineId);
     });
-    const ping=setInterval(()=>{ if (socket.readyState===socket.OPEN) socket.send(JSON.stringify({type:'ping'})); },30_000);
+    const ping=setInterval(()=>{
+      if (socket.readyState!==socket.OPEN) return;
+      if (Date.now() - lastSeen > 70_000) {
+        app.log.warn(`[WS] ${machineId} sem atividade há mais de 70s — encerrando conexão zumbi`);
+        socket.terminate();
+        return;
+      }
+      socket.send(JSON.stringify({type:'ping'}));
+    },30_000);
     socket.on('close',()=>clearInterval(ping));
   });
 
