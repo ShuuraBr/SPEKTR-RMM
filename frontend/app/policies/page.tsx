@@ -178,8 +178,19 @@ export default function PoliciesPage() {
     const url = p.policy_type === 'usb'
       ? `${API}/api/usb/policies/${p.id}/apply`
       : `${API}/api/policies/${p.id}/apply`;
-    await authFetch(url, { method: 'POST', body: '{}' });
-    setApplying(null); load();
+    try {
+      const r = await authFetch(url, { method: 'POST', body: '{}' });
+      const d = await r.json().catch(() => null);
+      const results: any[] = d?.results ?? [];
+      const failed = results.filter(res => !res.success);
+      if (results.length === 0) {
+        alert('Nenhuma máquina-alvo encontrada para esta política — confira o destino configurado.');
+      } else if (failed.length > 0) {
+        alert(`Falha ao aplicar em ${failed.length} de ${results.length} máquina(s) — agente offline. A política só é aplicada em máquinas conectadas no momento do "Aplicar".`);
+      }
+    } finally {
+      setApplying(null); load();
+    }
   };
 
   const typeActions = POLICY_TYPES.find(t => t.id === form.policy_type)?.actions ?? [];
