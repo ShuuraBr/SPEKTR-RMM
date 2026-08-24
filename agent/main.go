@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.39"
+	AgentVersion     = "2.50.40"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1210,16 +1210,21 @@ func (a *Agent) applyGeneralPolicy(policyType, action string) {
 		// desktop at all (same class of problem as the current_user
 		// detection needing WTS instead of a SYSTEM-context API earlier
 		// this session).
+		// Clears InactivityTimeoutSecs from the earlier idle-based
+		// implementation regardless of enable/disable — a machine tested
+		// against that version would otherwise keep an idle-lock active
+		// alongside the new forced-periodic one.
+		clearOldMechanism := `reg delete "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v InactivityTimeoutSecs /f 2>$null`
 		secs, _ := strconv.Atoi(action)
 		if secs <= 0 {
 			// "0" is the frontend's "Desativar bloqueio" option.
-			script = `schtasks /delete /tn "SpektrScreenLock" /f`
+			script = clearOldMechanism + `; schtasks /delete /tn "SpektrScreenLock" /f 2>$null`
 		} else {
 			mins := secs / 60
 			if mins < 1 {
 				mins = 1
 			}
-			script = fmt.Sprintf(`schtasks /delete /tn "SpektrScreenLock" /f 2>$null; schtasks /create /tn "SpektrScreenLock" /tr "rundll32.exe user32.dll,LockWorkStation" /sc minute /mo %d /ru INTERACTIVE /f`, mins)
+			script = clearOldMechanism + fmt.Sprintf(`; schtasks /delete /tn "SpektrScreenLock" /f 2>$null; schtasks /create /tn "SpektrScreenLock" /tr "rundll32.exe user32.dll,LockWorkStation" /sc minute /mo %d /ru INTERACTIVE /f`, mins)
 		}
 	case "windows_update":
 		switch action {
