@@ -4,17 +4,7 @@ import { Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2, Wifi, Lo
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  return fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+import { authFetch } from '@/lib/auth';
 
 interface Machine { id: string; hostname: string; status: string; os_name: string; }
 interface RDPMonitor { index: number; x: number; y: number; width: number; height: number; name: string; }

@@ -7,21 +7,7 @@ import DownloadModal from '@/components/DownloadModal';
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 // -- Auth helper ------------------------------------------------
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  return fetch(url, {
-    ...opts,
-    headers: {
-      // Content-Type: application/json with no body (PATCH/DELETE calls that
-      // send nothing) makes Fastify reject the request with 400
-      // FST_ERR_CTP_EMPTY_JSON_BODY before the route handler ever runs —
-      // only set it when there's actually a body.
-      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+import { authFetch } from '@/lib/auth';
 
 interface Machine {
   id: string; hostname: string; os_name: string; os_version: string;

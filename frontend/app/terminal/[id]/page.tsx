@@ -5,17 +5,7 @@ import { Terminal, Play, Square, ChevronLeft, Shield, Cpu, Clock, AlertTriangle 
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  return fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+import { authFetch } from '@/lib/auth';
 
 
 type Line = { type: 'input'|'output'|'error'|'info'; text: string; time: string };

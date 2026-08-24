@@ -3,13 +3,7 @@ import { useState, useEffect } from 'react';
 import { Settings, Server, Key, Bell, Shield, ShieldCheck, Database, Save, Eye, EyeOff, CheckCircle, Loader2, Download, FileLock2 } from 'lucide-react';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  return fetch(url, {
-    ...opts,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(opts.headers ?? {}) },
-  });
-}
+import { authFetch } from '@/lib/auth';
 
 export default function SettingsPage() {
   const [saved, setSaved]       = useState<string>('');

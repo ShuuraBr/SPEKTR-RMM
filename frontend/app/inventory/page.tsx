@@ -5,17 +5,7 @@ import Link from 'next/link';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://192.168.2.16:3001';
 
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  return fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+import { authFetch } from '@/lib/auth';
 
 interface Machine { id: string; hostname: string; status: string; os_name: string; cpu_model: string; ram_total_mb: number; }
 interface Group   { id: string; name: string; }

@@ -32,7 +32,7 @@ export function authHeaders(extra: Record<string, string> = {}, hasBody = false)
 export async function authFetch(path: string, opts: RequestInit = {}): Promise<Response> {
   const token = getToken();
   const url = path.startsWith('http') ? path : `${API}${path}`;
-  return fetch(url, {
+  const res = await fetch(url, {
     ...opts,
     headers: {
       ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
@@ -40,6 +40,15 @@ export async function authFetch(path: string, opts: RequestInit = {}): Promise<R
       ...(opts.headers ?? {}),
     },
   });
+  // Token ausente/expirado/inválido — o middleware só checa se o cookie
+  // existe, não se ainda é válido, então isso é a única linha de defesa
+  // real contra ficar preso numa casca de dashboard autenticado sem dados.
+  if (res.status === 401) {
+    localStorage.clear();
+    document.cookie = 'spektr_token=; path=/; max-age=0';
+    window.location.href = '/login';
+  }
+  return res;
 }
 
 export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): Promise<T> {

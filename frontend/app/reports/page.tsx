@@ -9,17 +9,7 @@ import autoTable from 'jspdf-autotable';
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 // ── Auth helper (injetado automaticamente) ──────────────────
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  return fetch(url, {
-    ...opts,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+import { authFetch } from '@/lib/auth';
 // ────────────────────────────────────────────────────────────
 
 const AMBER  = '#F59E0B';

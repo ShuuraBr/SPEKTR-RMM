@@ -7,19 +7,7 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
-function authFetch(url: string, opts: RequestInit = {}) {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('spektr_token') : null;
-  // Content-Type: application/json with no body (the DELETE below sends
-  // none) makes Fastify reject with 400 before the route handler runs.
-  return fetch(url, {
-    ...opts,
-    headers: {
-      ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(opts.headers ?? {}),
-    },
-  });
-}
+import { authFetch } from '@/lib/auth';
 
 // ─── Policy type definitions ─────────────────────────────────────────────────
 const POLICY_TYPES = [
