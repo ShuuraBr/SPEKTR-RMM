@@ -16,6 +16,7 @@ import QRCode from 'qrcode';
 import nodemailer from 'nodemailer';
 import { AIPredictiveWorker, setDbPool } from './workers/ai-worker';
 import { CronJob } from 'cron';
+import { z } from 'zod';
 
 const db: Pool = createPool({
   host: process.env.DB_HOST!, port: Number(process.env.DB_PORT ?? 3306),
@@ -95,6 +96,244 @@ function verifyToken(token: string): any {
   return jwt.verify(token, JWT_SECRET);
 }
 
+// ── Bot protection (Cloudflare Turnstile) ────────────────────────
+// TURNSTILE_SECRET_KEY unset = protection off (e.g. local dev before the
+// Cloudflare widget is configured) — fails open on purpose so login isn't
+// bricked while the keys are being set up, not because it's optional in
+// production. Once the env var is set, an invalid/missing token is rejected.
+async function verifyTurnstile(token: string | undefined, remoteIp: string): Promise<boolean> {
+  const secret = process.env.TURNSTILE_SECRET_KEY;
+  if (!secret) return true;
+  if (!token) return false;
+  try {
+    const resp = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ secret, response: token, remoteip: remoteIp }),
+    });
+    const data = await resp.json() as { success: boolean };
+    return !!data.success;
+  } catch {
+    // Cloudflare unreachable — fail closed, an unverifiable login attempt
+    // is treated the same as a failed one rather than silently let through.
+    return false;
+  }
+}
+
+// ── Input validation (zod) ───────────────────────────────────────────────
+// Applied to every route that writes to the database from req.body. Unknown
+// extra keys are silently stripped (zod's default z.object behavior, not
+// .strict()) rather than rejected, since some frontend forms send a superset
+// of fields the route actually reads.
+function validate<T extends z.ZodTypeAny>(schema: T, body: unknown): { data: z.infer<T> } | { error: string } {
+  const result = schema.safeParse(body ?? {});
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    return { error: `${issue.path.join('.') || 'body'}: ${issue.message}` };
+  }
+  return { data: result.data };
+}
+
+const optStr = z.string().trim().optional().nullable();
+const optNum = z.coerce.number().optional().nullable();
+const idList = z.array(z.string().min(1));
+
+const LoginSchema = z.object({
+  email: z.string().trim().email('Email inválido'),
+  password: z.string().min(1, 'Senha obrigatória'),
+  turnstile_token: z.string().optional(),
+});
+const TwoFaLoginVerifySchema = z.object({
+  pending_token: z.string().min(1),
+  code: z.string().min(1),
+});
+const ClientPlanSchema = z.object({
+  plan: z.enum(['Básico', 'Intermediário', 'Premium']),
+});
+const ChangePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(8, 'A nova senha precisa ter ao menos 8 caracteres'),
+});
+const TwoFaConfirmSchema = z.object({
+  secret: z.string().min(1),
+  code: z.string().min(1),
+});
+const TwoFaConfirmEmailSchema = z.object({
+  confirm_token: z.string().min(1),
+  code: z.string().min(1),
+});
+const TwoFaDisableSchema = z.object({
+  password: z.string().min(1),
+});
+
+const ClientUpsertSchema = z.object({
+  name: z.string().trim().min(1, 'Nome obrigatório'),
+  contact_email: z.string().trim().email('Email inválido'),
+  contact_phone: optStr,
+  cnpj: optStr,
+  plan: z.string().trim().min(1),
+  monthly_value: optNum,
+  payment_day: optNum,
+  payment_method: optStr,
+  contract_start: optStr,
+  contract_end: optStr,
+  is_active: z.union([z.boolean(), z.number()]).optional(),
+  responsible_name: optStr,
+  responsible_phone: optStr,
+  notes: optStr,
+});
+const ClientUserCreateSchema = z.object({
+  email: z.string().trim().email('Email inválido'),
+  name: z.string().trim().min(1),
+  role: z.string().trim().optional(),
+  password: z.string().min(8).optional(),
+});
+const ClientKeySchema = z.object({
+  name: optStr,
+});
+const PlanUpdateSchema = z.object({
+  name: optStr,
+  max_machines: optNum,
+  price_monthly: optNum,
+  features: z.any().optional(),
+});
+const PaymentCreateSchema = z.object({
+  reference: z.string().trim().min(1),
+  due_date: z.string().min(1),
+  amount: z.coerce.number(),
+  payment_method: optStr,
+  notes: optStr,
+});
+const PaymentUpdateSchema = z.object({
+  status: z.string().trim().min(1),
+  paid_date: optStr,
+  notes: optStr,
+});
+const MachineLocationSchema = z.object({
+  latitude: z.coerce.number(),
+  longitude: z.coerce.number(),
+});
+const AgentUpdateNotifySchema = z.object({
+  current: z.string().min(1),
+  latest: z.string().min(1),
+});
+const AiResolveSchema = z.object({
+  notes: optStr,
+});
+const TerminalStartSchema = z.object({
+  shell: optStr,
+  mode: optStr,
+  operator_name: optStr,
+});
+const TerminalCommandSchema = z.object({
+  session_id: z.string().min(1),
+  command: z.string().min(1),
+  sequence: z.coerce.number(),
+});
+const TerminalEndSchema = z.object({
+  session_id: z.string().min(1),
+});
+const DeploySchema = z.object({
+  name: z.string().trim().min(1),
+  source_type: z.string().trim().min(1),
+  source_url: z.string().trim().min(1),
+  args: optStr,
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+});
+const GroupCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  machine_ids: idList.optional(),
+  address: optStr,
+  latitude: optNum,
+  longitude: optNum,
+});
+const GroupUpdateSchema = z.object({
+  name: optStr,
+  description: optStr,
+  address: optStr,
+  latitude: optNum,
+  longitude: optNum,
+});
+const GroupMachinesSchema = z.object({
+  machine_ids: idList,
+});
+const ScriptUpsertSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  shell: optStr,
+  content: z.string().min(1, 'Conteúdo do script obrigatório'),
+});
+const ScriptRunSchema = z.object({
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+  schedule_id: optStr,
+});
+const ScheduleCreateSchema = z.object({
+  script_id: z.string().min(1),
+  name: z.string().trim().min(1),
+  schedule_type: z.string().trim().min(1),
+  interval_minutes: optNum,
+  fixed_cron: optStr,
+  target_type: z.string().trim().min(1),
+  target_group_id: optStr,
+  target_machine_ids: z.array(z.string()).optional(),
+});
+const UsbPolicyCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  action: z.enum(['block', 'unblock']),
+  target_type: z.string().trim().min(1),
+  target_machine_id: optStr,
+  target_group_id: optStr,
+  schedule_type: optStr,
+  scheduled_at: optStr,
+  cron_expression: optStr,
+});
+const PolicyCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  policy_type: optStr,
+  action: z.string().trim().min(1),
+  target_type: optStr,
+  target_machine_id: optStr,
+  target_group_id: optStr,
+});
+const PatchJobCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  machine_ids: idList.min(1),
+  kb_numbers: z.array(z.string().min(1)).min(1),
+});
+const RdpStartSchema = z.object({
+  mode: optStr,
+  operator_name: optStr,
+  monitor_idx: optNum,
+  scale: optNum,
+});
+const RdpInputSchema = z.object({
+  session_id: z.string().min(1),
+  input_type: z.string().min(1),
+  data: z.any(),
+});
+const RdpClipboardGetSchema = z.object({
+  session_id: z.string().min(1),
+});
+const RdpClipboardSetSchema = z.object({
+  session_id: z.string().min(1),
+  text: optStr,
+});
+const RdpStopSchema = z.object({
+  session_id: optStr,
+});
+const RdpMonitorSchema = z.object({
+  session_id: z.string().min(1),
+  monitor_idx: z.coerce.number(),
+});
+const ResilienceRuleSchema = z.object({
+  name: z.string().trim().min(1),
+  service_name: z.string().trim().min(1),
+  auto_restart: z.union([z.boolean(), z.number()]).optional(),
+});
+
 // ── TOTP (2FA) helpers ──────────────────────────────────────────
 function makeTotp(email: string, base32Secret?: string) {
   return new TOTP({
@@ -117,7 +356,7 @@ async function finishLogin(user: any) {
   let client = null;
   let plan = null;
   if (user.client_id) {
-    const [clients] = await db.execute(`SELECT * FROM clients WHERE id=?`,[user.client_id]) as any;
+    const [clients] = await db.execute(`SELECT id,name,plan,max_devices FROM clients WHERE id=?`,[user.client_id]) as any;
     if (clients.length) { client = clients[0]; plan = { slug: client.plan, max_devices: client.max_devices }; }
   }
   const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
@@ -431,9 +670,32 @@ async function main() {
   const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:3002')
     .split(',').map(s => s.trim()).filter(Boolean);
   await app.register(cors, { origin: corsOrigins, credentials: true });
-  await app.register(helmet, { contentSecurityPolicy: false });
+  await app.register(helmet, {
+    contentSecurityPolicy: false,
+    // API-only process (no HTML served here — CSP belongs on the frontend
+    // that actually renders documents) but HSTS still matters: it tells the
+    // browser to never downgrade this origin to plain HTTP again, closing
+    // the window an active MITM could otherwise use on the first request.
+    hsts: { maxAge: 15552000, includeSubDomains: true },
+  });
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   await app.register(websocket);
+
+  // trustProxy (above) makes req.protocol reflect the real original scheme
+  // behind Hostinger's TLS-terminating proxy, so this only fires for an
+  // actual plain-HTTP request — never for normal HTTPS traffic, which
+  // arrives here as internal HTTP after termination. Gated on hostname
+  // rather than NODE_ENV: backend/.env has NODE_ENV=development even
+  // though it points at the production DB, and we can't confirm Hostinger
+  // sets it correctly on deploy — checking for localhost/LAN is the only
+  // signal that's actually reliable for "this is local dev, don't redirect".
+  const isLocalHost = (host: string) =>
+    host === 'localhost' || host.startsWith('127.') || host.startsWith('192.168.') || host.startsWith('0.0.0.0');
+  app.addHook('onRequest', async (req, reply) => {
+    if (req.protocol !== 'https' && !isLocalHost(req.hostname)) {
+      return reply.redirect(`https://${req.hostname}${req.url}`, 308);
+    }
+  });
 
   app.get('/health', async () => ({ status: 'ok', version: '2.50.0', time: new Date().toISOString() }));
 
@@ -441,8 +703,12 @@ async function main() {
   // AUTH
   // ══════════════════════════════════════════════════════════════
   app.post('/api/auth/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req: any, reply) => {
-    const { email, password } = req.body as any;
-    if (!email || !password) return reply.status(400).send({ error: 'Email e senha obrigatórios' });
+    const v = validate(LoginSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { email, password, turnstile_token } = v.data;
+    if (!(await verifyTurnstile(turnstile_token, req.ip))) {
+      return reply.status(403).send({ error: 'Verificação anti-bot falhou, recarregue a página' });
+    }
     const [users] = await db.execute(`SELECT * FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`, [email]) as any;
     if (!users.length) return reply.status(401).send({ error: 'Credenciais inválidas' });
     const user = users[0];
@@ -463,8 +729,9 @@ async function main() {
   });
 
   app.post('/api/auth/2fa/login-verify', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req: any, reply) => {
-    const { pending_token, code } = req.body as any;
-    if (!pending_token || !code) return reply.status(400).send({ error: 'Token e código obrigatórios' });
+    const v = validate(TwoFaLoginVerifySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { pending_token, code } = v.data;
     let payload: any;
     try { payload = jwt.verify(pending_token, JWT_SECRET); }
     catch { return reply.status(401).send({ error: 'Sessão de login expirada, faça login novamente' }); }
@@ -499,9 +766,10 @@ async function main() {
     return { ...u, plan, features };
   });
   // Client can change their own plan
-  app.patch('/api/client/plan', { preHandler: requireAuth }, async (req: any) => {
-    const { plan } = req.body as { plan: string };
-    if (!['Básico','Intermediário','Premium'].includes(plan)) return req.reply?.status(400).send({error:'Plano inválido'}) ?? {error:'Plano inválido'};
+  app.patch('/api/client/plan', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ClientPlanSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { plan } = v.data;
     if (!req.user.client_id) return {error:'Sem cliente associado'};
     await db.execute('UPDATE clients SET plan=? WHERE id=?', [plan, req.user.client_id]);
     const features = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
@@ -510,7 +778,9 @@ async function main() {
 
 
   app.post('/api/auth/change-password', { preHandler: requireAuth }, async (req: any, reply) => {
-    const { current_password, new_password } = req.body as any;
+    const v = validate(ChangePasswordSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { current_password, new_password } = v.data;
     const [users] = await db.execute('SELECT * FROM users WHERE id=?',[req.user.id]) as any;
     if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
     const valid = await bcrypt.compare(current_password, users[0].pwd_hash);
@@ -540,8 +810,9 @@ async function main() {
   });
 
   app.post('/api/auth/2fa/confirm', { preHandler: requireAuth }, async (req: any, reply) => {
-    const { secret, code } = req.body as any;
-    if (!secret || !code) return reply.status(400).send({ error: 'Secret e código obrigatórios' });
+    const v = validate(TwoFaConfirmSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { secret, code } = v.data;
     if (!verifyTotpCode(secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
     await db.execute('UPDATE users SET totp_secret=?, mfa_method=\'totp\' WHERE id=?', [secret, req.user.id]);
     return { ok: true };
@@ -560,8 +831,9 @@ async function main() {
   });
 
   app.post('/api/auth/2fa/confirm-email', { preHandler: requireAuth }, async (req: any, reply) => {
-    const { confirm_token, code } = req.body as any;
-    if (!confirm_token || !code) return reply.status(400).send({ error: 'Token e código obrigatórios' });
+    const v = validate(TwoFaConfirmEmailSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { confirm_token, code } = v.data;
     let payload: any;
     try { payload = jwt.verify(confirm_token, JWT_SECRET); }
     catch { return reply.status(401).send({ error: 'Código expirado, peça um novo' }); }
@@ -573,10 +845,12 @@ async function main() {
   });
 
   app.post('/api/auth/2fa/disable', { preHandler: requireAuth }, async (req: any, reply) => {
-    const { password } = req.body as any;
+    const v = validate(TwoFaDisableSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { password } = v.data;
     const [users] = await db.execute('SELECT * FROM users WHERE id=?',[req.user.id]) as any;
     if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
-    const valid = await bcrypt.compare(password ?? '', users[0].pwd_hash);
+    const valid = await bcrypt.compare(password, users[0].pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Senha incorreta' });
     await db.execute('UPDATE users SET totp_secret=NULL, mfa_method=NULL WHERE id=?', [req.user.id]);
     return { ok: true };
@@ -700,12 +974,14 @@ async function main() {
   });
 
   app.post('/api/admin/clients', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const v = validate(ClientUpsertSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
     const {
       name, contact_email, contact_phone, cnpj,
       plan, monthly_value, payment_day, payment_method,
       contract_start, contract_end,
       responsible_name, responsible_phone, notes,
-    } = req.body as any;
+    } = v.data;
     const id = randomUUID();
     const keyValue = createHash('sha256').update(`${id}${Date.now()}${randomUUID()}`).digest('hex').slice(0,32);
     const keyId    = randomUUID();
@@ -755,14 +1031,16 @@ async function main() {
     return { id, key_value: keyValue, user_id: userId, initial_password: password, email_sent: emailSent };
   });
 
-  app.patch('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any) => {
+  app.patch('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const { id } = req.params;
+    const v = validate(ClientUpsertSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
     const {
       name, contact_email, contact_phone, cnpj,
       plan, monthly_value, payment_day, payment_method,
       contract_start, contract_end, is_active,
       responsible_name, responsible_phone, notes,
-    } = req.body as any;
+    } = v.data;
     await db.execute(`
       UPDATE clients SET
         name=?, contact_email=?, contact_phone=?, cnpj=?,
@@ -786,8 +1064,10 @@ async function main() {
 
   // Criar usuário para cliente
   app.post('/api/admin/clients/:id/users', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
-    const { email, name, role } = req.body as any;
-    const password = req.body.password || generatePassword();
+    const v = validate(ClientUserCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { email, name, role } = v.data;
+    const password = v.data.password || generatePassword();
     const hash   = await bcrypt.hash(password, 10);
     const userId = randomUUID();
     try {
@@ -822,8 +1102,10 @@ async function main() {
   });
 
   // Gerar nova agent_key
-  app.post('/api/admin/clients/:id/keys', { preHandler: requireSuperAdmin }, async (req: any) => {
-    const { name } = req.body as any;
+  app.post('/api/admin/clients/:id/keys', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const v = validate(ClientKeySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { name } = v.data;
     const keyValue = createHash('sha256').update(`${req.params.id}${Date.now()}${randomUUID()}`).digest('hex').slice(0,32);
     const keyId    = randomUUID();
     await db.execute(`INSERT INTO agent_keys (id,client_id,key_value,name) VALUES (?,?,?,?)`,
@@ -857,8 +1139,10 @@ async function main() {
     return result.filter(Boolean);
   });
 
-  app.patch('/api/admin/plans/:id', { preHandler: requireSuperAdmin }, async (req: any) => {
-    const { name, max_machines, price_monthly, features } = req.body as any;
+  app.patch('/api/admin/plans/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const v = validate(PlanUpdateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { name, max_machines, price_monthly, features } = v.data;
     await db.execute(`UPDATE plans SET name=?,max_machines=?,price_monthly=?,features=? WHERE id=?`,
       [name, max_machines, price_monthly, features ? JSON.stringify(features) : null, req.params.id]);
     return { ok: true };
@@ -873,8 +1157,10 @@ async function main() {
     return rows;
   });
 
-  app.post('/api/admin/clients/:id/payments', { preHandler: requireSuperAdmin }, async (req: any) => {
-    const { reference, due_date, amount, payment_method, notes } = req.body as any;
+  app.post('/api/admin/clients/:id/payments', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const v = validate(PaymentCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { reference, due_date, amount, payment_method, notes } = v.data;
     const pid = randomUUID();
     await db.execute(
       `INSERT INTO client_payments (id,client_id,reference,due_date,amount,payment_method,notes) VALUES (?,?,?,?,?,?,?)`,
@@ -883,8 +1169,10 @@ async function main() {
   });
 
   // PATCH por client_id + payment_id (rota esperada pelo admin_page.tsx)
-  app.patch('/api/admin/clients/:id/payments/:pid', { preHandler: requireSuperAdmin }, async (req: any) => {
-    const { status, paid_date, notes } = req.body as any;
+  app.patch('/api/admin/clients/:id/payments/:pid', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const v = validate(PaymentUpdateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { status, paid_date, notes } = v.data;
     await db.execute(
       `UPDATE client_payments SET status=?,paid_date=?,notes=? WHERE id=? AND client_id=?`,
       [status, paid_date||null, notes||null, req.params.pid, req.params.id]);
@@ -991,8 +1279,10 @@ async function main() {
     await db.execute("UPDATE machines SET deleted_at=NOW(),updated_at=NOW() WHERE id=?",[req.params.id]);
     return { ok: true };
   });
-  app.patch('/api/machines/:id/location', { preHandler: requireAuth }, async (req: any) => {
-    const { latitude, longitude } = req.body as any;
+  app.patch('/api/machines/:id/location', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(MachineLocationSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { latitude, longitude } = v.data;
     await db.execute("UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=?",[latitude,longitude,req.params.id]);
     return { ok: true };
   });
@@ -1017,8 +1307,10 @@ async function main() {
     return { version: AGENT_VERSION, download_url: `${req.protocol}://${host}/api/agent/download` };
   });
   // Agent update available notification
-  app.post('/api/machines/:id/agent-update', { preHandler: requireAuth }, async (req: any) => {
-    const { current, latest } = req.body as { current: string; latest: string };
+  app.post('/api/machines/:id/agent-update', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(AgentUpdateNotifySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { current, latest } = v.data;
     const machineId = req.params.id;
     await db.execute('UPDATE machines SET agent_version=? WHERE id=?', [current, machineId]);
     return { ok: true };
@@ -1049,8 +1341,10 @@ async function main() {
     q+=' ORDER BY ap.risk_score DESC,ap.generated_at DESC LIMIT 100';
     const [rows]=await db.execute(q,p) as any; return {predictions:rows,total:rows.length};
   });
-  app.patch('/api/ai/predictions/:id/resolve', { preHandler: requireAuth }, async (req: any) => {
-    const {notes}=req.body as any??{};
+  app.patch('/api/ai/predictions/:id/resolve', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(AiResolveSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { notes } = v.data;
     await db.execute('UPDATE ai_predictions SET is_resolved=1,resolved_at=NOW(),resolution_notes=? WHERE id=?',[notes??null,req.params.id]);
     return {success:true};
   });
@@ -1061,7 +1355,10 @@ async function main() {
   });
 
   app.post('/api/machines/:id/terminal/start', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {shell,mode,operator_name}=req.body as any;
+    const {id}=req.params;
+    const v = validate(TerminalStartSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {shell,mode,operator_name}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     const sessionId=randomUUID();
     const hash=createHash('sha256').update(`${sessionId}|${id}|${operator_name}|${new Date().toISOString()}`).digest('hex');
@@ -1071,15 +1368,21 @@ async function main() {
     return {session_id:sessionId};
   });
   app.post('/api/machines/:id/terminal/command', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {session_id,command,sequence}=req.body as any;
+    const {id}=req.params;
+    const v = validate(TerminalCommandSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {session_id,command,sequence}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     socket.send(JSON.stringify({type:'remote_command',payload:{session_id,command,sequence}}));
     const hash=createHash('sha256').update(`${session_id}|${sequence}|${command}|${new Date().toISOString()}`).digest('hex');
     await db.execute(`INSERT INTO remote_commands (session_id,sequence,command_text,integrity_hash) VALUES (?,?,?,?)`,[session_id,sequence,command,hash]);
     return {ok:true};
   });
-  app.post('/api/machines/:id/terminal/end', { preHandler: requireAuth }, async (req: any) => {
-    const {id}=req.params; const {session_id}=req.body as any;
+  app.post('/api/machines/:id/terminal/end', { preHandler: requireAuth }, async (req: any, reply) => {
+    const {id}=req.params;
+    const v = validate(TerminalEndSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {session_id}=v.data;
     const socket=agentSockets.get(id); if (socket) socket.send(JSON.stringify({type:'remote_shell_end',payload:{session_id}}));
     await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`,[session_id]);
     return {ok:true};
@@ -1089,8 +1392,10 @@ async function main() {
     return rows;
   });
 
-  app.post('/api/deploy', { preHandler: requireAuth }, async (req: any) => {
-    const {name,source_type,source_url,args,machine_ids}=req.body as any;
+  app.post('/api/deploy', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(DeploySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name,source_type,source_url,args,machine_ids}=v.data;
     const jobId=randomUUID();
     await db.execute(`INSERT INTO deploy_jobs (id,name,source_type,source_url,args,created_by) VALUES (?,?,?,?,?,?)`,[jobId,name,source_type,source_url,args??'',req.user.id]);
     for (const machineId of machine_ids) {
@@ -1113,8 +1418,10 @@ async function main() {
     const [groups]=await db.execute(`SELECT g.*,COUNT(m.machine_id) as member_count FROM machine_groups g LEFT JOIN machine_group_members m ON m.group_id=g.id ${cid?'WHERE g.client_id=?':''} GROUP BY g.id ORDER BY g.name`,cid?[cid]:[]) as any;
     return groups;
   });
-  app.post('/api/groups', { preHandler: requireAuth }, async (req: any) => {
-    const {name,description,machine_ids,address,latitude,longitude}=req.body as any;
+  app.post('/api/groups', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(GroupCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name,description,machine_ids,address,latitude,longitude}=v.data;
     const id=randomUUID(); const cid=req.user.client_id;
     await db.execute('INSERT INTO machine_groups (id,client_id,name,description,address,latitude,longitude) VALUES (?,?,?,?,?,?,?)',[id,cid,name,description??null,address??null,latitude??null,longitude??null]);
     if (machine_ids?.length) for (const mid of machine_ids) await db.execute('INSERT IGNORE INTO machine_group_members (group_id,machine_id) VALUES (?,?)',[id,mid]);
@@ -1130,8 +1437,10 @@ async function main() {
     return rows;
   });
   // PATCH /api/groups/:id — update name, description, address, lat, lng
-  app.patch('/api/groups/:id', { preHandler: requireAuth }, async (req: any) => {
-    const {name, description, address, latitude, longitude} = req.body as any;
+  app.patch('/api/groups/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(GroupUpdateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name, description, address, latitude, longitude} = v.data;
     await db.execute(
       'UPDATE machine_groups SET name=?, description=?, address=?, latitude=?, longitude=? WHERE id=?',
       [name ?? null, description ?? null, address ?? null, latitude ?? null, longitude ?? null, req.params.id]
@@ -1139,8 +1448,10 @@ async function main() {
     return {ok: true};
   });
 
-  app.post('/api/groups/:id/machines', { preHandler: requireAuth }, async (req: any) => {
-    const {machine_ids}=req.body as any;
+  app.post('/api/groups/:id/machines', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(GroupMachinesSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {machine_ids}=v.data;
     // Replace: delete all existing members, then re-insert
     await db.execute('DELETE FROM machine_group_members WHERE group_id=?', [req.params.id]);
     if (machine_ids?.length) {
@@ -1156,13 +1467,17 @@ async function main() {
   });
 
   app.get('/api/scripts', { preHandler: requireAuth }, async () => { const [r]=await db.execute('SELECT * FROM scripts ORDER BY created_at DESC') as any; return r; });
-  app.post('/api/scripts', { preHandler: requireAuth }, async (req: any) => {
-    const {name,description,shell,content}=req.body as any; const id=randomUUID();
+  app.post('/api/scripts', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ScriptUpsertSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name,description,shell,content}=v.data; const id=randomUUID();
     await db.execute('INSERT INTO scripts (id,name,description,shell,content) VALUES (?,?,?,?,?)',[id,name,description??null,shell??'powershell',content]);
     return {id};
   });
-  app.put('/api/scripts/:id', { preHandler: requireAuth }, async (req: any) => {
-    const {name,description,shell,content}=req.body as any;
+  app.put('/api/scripts/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ScriptUpsertSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name,description,shell,content}=v.data;
     await db.execute('UPDATE scripts SET name=?,description=?,shell=?,content=? WHERE id=?',[name,description??null,shell,content,req.params.id]);
     return {ok:true};
   });
@@ -1170,8 +1485,10 @@ async function main() {
   app.get('/api/scripts/:id/executions', { preHandler: requireAuth }, async (req: any) => {
     const [r]=await db.execute(`SELECT se.*,m.hostname FROM script_executions se LEFT JOIN machines m ON m.id=se.machine_id WHERE se.script_id=? ORDER BY se.created_at DESC LIMIT 100`,[req.params.id]) as any; return r;
   });
-  app.post('/api/scripts/:id/run', { preHandler: requireAuth }, async (req: any) => {
-    const {machine_ids,schedule_id}=req.body as any;
+  app.post('/api/scripts/:id/run', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ScriptRunSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {machine_ids,schedule_id}=v.data;
     const [scripts]=await db.execute('SELECT * FROM scripts WHERE id=?',[req.params.id]) as any;
     if (!scripts.length) return {error:'Not found'};
     const script=scripts[0]; const execIds:string[]=[];
@@ -1187,8 +1504,10 @@ async function main() {
   app.get('/api/schedules', { preHandler: requireAuth }, async () => {
     const [r]=await db.execute(`SELECT ss.*,s.name as script_name,s.shell,mg.name as group_name FROM script_schedules ss LEFT JOIN scripts s ON s.id=ss.script_id LEFT JOIN machine_groups mg ON mg.id=ss.target_group_id ORDER BY ss.created_at DESC`) as any; return r;
   });
-  app.post('/api/schedules', { preHandler: requireAuth }, async (req: any) => {
-    const {script_id,name,schedule_type,interval_minutes,fixed_cron,target_type,target_group_id,target_machine_ids}=req.body as any;
+  app.post('/api/schedules', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ScheduleCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {script_id,name,schedule_type,interval_minutes,fixed_cron,target_type,target_group_id,target_machine_ids}=v.data;
     const id=randomUUID(); const next_run_at=schedule_type==='interval'&&interval_minutes?new Date(Date.now()+interval_minutes*60000):null;
     await db.execute(`INSERT INTO script_schedules (id,script_id,name,schedule_type,interval_minutes,fixed_cron,target_type,target_group_id,target_machine_ids,next_run_at) VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,script_id,name,schedule_type,interval_minutes??null,fixed_cron??null,target_type,target_group_id??null,target_machine_ids?JSON.stringify(target_machine_ids):null,next_run_at]);
     return {id};
@@ -1299,8 +1618,10 @@ async function main() {
   app.get('/api/usb/policies', { preHandler: requireAuth }, async () => {
     const [r]=await db.execute(`SELECT p.*,m.hostname as machine_name,mg.name as group_name FROM usb_policies p LEFT JOIN machines m ON m.id=p.target_machine_id LEFT JOIN machine_groups mg ON mg.id=p.target_group_id ORDER BY p.created_at DESC`) as any; return r;
   });
-  app.post('/api/usb/policies', { preHandler: requireAuth }, async (req: any) => {
-    const {name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression}=req.body as any;
+  app.post('/api/usb/policies', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(UsbPolicyCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression}=v.data;
     const id=randomUUID();
     await db.execute(`INSERT INTO usb_policies (id,name,description,action,target_type,target_machine_id,target_group_id,schedule_type,scheduled_at,cron_expression) VALUES (?,?,?,?,?,?,?,?,?,?)`,[id,name,description??null,action,target_type,target_machine_id??null,target_group_id??null,schedule_type??null,scheduled_at||null,cron_expression||null]);
     return {id};
@@ -1348,8 +1669,10 @@ async function main() {
     return rows;
   });
 
-  app.post('/api/policies', { preHandler: requireAuth }, async (req: any) => {
-    const { name, description, policy_type, action, target_type, target_machine_id, target_group_id } = req.body as any;
+  app.post('/api/policies', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(PolicyCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { name, description, policy_type, action, target_type, target_machine_id, target_group_id } = v.data;
     const id = randomUUID();
     const cid = req.user.client_id;
     await db.execute(
@@ -1512,8 +1835,10 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
   app.get('/api/patches/summary', { preHandler: requireAuth }, async () => {
     const [r]=await db.execute(`SELECT m.id,m.hostname,m.status,COUNT(p.id) as total_patches,SUM(p.severity='Critical') as critical,SUM(p.severity='Important') as important,SUM(p.severity='Moderate') as moderate,SUM(p.severity='Low') as low FROM machines m LEFT JOIN patch_inventory p ON p.machine_id=m.id WHERE m.deleted_at IS NULL AND m.status!='inactive' GROUP BY m.id,m.hostname,m.status ORDER BY critical DESC,important DESC,m.hostname`) as any; return r;
   });
-  app.post('/api/patches/jobs', { preHandler: requireAuth }, async (req: any) => {
-    const {name,machine_ids,kb_numbers}=req.body as any; const jobId=randomUUID();
+  app.post('/api/patches/jobs', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(PatchJobCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {name,machine_ids,kb_numbers}=v.data; const jobId=randomUUID();
     await db.execute(`INSERT INTO patch_jobs (id,name,machine_ids,kb_numbers) VALUES (?,?,?,?)`,[jobId,name,JSON.stringify(machine_ids),JSON.stringify(kb_numbers)]);
     for (const machineId of machine_ids) {
       for (const kb of kb_numbers) await db.execute(`INSERT INTO patch_results (id,job_id,machine_id,kb_number) VALUES (?,?,?,?)`,[randomUUID(),jobId,machineId,kb]);
@@ -1529,7 +1854,10 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
   });
 
   app.post('/api/machines/:id/rdp/start', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {mode,operator_name,monitor_idx,scale}=req.body as any;
+    const {id}=req.params;
+    const v = validate(RdpStartSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {mode,operator_name,monitor_idx,scale}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     const sessionId=randomUUID();
     // Log RDP session to audit trail
@@ -1541,7 +1869,10 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
     return {session_id:sessionId};
   });
   app.post('/api/machines/:id/rdp/input', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {session_id,input_type,data}=req.body as any;
+    const {id}=req.params;
+    const v = validate(RdpInputSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {session_id,input_type,data}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     socket.send(JSON.stringify({type:'rdp_input',payload:{session_id,input_type,data}})); return {ok:true};
   });
@@ -1549,19 +1880,27 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
   // async via the rdp_clipboard SSE event, same channel as rdp_ready), set
   // pushes the browser's clipboard text onto the remote machine.
   app.post('/api/machines/:id/rdp/clipboard/get', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {session_id}=req.body as any;
+    const {id}=req.params;
+    const v = validate(RdpClipboardGetSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {session_id}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     socket.send(JSON.stringify({type:'rdp_clipboard_get',payload:{session_id}})); return {ok:true};
   });
   app.post('/api/machines/:id/rdp/clipboard/set', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {session_id,text}=req.body as any;
+    const {id}=req.params;
+    const v = validate(RdpClipboardSetSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {session_id,text}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     socket.send(JSON.stringify({type:'rdp_clipboard_set',payload:{session_id,text:text??''}})); return {ok:true};
   });
-  app.post('/api/machines/:id/rdp/stop', { preHandler: requireAuth }, async (req: any) => {
+  app.post('/api/machines/:id/rdp/stop', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(RdpStopSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id: stopSid } = v.data;
     const socket=agentSockets.get(req.params.id);
-    if (socket) socket.send(JSON.stringify({type:'rdp_stop',payload:{session_id:(req.body as any).session_id}}));
-    const stopSid = (req.body as any).session_id;
+    if (socket) socket.send(JSON.stringify({type:'rdp_stop',payload:{session_id:stopSid}}));
     if (stopSid) await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`,[stopSid]).catch(()=>{});
     return {ok:true};
   });
@@ -1574,7 +1913,10 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
   });
 
   app.post('/api/machines/:id/rdp/monitor', { preHandler: requireAuth }, async (req: any, reply) => {
-    const {id}=req.params; const {session_id,monitor_idx}=req.body as any;
+    const {id}=req.params;
+    const v = validate(RdpMonitorSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const {session_id,monitor_idx}=v.data;
     const socket=agentSockets.get(id); if (!socket) return reply.status(404).send({error:'Agente offline'});
     socket.send(JSON.stringify({type:'rdp_monitor',payload:{session_id,monitor_idx}})); return {ok:true};
   });
@@ -1865,7 +2207,9 @@ app.get('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req:
 
 app.post('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
   const { id } = req.params;
-  const { name, service_name, auto_restart } = req.body as any;
+  const v = validate(ResilienceRuleSchema, req.body);
+  if ('error' in v) return reply.status(400).send({ error: v.error });
+  const { name, service_name, auto_restart } = v.data;
   const ruleId = randomUUID();
   await db.execute('INSERT INTO resilience_rules (id, machine_id, name, service_name, auto_restart) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=name',
     [ruleId, id, name, service_name, auto_restart ? 1 : 0]);

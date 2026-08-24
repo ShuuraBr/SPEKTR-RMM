@@ -1,7 +1,14 @@
 ﻿'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import Script from 'next/script';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Zap } from 'lucide-react';
+
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
+
+declare global {
+  interface Window { turnstile?: any; }
+}
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -33,6 +40,21 @@ export default function LoginPage() {
   const [newPwd, setNewPwd]   = useState('');
   const [newPwd2, setNewPwd2] = useState('');
   const [needsConsent, setNeedsConsent] = useState<any>(null);
+  const [turnstileToken, setTurnstileToken] = useState('');
+  const turnstileRef  = useRef<HTMLDivElement>(null);
+  const turnstileId   = useRef<string | null>(null);
+
+  // Renders on script load and after a failed attempt (tokens are
+  // single-use — Turnstile has to re-issue one for the retry).
+  const renderTurnstile = () => {
+    if (!TURNSTILE_SITE_KEY || !window.turnstile || !turnstileRef.current) return;
+    turnstileId.current = window.turnstile.render(turnstileRef.current, {
+      sitekey: TURNSTILE_SITE_KEY,
+      callback: (token: string) => setTurnstileToken(token),
+      'expired-callback': () => setTurnstileToken(''),
+      'error-callback': () => setTurnstileToken(''),
+    });
+  };
 
   // Se já tiver token salvo, redireciona direto
   useEffect(() => {
@@ -100,10 +122,16 @@ export default function LoginPage() {
       const res = await fetch(`${API}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, turnstile_token: turnstileToken }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error ?? 'Erro ao autenticar.'); setLoading(false); return; }
+      if (!res.ok) {
+        setError(data.error ?? 'Erro ao autenticar.');
+        setLoading(false);
+        setTurnstileToken('');
+        if (turnstileId.current) window.turnstile?.reset(turnstileId.current);
+        return;
+      }
 
       if (data.requires_2fa) { setPendingToken(data.pending_token); setTwofaMethod(data.method ?? 'totp'); setLoading(false); return; }
       finishAuth(data);
@@ -134,6 +162,9 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
+      {TURNSTILE_SITE_KEY && (
+        <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer onLoad={renderTurnstile}/>
+      )}
       <div className="w-full max-w-sm">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 bg-amber-500/20 border border-amber-500/30 rounded-2xl mb-4">
@@ -209,8 +240,9 @@ export default function LoginPage() {
                     </button>
                   </div>
                 </div>
+                {TURNSTILE_SITE_KEY && <div ref={turnstileRef}/>}
                 {error && <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">{error}</div>}
-                <button type="submit" disabled={loading}
+                <button type="submit" disabled={loading || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
                   className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors mt-2">
                   {loading ? 'Entrando...' : 'Entrar'}
                 </button>
