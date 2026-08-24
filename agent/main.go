@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.37"
+	AgentVersion     = "2.50.38"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1200,11 +1200,18 @@ func (a *Agent) applyGeneralPolicy(policyType, action string) {
 		// need) is the actual Windows policy backing "lock the
 		// workstation after N seconds idle": same seconds unit the
 		// frontend already sends, and it's a real password-protected
-		// lock, same as Win+L. gpupdate forces it to take effect
-		// immediately instead of waiting for the default GPO refresh
-		// interval. A value of 0 is the documented way to disable it,
-		// matching the frontend's "Desativar bloqueio" option.
-		script = fmt.Sprintf(`reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v InactivityTimeoutSecs /t REG_DWORD /d %s /f; gpupdate /target:computer /force`, action)
+		// lock, same as Win+L. Winlogon reads this value live each time
+		// it evaluates the idle timer, not from a cached GPO snapshot —
+		// no gpupdate needed. (An earlier version of this fix DID call
+		// "gpupdate /target:computer /force" here, unbounded — the exact
+		// shape of every other hang found this session: a blocking
+		// external command with no timeout, silently stuck forever
+		// before ever reaching the log line below. Confirmed live: the
+		// policy consistently "succeeded" per the backend yet never once
+		// logged anything agent-side, across every attempt.) A value of
+		// 0 is the documented way to disable it, matching the frontend's
+		// "Desativar bloqueio" option.
+		script = fmt.Sprintf(`reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v InactivityTimeoutSecs /t REG_DWORD /d %s /f`, action)
 	case "windows_update":
 		switch action {
 		case "enable_auto":
@@ -1229,7 +1236,13 @@ func (a *Agent) applyGeneralPolicy(policyType, action string) {
 		return
 	}
 	if script != "" {
-		out, err := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script).CombinedOutput()
+		// Unbounded exec.Command here was the exact shape of every other
+		// hang found this session — a stuck external command silently
+		// blocking the goroutine forever before it ever reaches the log
+		// line, indistinguishable from success because nothing happens
+		// either way. Bounding it means a genuinely stuck policy command
+		// fails loudly instead of vanishing.
+		out, err := execTimeoutCombined(30*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 		log.Printf("[POLICY] %s/%s: %v %s", policyType, action, err, string(out))
 	}
 }
