@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.38"
+	AgentVersion     = "2.50.39"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1188,30 +1188,39 @@ func (a *Agent) applyGeneralPolicy(policyType, action string) {
 		}
 	case "screen_lock":
 		// action is timeout in seconds, e.g. "300" (5 min) — sent as-is by
-		// the frontend's policy options. Two real bugs here previously:
-		// (1) that seconds value used to feed straight into "powercfg
-		// /change monitor-timeout-ac", but that command takes MINUTES —
-		// "300" became a 300-MINUTE (5h) timeout instead of 5 minutes.
-		// (2) even with the units fixed, monitor-timeout only turns the
-		// display off; it doesn't lock the session (no password required
-		// on resume) — a materially different behavior than "Bloqueio de
-		// Tela" implies. InactivityTimeoutSecs (HKLM — writable directly
-		// as SYSTEM, no per-user profile to target the way HKCU would
-		// need) is the actual Windows policy backing "lock the
-		// workstation after N seconds idle": same seconds unit the
-		// frontend already sends, and it's a real password-protected
-		// lock, same as Win+L. Winlogon reads this value live each time
-		// it evaluates the idle timer, not from a cached GPO snapshot —
-		// no gpupdate needed. (An earlier version of this fix DID call
-		// "gpupdate /target:computer /force" here, unbounded — the exact
-		// shape of every other hang found this session: a blocking
-		// external command with no timeout, silently stuck forever
-		// before ever reaching the log line below. Confirmed live: the
-		// policy consistently "succeeded" per the backend yet never once
-		// logged anything agent-side, across every attempt.) A value of
-		// 0 is the documented way to disable it, matching the frontend's
-		// "Desativar bloqueio" option.
-		script = fmt.Sprintf(`reg add "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" /v InactivityTimeoutSecs /t REG_DWORD /d %s /f`, action)
+		// the frontend's policy options.
+		//
+		// This is a FORCED periodic lock ("bloqueio automático a cada N
+		// min", confirmed explicitly by the user), not an idle timeout —
+		// two genuinely different Windows behaviors. An earlier version
+		// of this fix used InactivityTimeoutSecs (HKLM), which is real
+		// and correctly implemented, but only locks after N seconds of
+		// no keyboard/mouse input — it would never fire on a machine
+		// under active, continuous use, which is exactly the case this
+		// policy needs to cover.
+		//
+		// A Scheduled Task running "rundll32 user32.dll,LockWorkStation"
+		// on a recurring timer is the standard way to force this: /ru
+		// INTERACTIVE is a special pseudo-account Task Scheduler
+		// recognizes as "whichever user is currently logged on
+		// interactively" — it runs the task in that user's session
+		// without needing to store credentials, which matters because
+		// the agent itself runs as SYSTEM/Session 0 and LockWorkStation
+		// run directly from there wouldn't touch the actual user's
+		// desktop at all (same class of problem as the current_user
+		// detection needing WTS instead of a SYSTEM-context API earlier
+		// this session).
+		secs, _ := strconv.Atoi(action)
+		if secs <= 0 {
+			// "0" is the frontend's "Desativar bloqueio" option.
+			script = `schtasks /delete /tn "SpektrScreenLock" /f`
+		} else {
+			mins := secs / 60
+			if mins < 1 {
+				mins = 1
+			}
+			script = fmt.Sprintf(`schtasks /delete /tn "SpektrScreenLock" /f 2>$null; schtasks /create /tn "SpektrScreenLock" /tr "rundll32.exe user32.dll,LockWorkStation" /sc minute /mo %d /ru INTERACTIVE /f`, mins)
+		}
 	case "windows_update":
 		switch action {
 		case "enable_auto":
