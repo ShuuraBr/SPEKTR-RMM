@@ -3243,7 +3243,15 @@ func (a *Agent) connect(ctx context.Context) {
 			return
 		default:
 		}
-		hdr := http.Header{"X-Machine-ID": {a.machineID}, "X-API-Key": {a.apiKey}, "X-Agent-Ver": {AgentVersion}}
+		// User-Agent explicit here too — gorilla/websocket's dialer otherwise
+		// falls back to Go's default "Go-http-client/1.1" for the upgrade
+		// handshake, same bot-looking signature as the plain HTTP calls above,
+		// except this one reconnects every ReconnectWait and stays open —
+		// the single most frequent request this agent makes to the server.
+		hdr := http.Header{
+			"X-Machine-ID": {a.machineID}, "X-API-Key": {a.apiKey}, "X-Agent-Ver": {AgentVersion},
+			"User-Agent": {"Spektr-Agent/" + AgentVersion},
+		}
 		conn, _, err := websocket.DefaultDialer.DialContext(ctx, a.serverURL, hdr)
 		if err != nil {
 			log.Printf("[WS] retry in %s: %v", ReconnectWait, err)
@@ -3697,7 +3705,17 @@ func (a *Agent) checkUpdate() {
 	// updateLoop) forever, exactly like the untimed-out subprocess calls in
 	// collectCurrentUser() did for telemetryLoop.
 	httpClient := http.Client{Timeout: 15 * time.Second}
-	resp, err := httpClient.Get(base + "/api/agent/version")
+	req, err := http.NewRequest("GET", base+"/api/agent/version", nil)
+	if err != nil {
+		return
+	}
+	// Go's default client identifies as "Go-http-client/1.1" — a generic
+	// signature that shared-hosting WAFs (Hostinger's LiteSpeed/Imunify
+	// setup included) commonly flag as bot/scanner traffic, especially
+	// hitting the same endpoint on a fixed 5-minute cadence from every
+	// deployed agent. A real User-Agent stops this from looking like a scan.
+	req.Header.Set("User-Agent", "Spektr-Agent/"+AgentVersion)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return
 	}
@@ -3755,7 +3773,13 @@ func (a *Agent) doUpdate(url string) {
 	// a stuck download here left the machine parked on "Atualizando..."
 	// indefinitely, same failure mode as checkUpdate()'s version-check call.
 	downloadClient := http.Client{Timeout: 90 * time.Second}
-	resp, err := downloadClient.Get(url)
+	dreq, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		log.Printf("[UPDATE] Falha ao montar request: %v", err)
+		return
+	}
+	dreq.Header.Set("User-Agent", "Spektr-Agent/"+AgentVersion)
+	resp, err := downloadClient.Do(dreq)
 	if err != nil {
 		log.Printf("[UPDATE] Falha no download: %v", err)
 		return
