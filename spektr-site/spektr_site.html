@@ -71,6 +71,7 @@ nav {
   background: rgba(5,8,16,0.85);
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--border);
+  overflow: hidden;
 }
 .nav-inner {
   display: flex; align-items: center; justify-content: space-between;
@@ -228,7 +229,32 @@ nav {
 .stat-lbl { font-size: 13px; color: var(--muted); margin-top: 4px; }
 
 /* ── SECTION TITLES ── */
-.section { padding: 96px 0; }
+/* .section is reused for both Features and Plans — the fixed body::before
+   glow technically still sits behind these (it never actually leaves with
+   scroll), but card-heavy sections like these leave so little open gutter
+   that it reads as "no glow here." Dedicated accents per section, same
+   technique as the hero, guarantee real presence regardless of how much
+   content fills the middle. */
+.section { padding: 96px 0; position: relative; overflow: hidden; }
+.section::before, .section::after {
+  content: '';
+  position: absolute;
+  top: 45%; transform: translateY(-50%);
+  width: 460px; height: 620px;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none;
+  z-index: 0;
+}
+.section::before {
+  left: -220px;
+  background: radial-gradient(circle, rgba(245,158,11,0.09), transparent 70%);
+}
+.section::after {
+  right: -220px;
+  background: radial-gradient(circle, rgba(16,185,129,0.07), transparent 70%);
+}
+.section .container { position: relative; z-index: 1; }
 .section-label {
   font-size: 12px; font-weight: 600;
   color: var(--amber); letter-spacing: 3px;
@@ -425,7 +451,18 @@ nav {
 .trust-role { font-size: 12px; color: var(--muted); }
 
 /* ── FAQ ── */
-.faq-section { padding: 80px 0; }
+.faq-section { padding: 80px 0; position: relative; overflow: hidden; }
+.faq-section::before {
+  content: '';
+  position: absolute;
+  top: 50%; left: -220px; transform: translateY(-50%);
+  width: 460px; height: 600px;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, rgba(245,158,11,0.08), transparent 70%);
+}
+.faq-section .container { position: relative; z-index: 1; }
 .faq-list { margin-top: 48px; max-width: 760px; }
 .faq-item {
   border-bottom: 1px solid var(--border);
