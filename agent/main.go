@@ -50,7 +50,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.40"
+	AgentVersion     = "2.50.41"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1218,13 +1218,28 @@ func (a *Agent) applyGeneralPolicy(policyType, action string) {
 		secs, _ := strconv.Atoi(action)
 		if secs <= 0 {
 			// "0" is the frontend's "Desativar bloqueio" option.
-			script = clearOldMechanism + `; schtasks /delete /tn "SpektrScreenLock" /f 2>$null`
+			script = clearOldMechanism + `
+Unregister-ScheduledTask -TaskName "SpektrScreenLock" -Confirm:$false -ErrorAction SilentlyContinue`
 		} else {
 			mins := secs / 60
 			if mins < 1 {
 				mins = 1
 			}
-			script = clearOldMechanism + fmt.Sprintf(`; schtasks /delete /tn "SpektrScreenLock" /f 2>$null; schtasks /create /tn "SpektrScreenLock" /tr "rundll32.exe user32.dll,LockWorkStation" /sc minute /mo %d /ru INTERACTIVE /f`, mins)
+			// schtasks.exe's /ru INTERACTIVE is not real syntax — it tries
+			// to resolve "INTERACTIVE" as a literal account name via
+			// LookupAccountName and fails ("Não foi feito mapeamento
+			// entre os nomes de conta e as identificações de segurança"),
+			// confirmed live. The actual documented way to run a task in
+			// whichever user's session is currently interactive, with no
+			// stored password, is a GROUP principal via the ScheduledTask
+			// PowerShell cmdlets — "BUILTIN\Users" here, not a raw
+			// schtasks.exe command line.
+			script = clearOldMechanism + fmt.Sprintf(`
+Unregister-ScheduledTask -TaskName "SpektrScreenLock" -Confirm:$false -ErrorAction SilentlyContinue
+$stAction = New-ScheduledTaskAction -Execute 'rundll32.exe' -Argument 'user32.dll,LockWorkStation'
+$stTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes %d) -RepetitionDuration (New-TimeSpan -Days 3650)
+$stPrincipal = New-ScheduledTaskPrincipal -GroupId "BUILTIN\Users"
+Register-ScheduledTask -TaskName "SpektrScreenLock" -Action $stAction -Trigger $stTrigger -Principal $stPrincipal -Force | Out-Null`, mins)
 		}
 	case "windows_update":
 		switch action {
