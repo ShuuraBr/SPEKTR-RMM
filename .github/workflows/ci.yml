@@ -1,0 +1,68 @@
+name: CI
+
+# Backend and frontend had zero automated verification before this — the
+# only existing workflow (build-agent.yml) builds the Go agent binary and
+# never touches TypeScript. This closes that gap: every push/PR against
+# main now gets a real build + typecheck, plus lint where the codebase is
+# already clean enough for lint to be a useful gate.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'frontend/**'
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      - run: npm ci
+
+      - name: Typecheck + build
+        run: npm run build
+
+      - name: Lint
+        run: npm run lint
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - run: npm ci
+
+      - name: Build (includes typecheck)
+        run: npm run build
+
+      - name: Lint
+        # Advisory only for now: ~200 pre-existing lint errors (mostly
+        # react-hooks/refs in components/ui/map.tsx) predate this workflow.
+        # Flip this to blocking once that debt is paid down.
+        run: npm run lint
+        continue-on-error: true

@@ -51,7 +51,7 @@ export async function authFetch(path: string, opts: RequestInit = {}): Promise<R
   return res;
 }
 
-export async function apiFetch<T = any>(path: string, opts: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await authFetch(path, opts);
   if (res.status === 401) {
     // Token expirado — redireciona para login

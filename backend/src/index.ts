@@ -515,14 +515,14 @@ async function saveInventory(machineId: string, inv: any, clientId: string) {
     INSERT INTO machines
       (id,client_id,hostname,os_name,os_version,os_arch,cpu_model,ram_total_mb,
        hardware_hash,previous_hash,hash_changed_at,agent_version,agent_key,last_seen,status)
-    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,\'agent\',NOW(),\'online\')
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'agent',NOW(),'online')
     ON DUPLICATE KEY UPDATE
       hostname=IF(VALUES(hostname) IS NOT NULL AND VALUES(hostname)!='',VALUES(hostname),hostname),os_name=IF(VALUES(os_name) IS NOT NULL,VALUES(os_name),os_name),cpu_model=IF(VALUES(cpu_model) IS NOT NULL,VALUES(cpu_model),cpu_model),
       ram_total_mb=IF(VALUES(ram_total_mb) IS NOT NULL,VALUES(ram_total_mb),ram_total_mb),
       previous_hash=hardware_hash,
       hardware_hash=IF(VALUES(hardware_hash) IS NOT NULL AND VALUES(hardware_hash)!='',VALUES(hardware_hash),hardware_hash),
       hash_changed_at=IF(hardware_hash!=VALUES(hardware_hash),NOW(),hash_changed_at),
-      agent_version=VALUES(agent_version),last_seen=NOW(),status=\'online\',
+      agent_version=VALUES(agent_version),last_seen=NOW(),status='online',
       agent_update_target=CASE WHEN agent_update_target=VALUES(agent_version) THEN NULL ELSE agent_update_target END
   `, [machineId,clientId,n(inv.hostname)??machineId.split('-').slice(0,-1).join('-'),n(inv.os),n(inv.os_version),n(inv.os_arch),
       n(inv.cpu?.name),n(inv.total_ram_mb),n(inv.hardware_hash)??'',
@@ -2145,7 +2145,7 @@ app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
 
   const port = Number(process.env.PORT ?? 3001);
 // ─── Request-Response para comunicação síncrona com agentes ─────────────────
-const agentRequests = new Map<string, {resolve: Function, reject: Function, timer: ReturnType<typeof setTimeout>}>();
+const agentRequests = new Map<string, {resolve: (value: any) => void, reject: (reason?: any) => void, timer: ReturnType<typeof setTimeout>}>();
 
 function agentRequest(machineId: string, msgType: string, payload: any = {}, timeoutMs = 15000): Promise<any> {
   const socket = agentSockets.get(machineId);
@@ -2169,7 +2169,7 @@ async function insertAudit(event: { userId: string; clientId: string; action: st
     const [last]: any = await db.execute('SELECT integrity_hash FROM audit_log ORDER BY id DESC LIMIT 1');
     const prevHash = (last[0]?.integrity_hash as string) ?? '0'.repeat(64);
     const payload = JSON.stringify({ ...event, prevHash, ts: new Date().toISOString() });
-    const hash = require('crypto').createHash('sha256').update(payload).digest('hex') ?? '';
+    const hash = createHash('sha256').update(payload).digest('hex') ?? '';
     await db.execute(
       'INSERT INTO audit_log (actor_type, actor_id, actor_ip, action, resource_id, machine_id, client_id, details, integrity_hash, prev_hash, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,NOW())',
       [event.userId === 'system' ? 'system' : 'user', event.userId, event.ip, event.action, event.resource, event.resource, event.clientId, JSON.stringify(event.details ?? {}), hash, prevHash]
