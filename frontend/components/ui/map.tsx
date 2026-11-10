@@ -22,9 +22,60 @@ import { X, Minus, Plus, Locate, Maximize, Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+const defaultRasterStyles: Record<Theme, MapLibreGL.StyleSpecification> = {
+  dark: {
+    version: 8,
+    sources: {
+      "carto-dark": {
+        type: "raster",
+        tiles: [
+          "https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+          "https://b.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+          "https://c.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png",
+        ],
+        tileSize: 256,
+        attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://openstreetmap.org">OSM</a>',
+      },
+    },
+    layers: [
+      {
+        id: "carto-dark-base",
+        type: "raster",
+        source: "carto-dark",
+        minzoom: 0,
+        maxzoom: 20,
+      },
+    ],
+  },
+  light: {
+    version: 8,
+    sources: {
+      "carto-light": {
+        type: "raster",
+        tiles: [
+          "https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+          "https://b.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+          "https://c.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png",
+        ],
+        tileSize: 256,
+        attribution: '&copy; <a href="https://carto.com/">CARTO</a> &copy; <a href="https://openstreetmap.org">OSM</a>',
+      },
+    },
+    layers: [
+      {
+        id: "carto-light-base",
+        type: "raster",
+        source: "carto-light",
+        minzoom: 0,
+        maxzoom: 20,
+      },
+    ],
+  },
+};
+
 const defaultStyles = {
-  dark: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
-  light: "https://basemaps.cartocdn.com/gl/positron-gl-style/style.json",
+  dark: defaultRasterStyles.dark,
+  light: defaultRasterStyles.light,
 };
 
 type Theme = "light" | "dark";
@@ -256,9 +307,22 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
     map.on("load", loadHandler);
     map.on("styledata", styleDataHandler);
     map.on("move", handleMove);
+    map.on("error", (e) => {
+      console.warn("[MapLibre] Notificação de mapa:", e);
+      setIsLoaded(true);
+      setIsStyleLoaded(true);
+    });
+
+    const fallbackTimer = setTimeout(() => {
+      setIsLoaded(true);
+      setIsStyleLoaded(true);
+      map.resize();
+    }, 600);
+
     setMapInstance(map);
 
     return () => {
+      clearTimeout(fallbackTimer);
       clearStyleTimeout();
       map.off("load", loadHandler);
       map.off("styledata", styleDataHandler);
@@ -270,6 +334,39 @@ const Map = forwardRef<MapRef, MapProps>(function Map(
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Continuous auto-resize observer to handle flex layout and panel shifts
+  useEffect(() => {
+    if (!mapInstance || !containerRef.current) return;
+    const ro = new ResizeObserver(() => {
+      mapInstance.resize();
+    });
+    ro.observe(containerRef.current);
+    const t1 = setTimeout(() => mapInstance.resize(), 50);
+    const t2 = setTimeout(() => mapInstance.resize(), 300);
+    return () => {
+      ro.disconnect();
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
+  }, [mapInstance]);
+
+  // Sync center and zoom props dynamically when changed by parent
+  useEffect(() => {
+    if (!mapInstance) return;
+    const centerProp = (props as any).center;
+    const zoomProp = (props as any).zoom;
+    if (centerProp && Array.isArray(centerProp) && centerProp.length === 2) {
+      const cur = mapInstance.getCenter();
+      if (Math.abs(cur.lng - centerProp[0]) > 0.0001 || Math.abs(cur.lat - centerProp[1]) > 0.0001) {
+        mapInstance.flyTo({
+          center: centerProp as [number, number],
+          zoom: typeof zoomProp === "number" ? zoomProp : mapInstance.getZoom(),
+          duration: 600,
+        });
+      }
+    }
+  }, [mapInstance, (props as any).center, (props as any).zoom]);
 
   // Sync controlled viewport to map
   useEffect(() => {

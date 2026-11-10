@@ -521,15 +521,15 @@ async function main() {
     socket.on('close', () => clearInterval(ping));
   });
 
-  // Background Workers & Tasks
+  // Background Workers & Tasks (Autonomous AI & Predictive Health)
+  setDbPool(db);
+  const aiWorker = new AIPredictiveWorker();
+  aiWorker.start();
+  setAiWorker(aiWorker);
   if (process.env.GEMINI_API_KEY) {
-    setDbPool(db);
-    const aiWorker = new AIPredictiveWorker();
-    aiWorker.start();
-    setAiWorker(aiWorker);
-    app.log.info('[AI] Worker preditivo iniciado (Gemini)');
+    app.log.info('[AI] Worker preditivo iniciado com Google Gemini');
   } else {
-    app.log.warn('[AI] GEMINI_API_KEY não configurada — IA preditiva desativada');
+    app.log.info('[AI] Worker preditivo ativo em modo heurístico autônomo (GEMINI_API_KEY opcional)');
   }
 
   // LGPD Data Retention Cron: expunge raw telemetry older than retention period (default 90 days)

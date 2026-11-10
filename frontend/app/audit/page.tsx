@@ -8,8 +8,9 @@ import { authFetch } from '@/lib/auth';
 const ACTION_LABELS: Record<string, string> = {
   login: 'Login', logout: 'Logout', view_processes: 'Ver Processos',
   kill_process: 'Encerrar Processo', add_resilience_rule: 'Regra de Resiliência',
-  resilience_restart: 'Reinício Automático', rdp_start: 'Início RDP',
-  rdp_stop: 'Fim RDP', view_inventory: 'Ver Inventário',
+  resilience_restart: 'Reinício Automático', rdp_start: 'Início Acesso Visual (RDP)',
+  rdp_stop: 'Fim Acesso Visual (RDP)', terminal_start: 'Início Terminal Remoto',
+  terminal_stop: 'Fim Terminal Remoto', view_inventory: 'Ver Inventário',
 };
 
 export default function AuditPage() {

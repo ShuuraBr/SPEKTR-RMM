@@ -52,7 +52,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.41"
+	AgentVersion     = "2.50.42"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -85,6 +85,8 @@ var (
 	procOpenProcessToken2            = modAdvapi32.NewProc("OpenProcessToken")
 	modUser32                        = syscall.NewLazyDLL("user32.dll")
 	modGdi32                         = syscall.NewLazyDLL("gdi32.dll")
+	modPsapi                         = syscall.NewLazyDLL("psapi.dll")
+	procGetProcessMemoryInfo         = modPsapi.NewProc("GetProcessMemoryInfo")
 	procGetDC                        = modUser32.NewProc("GetDC")
 	procReleaseDC                    = modUser32.NewProc("ReleaseDC")
 	procGetSystemMetrics             = modUser32.NewProc("GetSystemMetrics")
@@ -242,6 +244,90 @@ type processEntry32W struct {
 	pcPriClassBase      int32
 	dwFlags             uint32
 	szExeFile           [260]uint16
+}
+
+type PROCESS_MEMORY_COUNTERS struct {
+	Cb                         uint32
+	PageFaultCount             uint32
+	PeakWorkingSetSize         uintptr
+	WorkingSetSize             uintptr
+	QuotaPeakPagedPoolUsage    uintptr
+	QuotaPagedPoolUsage        uintptr
+	QuotaPeakNonPagedPoolUsage uintptr
+	QuotaNonPagedPoolUsage     uintptr
+	PagefileUsage              uintptr
+	PeakPagefileUsage          uintptr
+}
+
+type ProcEntry struct {
+	PID      uint32  `json:"pid"`
+	Name     string  `json:"name"`
+	Path     string  `json:"path"`
+	MemMB    float64 `json:"mem_mb"`
+	Threads  uint32  `json:"threads"`
+	Handles  uint32  `json:"handles"`
+	Priority uint32  `json:"priority"`
+}
+
+func querySystemProcessesFast() []ProcEntry {
+	const (
+		TH32CS_SNAPPROCESS = 0x00000002
+		PROCESS_QUERY_INFO = 0x0400
+	)
+	snap, _, _ := procCreateToolhelp32Snapshot.Call(TH32CS_SNAPPROCESS, 0)
+	if snap == 0 || snap == uintptr(syscall.InvalidHandle) {
+		return nil
+	}
+	defer syscall.CloseHandle(syscall.Handle(snap))
+
+	var pe processEntry32W
+	pe.dwSize = uint32(unsafe.Sizeof(pe))
+
+	r, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&pe)))
+	if r == 0 {
+		return nil
+	}
+
+	var results []ProcEntry
+	for {
+		name := syscall.UTF16ToString(pe.szExeFile[:])
+		pid := pe.th32ProcessID
+		threads := pe.cntThreads
+		priority := uint32(pe.pcPriClassBase)
+
+		var memMB float64
+		const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+		const PROCESS_VM_READ = 0x0010
+		hProc, _, _ := procOpenProcess.Call(PROCESS_QUERY_LIMITED_INFORMATION|PROCESS_VM_READ, 0, uintptr(pid))
+		if hProc == 0 {
+			hProc, _, _ = procOpenProcess.Call(PROCESS_QUERY_INFO, 0, uintptr(pid))
+		}
+		if hProc != 0 {
+			var pmc PROCESS_MEMORY_COUNTERS
+			pmc.Cb = uint32(unsafe.Sizeof(pmc))
+			rMem, _, _ := procGetProcessMemoryInfo.Call(hProc, uintptr(unsafe.Pointer(&pmc)), uintptr(pmc.Cb))
+			if rMem != 0 {
+				memMB = math.Round(float64(pmc.WorkingSetSize)/1024/1024*10) / 10
+			}
+			syscall.CloseHandle(syscall.Handle(hProc))
+		}
+
+		results = append(results, ProcEntry{
+			PID:      pid,
+			Name:     name,
+			Path:     name,
+			MemMB:    memMB,
+			Threads:  threads,
+			Handles:  0,
+			Priority: priority,
+		})
+
+		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&pe)))
+		if r == 0 {
+			break
+		}
+	}
+	return results
 }
 
 // ─── Subprocess capture state ────────────────────────────────────────────────
@@ -839,12 +925,32 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	}
 }
 
+var (
+	gdiMu       sync.Mutex
+	lastGdiHash uint64
+	lastGdiJpeg []byte
+	lastGdiTime time.Time
+)
+
+func fastPixelHash(pix []byte) uint64 {
+	var h uint64 = 14695981039346656037
+	step := 64
+	if len(pix) < step {
+		step = 4
+	}
+	for i := 0; i < len(pix)-1; i += step {
+		h = (h ^ uint64(pix[i])) * 1099511628211
+		h = (h ^ (uint64(pix[i+1]) << 8)) * 1099511628211
+	}
+	return h
+}
+
 // captureScreenInteractive captures the interactive user session's screen.
 // Used for authorized RDP mode — when there's an active RDP session with helper state,
 // reads from the named pipe. Otherwise falls back to WinSta0 switch or PowerShell.
 func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
 	if quality <= 0 {
-		quality = 85
+		quality = 70
 	}
 	vx, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
 	vy, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
@@ -852,8 +958,6 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	vh, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
 	x, y, w, h := int(int32(vx)), int(int32(vy)), int(vw), int(vh)
 	if monitorIdx >= 0 {
-		// Tenta enumRDPMonitors (funciona em Session 1/subprocess)
-		// Em Session 0 usa fallback do virtual screen
 		monitors := enumRDPMonitors()
 		if len(monitors) == 0 {
 			monitors = safeEnumMonitors()
@@ -870,12 +974,9 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	if dstH < 1 {
 		dstH = 1
 	}
-	// CreateDC("DISPLAY") cobre o desktop virtual inteiro (todos os monitores)
-	// GetDC(NULL) às vezes retorna só o monitor primário em configurações multi-monitor
 	dispPtr, _ := syscall.UTF16PtrFromString("DISPLAY")
 	hdc, _, _ := procCreateDC.Call(uintptr(unsafe.Pointer(dispPtr)), 0, 0, 0)
 	if hdc == 0 {
-		// Fallback: GetDC
 		hdc, _, _ = procGetDC.Call(0)
 		if hdc == 0 {
 			return nil, 0, 0, fmt.Errorf("CreateDC/GetDC failed")
@@ -885,10 +986,25 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 		defer procDeleteDC.Call(hdc)
 	}
 	hdcMem, _, _ := procCreateCompatibleDC.Call(hdc)
-	defer procDeleteDC.Call(hdcMem)
 	hBmp, _, _ := procCreateCompatibleBitmap.Call(hdc, uintptr(dstW), uintptr(dstH))
-	defer procDeleteObject.Call(hBmp)
-	procSelectObject.Call(hdcMem, hBmp)
+	if hdcMem == 0 || hBmp == 0 {
+		if hdcMem != 0 {
+			procDeleteDC.Call(hdcMem)
+		}
+		if hBmp != 0 {
+			procDeleteObject.Call(hBmp)
+		}
+		return nil, 0, 0, fmt.Errorf("CreateCompatibleDC/Bitmap failed")
+	}
+
+	hOldBmp, _, _ := procSelectObject.Call(hdcMem, hBmp)
+	defer func() {
+		// Must deselect bitmap before deleting to prevent GDI handle exhaustion
+		procSelectObject.Call(hdcMem, hOldBmp)
+		procDeleteObject.Call(hBmp)
+		procDeleteDC.Call(hdcMem)
+	}()
+
 	procStretchBlt.Call(hdcMem, 0, 0, uintptr(dstW), uintptr(dstH), hdc, uintptr(x), uintptr(y), uintptr(w), uintptr(h), SRCCOPY)
 	bi := BITMAPINFO{}
 	bi.BmiHeader.BiSize = int32(unsafe.Sizeof(bi.BmiHeader))
@@ -896,18 +1012,43 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	bi.BmiHeader.BiHeight = -int32(dstH)
 	bi.BmiHeader.BiPlanes = 1
 	bi.BmiHeader.BiBitCount = 32
-	pixels := make([]byte, dstW*dstH*4)
-	procGetDIBits.Call(hdcMem, hBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&pixels[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
+
 	img := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
-	for i := 0; i < len(pixels); i += 4 {
-		j := (i / 4) * 4
-		img.Pix[j], img.Pix[j+1], img.Pix[j+2], img.Pix[j+3] = pixels[i+2], pixels[i+1], pixels[i], 255
+	procGetDIBits.Call(hdcMem, hBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
+
+	// Swap Blue and Red in-place (BGRA -> RGBA)
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
 	}
+
+	// Frame diffing check: if frame content is unchanged and < 1000ms, reuse cached JPEG
+	curHash := fastPixelHash(img.Pix)
+	gdiMu.Lock()
+	if curHash == lastGdiHash && len(lastGdiJpeg) > 0 && time.Since(lastGdiTime) < 1000*time.Millisecond {
+		cached := lastGdiJpeg
+		gdiMu.Unlock()
+		return cached, dstW, dstH, nil
+	}
+	gdiMu.Unlock()
+
 	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: quality}); err != nil {
+	q := quality
+	if q > 75 {
+		q = 75
+	}
+	if q < 35 {
+		q = 35
+	}
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
 		return nil, 0, 0, err
 	}
-	return buf.Bytes(), dstW, dstH, nil
+	out := buf.Bytes()
+	gdiMu.Lock()
+	lastGdiHash = curHash
+	lastGdiJpeg = out
+	lastGdiTime = time.Now()
+	gdiMu.Unlock()
+	return out, dstW, dstH, nil
 }
 
 func captureScreenOnDesktop(hDesk uintptr, monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
@@ -1144,6 +1285,37 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
 	case "mousedown", "mouseup":
+		x := int(getFloat("x"))
+		y := int(getFloat("y"))
+		if x > 0 || y > 0 {
+			vw2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
+			vh2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
+			vx2, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
+			vy2, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
+			totalW := int(vw2)
+			totalH := int(vh2)
+			offsetX := int(int32(vx2))
+			offsetY := int(int32(vy2))
+			var realX, realY int
+			scale := 100
+			if sess != nil && sess.Scale > 0 {
+				scale = sess.Scale
+			}
+			if sess != nil && sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
+				m := monitors[sess.MonitorIdx]
+				realX = m.X + x*100/scale
+				realY = m.Y + y*100/scale
+			} else {
+				realX = offsetX + x*100/scale
+				realY = offsetY + y*100/scale
+			}
+			if totalW > 0 && totalH > 0 {
+				absX := int(math.Round(float64(realX-offsetX) / float64(totalW) * 65535))
+				absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
+				moveInp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
+				procSendInput.Call(1, uintptr(unsafe.Pointer(&moveInp)), uintptr(unsafe.Sizeof(moveInp)))
+			}
+		}
 		btn := "left"
 		if v, ok := data["button"]; ok {
 			btn = fmt.Sprintf("%v", v)
@@ -1165,6 +1337,19 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{DwFlags: flags}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
 	case "keydown", "keyup":
+		// Direct Unicode input for typed characters (preserves Portuguese accents, @, ç, etc.)
+		if keyStr, ok := data["key"].(string); ok && len([]rune(keyStr)) == 1 {
+			r := []rune(keyStr)[0]
+			if r >= 32 {
+				var flags uint32 = 0x0004 // KEYEVENTF_UNICODE
+				if inputType == "keyup" {
+					flags |= KEYEVENTF_KEYUP
+				}
+				inp := INPUT_KEY_STRUCT{Type: INPUT_KEYBOARD, Ki: KEYBDINPUT{WVk: 0, WScan: uint16(r), DwFlags: flags}}
+				procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+				return
+			}
+		}
 		vk := uint16(getFloat("keyCode"))
 		if vk == 0 {
 			return
@@ -3487,64 +3672,66 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 
 		case "get_processes":
 			var preq struct {
-				ReqID string `json:"req_id"`
+				ReqID     string `json:"req_id"`
+				RequestID string `json:"request_id"`
 			}
 			json.Unmarshal(cmd["payload"], &preq)
+			reqId := preq.RequestID
+			if reqId == "" {
+				reqId = preq.ReqID
+			}
 			go func() {
 				defer func() {
 					if r := recover(); r != nil {
 						log.Printf("[PROC] panic: %v", r)
 					}
 				}()
-				type WProc struct {
-					ProcessId      uint32
-					Name           string
-					ExecutablePath string
-					WorkingSetSize uint64
-					ThreadCount    uint32
-					HandleCount    uint32
-					KernelModeTime uint64
-					UserModeTime   uint64
-					Priority       uint32
-				}
-				var procs []WProc
-				wmi.Query(`SELECT ProcessId,Name,ExecutablePath,WorkingSetSize,ThreadCount,HandleCount,KernelModeTime,UserModeTime,Priority FROM Win32_Process`, &procs)
-				type ProcEntry struct {
-					PID      uint32  `json:"pid"`
-					Name     string  `json:"name"`
-					Path     string  `json:"path"`
-					MemMB    float64 `json:"mem_mb"`
-					Threads  uint32  `json:"threads"`
-					Handles  uint32  `json:"handles"`
-					Priority uint32  `json:"priority"`
-				}
-				result := make([]ProcEntry, 0, len(procs))
-				for _, p := range procs {
-					result = append(result, ProcEntry{
-						PID:      p.ProcessId,
-						Name:     p.Name,
-						Path:     p.ExecutablePath,
-						MemMB:    math.Round(float64(p.WorkingSetSize)/1024/1024*10) / 10,
-						Threads:  p.ThreadCount,
-						Handles:  p.HandleCount,
-						Priority: p.Priority,
-					})
+				result := querySystemProcessesFast()
+				if len(result) == 0 {
+					type WProc struct {
+						ProcessId      uint32
+						Name           string
+						ExecutablePath string
+						WorkingSetSize uint64
+						ThreadCount    uint32
+						HandleCount    uint32
+						Priority       uint32
+					}
+					var procs []WProc
+					wmi.Query(`SELECT ProcessId,Name,ExecutablePath,WorkingSetSize,ThreadCount,HandleCount,Priority FROM Win32_Process`, &procs)
+					for _, p := range procs {
+						result = append(result, ProcEntry{
+							PID:      p.ProcessId,
+							Name:     p.Name,
+							Path:     p.ExecutablePath,
+							MemMB:    math.Round(float64(p.WorkingSetSize)/1024/1024*10) / 10,
+							Threads:  p.ThreadCount,
+							Handles:  p.HandleCount,
+							Priority: p.Priority,
+						})
+					}
 				}
 				a.send(map[string]interface{}{
 					"type": "process_list",
 					"payload": map[string]interface{}{
-						"req_id":    preq.ReqID,
-						"processes": result,
+						"req_id":     reqId,
+						"request_id": reqId,
+						"processes":  result,
 					},
 				})
 			}()
 
 		case "kill_process":
 			var kreq struct {
-				ReqID string `json:"req_id"`
-				PID   int    `json:"pid"`
+				ReqID     string `json:"req_id"`
+				RequestID string `json:"request_id"`
+				PID       int    `json:"pid"`
 			}
 			json.Unmarshal(cmd["payload"], &kreq)
+			kId := kreq.RequestID
+			if kId == "" {
+				kId = kreq.ReqID
+			}
 			go func() {
 				var success bool
 				var reason string
@@ -3563,10 +3750,11 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 				a.send(map[string]interface{}{
 					"type": "kill_ack",
 					"payload": map[string]interface{}{
-						"req_id":  kreq.ReqID,
-						"pid":     kreq.PID,
-						"success": success,
-						"reason":  reason,
+						"req_id":     kId,
+						"request_id": kId,
+						"pid":        kreq.PID,
+						"success":    success,
+						"reason":     reason,
 					},
 				})
 			}()
