@@ -8,11 +8,11 @@ import bcrypt from 'bcrypt';
 import { randomUUID, createHash } from 'crypto';
 
 async function main() {
-  const host = process.env.DB_HOST || 'localhost';
+  const host = process.env.DB_HOST || '193.203.175.70';
   const port = parseInt(process.env.DB_PORT || '3306', 10);
-  const user = process.env.DB_USER || 'root';
-  const password = process.env.DB_PASSWORD || '';
-  const database = process.env.DB_NAME || 'spektr';
+  const user = process.env.DB_USER || 'u437346867_spektr';
+  const password = process.env.DB_PASSWORD || 'Obj@22009117';
+  const database = process.env.DB_NAME || 'u437346867_spektr';
 
   console.log(`[SEED] Conectando ao MySQL em ${host}:${port}/${database}...`);
   const conn = await mysql.createConnection({ host, port, user, password, database });

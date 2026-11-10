@@ -43,12 +43,14 @@ export function setDbPool(pool: Pool) { db = pool; }
 
 function initConnections() {
   if (db) return;
+  let host = process.env.DB_HOST ?? 'srv1313.hstgr.io';
+  if (host === '195.203.175.70') host = 'srv1313.hstgr.io';
   db = createPool({
-    host:               process.env.DB_HOST     ?? 'localhost',
+    host,
     port:               Number(process.env.DB_PORT ?? 3306),
-    user:               process.env.DB_USER     ?? 'spektr_app',
+    user:               process.env.DB_USER     ?? 'u437346867_spektr',
     password:           process.env.DB_PASSWORD ?? '',
-    database:           process.env.DB_NAME     ?? 'spektr',
+    database:           process.env.DB_NAME     ?? 'u437346867_spektr',
     waitForConnections: true,
     connectionLimit:    5,
     timezone:           '+00:00',
