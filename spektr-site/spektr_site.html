@@ -114,6 +114,15 @@ nav {
   position: relative;
   overflow: hidden;
 }
+#antigravity-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
 .hero::before, .hero::after {
   content: '';
   position: absolute;
@@ -573,28 +582,48 @@ footer {
   <div class="nav-inner">
     <a href="#" class="logo">SPEKTR<span>RMM Platform</span></a>
     <div class="nav-links">
-      <a href="#features">Funcionalidades</a>
-      <a href="#plans">Planos</a>
-      <a href="#faq">FAQ</a>
+      <a href="#features" data-i18n="navFeatures">Funcionalidades</a>
+      <a href="#plans" data-i18n="navPlans">Planos</a>
+      <a href="#faq" data-i18n="navFaq">FAQ</a>
     </div>
     <div style="display:flex;align-items:center;gap:10px;">
-      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta">Falar com especialista</a>
-      <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta" style="background:#0E2E9B;color:#ffffff;border-color:#0E2E9B;">Acessar Plataforma</a>
+      <!-- Language Selector -->
+      <div style="position:relative;">
+        <select id="langSelect" aria-label="Idioma" style="background:#0A0F1E;color:#E2E8F0;border:1px solid rgba(255,255,255,0.15);padding:7px 10px;border-radius:8px;font-size:12px;cursor:pointer;outline:none;font-weight:600;font-family:'Inter',sans-serif;">
+          <option value="pt">🇧🇷 PT</option>
+          <option value="en">🇺🇸 EN</option>
+          <option value="es">🇪🇸 ES</option>
+        </select>
+      </div>
+
+      <!-- Currency Selector -->
+      <div style="position:relative;">
+        <select id="currSelect" aria-label="Moeda" style="background:#0A0F1E;color:#F59E0B;border:1px solid rgba(245,158,11,0.3);padding:7px 10px;border-radius:8px;font-size:12px;cursor:pointer;outline:none;font-weight:700;font-family:'Inter',sans-serif;">
+          <option value="BRL">R$ BRL</option>
+          <option value="USD">$ USD</option>
+          <option value="EUR">€ EUR</option>
+        </select>
+      </div>
+
+      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta" data-i18n="navContact">Falar com especialista</a>
+      <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta" style="background:#0E2E9B;color:#ffffff;border-color:#0E2E9B;" data-i18n="navLogin">Acessar Plataforma</a>
     </div>
   </div>
 </nav>
 
 <!-- HERO -->
 <section class="hero">
+  <!-- Interactive Antigravity Particle & Wave Canvas -->
+  <canvas id="antigravity-canvas"></canvas>
   <div class="container">
     <div class="hero-grid">
       <div>
-        <div class="hero-badge">🚀 Plataforma RMM Proprietária</div>
-        <h1>Inteligência preditiva para sua <em>infraestrutura de TI</em></h1>
-        <p class="hero-sub">Monitore, controle e antecipe falhas em todo o seu parque tecnológico. Custo fixo. Dados soberanos. IA que age antes do problema acontecer.</p>
+        <div class="hero-badge" data-i18n="heroBadge">🚀 Plataforma RMM Proprietária</div>
+        <h1 data-i18n="heroTitle">Inteligência preditiva para sua <em>infraestrutura de TI</em></h1>
+        <p class="hero-sub" data-i18n="heroSub">Monitore, controle e antecipe falhas em todo o seu parque tecnológico. Custo fixo. Dados soberanos. IA que age antes do problema acontecer.</p>
         <div class="hero-actions">
-          <a href="mailto:contato@objetivaatacadista.com.br" class="btn-primary">Solicitar demonstração</a>
-          <a href="#plans" class="btn-ghost">Ver planos e preços</a>
+          <a href="mailto:contato@objetivaatacadista.com.br" class="btn-primary" data-i18n="heroDemo">Solicitar demonstração</a>
+          <a href="#plans" class="btn-ghost" data-i18n="heroSeePlans">Ver planos e preços</a>
         </div>
       </div>
       <div class="hero-visual">
@@ -714,102 +743,102 @@ footer {
       <!-- Básico -->
       <div class="plan-card">
         <div class="plan-header">
-          <div class="plan-name">Básico</div>
-          <div class="plan-tagline">Visibilidade completa. O plano de entrada ideal.</div>
-          <div class="plan-price"><span class="amount">R$1.200</span><span class="period">/mês</span></div>
-          <div class="plan-setup">+ R$2.500 setup único</div>
-          <div class="plan-devices">📦 Até 100 máquinas</div>
+          <div class="plan-name" data-i18n="planBasicName">Básico</div>
+          <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa. O plano de entrada ideal.</div>
+          <div class="plan-price"><span class="amount" id="price-basic">R$1.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
+          <div class="plan-setup" id="setup-basic">+ R$2.500 setup único</div>
+          <div class="plan-devices" data-i18n="planBasicDevices">📦 Até 100 máquinas</div>
         </div>
         <div class="plan-features">
-          <h4>Incluído</h4>
-          <div class="plan-feat"><span class="ok">✓</span>Agente instalado em até 100 máquinas</div>
-          <div class="plan-feat"><span class="ok">✓</span>Inventário completo de hardware e software</div>
-          <div class="plan-feat"><span class="ok">✓</span>Telemetria básica: CPU, RAM e disco</div>
-          <div class="plan-feat"><span class="ok">✓</span>Dashboard web responsivo com 2FA</div>
-          <div class="plan-feat"><span class="ok">✓</span>Alertas por e-mail (disco crítico, CPU, offline)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Retenção de 30 dias de histórico</div>
-          <div class="plan-feat"><span class="ok">✓</span>Relatório mensal de saúde em PDF</div>
-          <div class="plan-feat"><span class="ok">✓</span>Suporte por e-mail em até 24h</div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5">Acesso remoto</span></div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5">IA preditiva</span></div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5">Bloqueio de USB</span></div>
+          <h4 data-i18n="planIncluded">Incluído</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f1">Agente instalado em até 100 máquinas</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f2">Inventário completo de hardware e software</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f3">Telemetria básica: CPU, RAM e disco</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f4">Dashboard web responsivo com 2FA</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f5">Alertas por e-mail (disco crítico, CPU, offline)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f6">Retenção de 30 dias de histórico</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f7">Relatório mensal de saúde em PDF</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f8">Suporte por e-mail em até 24h</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoRdp">Acesso remoto</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoAi">IA preditiva</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoUsb">Bloqueio de USB</span></div>
         </div>
-        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Básico" class="plan-cta outline">Começar agora</a>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Básico" class="plan-cta outline" data-i18n="ctaStart">Começar agora</a>
       </div>
 
       <!-- Intermediário (featured) -->
       <div class="plan-card featured">
-        <div class="plan-badge">⭐ MAIS ESCOLHIDO</div>
+        <div class="plan-badge" data-i18n="badgeFeatured">⭐ MAIS ESCOLHIDO</div>
         <div class="plan-header">
-          <div class="plan-name">Intermediário</div>
-          <div class="plan-tagline">Controle total. O plano que elimina deslocamentos.</div>
-          <div class="plan-price"><span class="amount">R$2.400</span><span class="period">/mês</span></div>
-          <div class="plan-setup">+ R$4.500 setup único</div>
-          <div class="plan-devices">📦 Até 200 máquinas</div>
+          <div class="plan-name" data-i18n="planInterName">Intermediário</div>
+          <div class="plan-tagline" data-i18n="planInterTagline">Controle total. O plano que elimina deslocamentos.</div>
+          <div class="plan-price"><span class="amount" id="price-intermediate">R$2.400</span><span class="period" data-i18n="planPeriod">/mês</span></div>
+          <div class="plan-setup" id="setup-intermediate">+ R$4.500 setup único</div>
+          <div class="plan-devices" data-i18n="planInterDevices">📦 Até 200 máquinas</div>
         </div>
         <div class="plan-features">
-          <h4>Tudo do Básico, mais:</h4>
-          <div class="plan-feat"><span class="ok">✓</span>Acesso remoto ativo e passivo</div>
-          <div class="plan-feat"><span class="ok">✓</span>Bloqueio e rastreamento de USB</div>
-          <div class="plan-feat"><span class="ok">✓</span>Deploy silencioso de softwares</div>
-          <div class="plan-feat"><span class="ok">✓</span>Geolocalização híbrida (IP + GPS)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Trilha de auditoria imutável LGPD</div>
-          <div class="plan-feat"><span class="ok">✓</span>Patch Management (Windows Update)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Motor de scripts remotos (PowerShell)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Status de Antivírus e BitLocker</div>
-          <div class="plan-feat"><span class="ok">✓</span>Retenção de 90 dias de histórico</div>
-          <div class="plan-feat"><span class="ok">✓</span>Suporte por chat em até 8h</div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5">IA preditiva</span></div>
+          <h4 data-i18n="planInterPlus">Tudo do Básico, mais:</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRdp">Acesso remoto ativo e passivo</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fUsb">Bloqueio e rastreamento de USB</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fDeploy">Deploy silencioso de softwares</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fGeo">Geolocalização híbrida (IP + GPS)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fAudit">Trilha de auditoria imutável LGPD</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fPatch">Patch Management (Windows Update)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fScripts">Motor de scripts remotos (PowerShell)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSec">Status de Antivírus e BitLocker</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRet90">Retenção de 90 dias de histórico</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSup8h">Suporte por chat em até 8h</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoAi">IA preditiva</span></div>
         </div>
-        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Intermediário" class="plan-cta amber">Solicitar proposta</a>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Intermediário" class="plan-cta amber" data-i18n="ctaProp">Solicitar proposta</a>
       </div>
 
       <!-- Premium -->
       <div class="plan-card">
         <div class="plan-header">
-          <div class="plan-name">Premium</div>
-          <div class="plan-tagline">Inteligência preditiva. Falhas antecipadas.</div>
-          <div class="plan-price"><span class="amount">R$4.200</span><span class="period">/mês</span></div>
-          <div class="plan-setup">+ R$7.000 setup único</div>
-          <div class="plan-devices">📦 Até 300 dispositivos</div>
+          <div class="plan-name" data-i18n="planPremName">Premium</div>
+          <div class="plan-tagline" data-i18n="planPremTagline">Inteligência preditiva. Falhas antecipadas.</div>
+          <div class="plan-price"><span class="amount" id="price-premium">R$4.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
+          <div class="plan-setup" id="setup-premium">+ R$7.000 setup único</div>
+          <div class="plan-devices" data-i18n="planPremDevices">📦 Até 300 dispositivos</div>
         </div>
         <div class="plan-features">
-          <h4>Tudo do Intermediário, mais:</h4>
-          <div class="plan-feat"><span class="ok">✓</span>IA preditiva de falha de hardware</div>
-          <div class="plan-feat"><span class="ok">✓</span>Hash profundo de hardware</div>
-          <div class="plan-feat"><span class="ok">✓</span>Retenção histórica de 10TB local</div>
-          <div class="plan-feat"><span class="ok">✓</span>Relatórios executivos XLSX/PDF</div>
-          <div class="plan-feat"><span class="ok">✓</span>Conformidade LGPD automatizada</div>
-          <div class="plan-feat"><span class="ok">✓</span>Onboarding presencial (até 1 dia)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Customizações sob demanda</div>
-          <div class="plan-feat"><span class="ok">✓</span>Acesso ao roadmap e priorização</div>
-          <div class="plan-feat"><span class="ok">✓</span>SLA de suporte em até 4 horas</div>
+          <h4 data-i18n="planPremPlus">Tudo do Intermediário, mais:</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fAi">IA preditiva de falha de hardware</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fHash">Hash profundo de hardware</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRet10tb">Retenção histórica de 10TB local</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRepXls">Relatórios executivos XLSX/PDF</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fLgpd">Conformidade LGPD automatizada</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fOnboard">Onboarding presencial (até 1 dia)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fCustom">Customizações sob demanda</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRoadmap">Acesso ao roadmap e priorização</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSla4h">SLA de suporte em até 4 horas</span></div>
         </div>
-        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Premium" class="plan-cta outline">Solicitar proposta</a>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Premium" class="plan-cta outline" data-i18n="ctaProp">Solicitar proposta</a>
       </div>
 
       <!-- Empresarial -->
       <div class="plan-card">
         <div class="plan-header">
-          <div class="plan-name">Empresarial</div>
-          <div class="plan-tagline">Grandes operações. Totalmente customizado.</div>
-          <div class="plan-price"><span class="amount" style="font-size:22px">Sob consulta</span></div>
-          <div class="plan-setup">Setup sob consulta</div>
-          <div class="plan-devices">📦 Ilimitado — MSPs e corporações</div>
+          <div class="plan-name" data-i18n="planEmpName">Empresarial</div>
+          <div class="plan-tagline" data-i18n="planEmpTagline">Grandes operações. Totalmente customizado.</div>
+          <div class="plan-price"><span class="amount" id="price-enterprise" style="font-size:22px" data-i18n="planEmpPrice">Sob consulta</span></div>
+          <div class="plan-setup" id="setup-enterprise" data-i18n="planEmpSetup">Setup sob consulta</div>
+          <div class="plan-devices" data-i18n="planEmpDevices">📦 Ilimitado — MSPs e corporações</div>
         </div>
         <div class="plan-features">
-          <h4>Tudo do Premium, mais:</h4>
-          <div class="plan-feat"><span class="ok">✓</span>Multi-tenant (múltiplas filiais/CNPJs)</div>
-          <div class="plan-feat"><span class="ok">✓</span>White-label completo</div>
-          <div class="plan-feat"><span class="ok">✓</span>Instalação on-premise</div>
-          <div class="plan-feat"><span class="ok">✓</span>SSO Corporativo (Azure AD, Okta, SAML)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Integrações ITSM (ServiceNow, JIRA)</div>
-          <div class="plan-feat"><span class="ok">✓</span>Módulos customizados sob medida</div>
-          <div class="plan-feat"><span class="ok">✓</span>Suporte dedicado 24/7 — SLA 1h</div>
-          <div class="plan-feat"><span class="ok">✓</span>Gerente de conta exclusivo</div>
-          <div class="plan-feat"><span class="ok">✓</span>ISO 27001 / SOC 2</div>
+          <h4 data-i18n="planEmpPlus">Tudo do Premium, mais:</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fMulti">Multi-tenant (múltiplas filiais/CNPJs)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fWhite">White-label completo</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fOnPrem">Instalação on-premise</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSso">SSO Corporativo (Azure AD, Okta, SAML)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fItsm">Integrações ITSM (ServiceNow, JIRA)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fModCustom">Módulos customizados sob medida</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSla1h">Suporte dedicado 24/7 — SLA 1h</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fMgr">Gerente de conta exclusivo</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fIso">ISO 27001 / SOC 2</span></div>
         </div>
-        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Empresarial" class="plan-cta amber">Falar com especialista</a>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Empresarial" class="plan-cta amber" data-i18n="ctaExpert">Falar com especialista</a>
       </div>
     </div>
   </div>
@@ -885,6 +914,473 @@ footer {
 </footer>
 
 <script>
+// ── 1. ANTIGRAVITY INTERACTIVE WAVE & POINT PARTICLES ──────────────────────
+(function initAntigravityHeroCanvas() {
+  const canvas = document.getElementById('antigravity-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let width = 0, height = 0;
+  let particles = [];
+  const mouse = { x: -2000, y: -2000, radius: 170, active: false };
+
+  // Paleta oficial Objetiva Atacadista & Spektr
+  const colors = [
+    '#0E2E9B', // Azul Sólido Marca
+    '#00965E', // Verde Operacional
+    '#F59E0B', // Âmbar Dourado
+    '#3B82F6', // Azul Tecnologia
+    '#F2F5FF', // Cinza Claro
+    '#60A5FA', // Azul Suave
+  ];
+
+  function resize() {
+    const hero = canvas.parentElement;
+    if (!hero) return;
+    const rect = hero.getBoundingClientRect();
+    width = rect.width;
+    height = rect.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    ctx.resetTransform();
+    ctx.scale(dpr, dpr);
+    createParticles(width, height);
+  }
+
+  function createParticles(w, h) {
+    particles = [];
+    const count = Math.min(Math.floor(w / 9), 160);
+    for (let i = 0; i < count; i++) {
+      const baseX = Math.random() * w;
+      const baseY = Math.random() * h;
+      const size = Math.random() * 3.4 + 1.6;
+      const isPill = Math.random() > 0.55;
+      particles.push({
+        x: baseX,
+        y: baseY,
+        originX: baseX,
+        originY: baseY,
+        size: size,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        isPill: isPill,
+        pillAngle: Math.random() * Math.PI,
+        alpha: Math.random() * 0.65 + 0.35,
+        waveOffset: Math.random() * Math.PI * 2,
+        waveSpeed: 0.015 + Math.random() * 0.025,
+      });
+    }
+  }
+
+  window.addEventListener('resize', resize);
+  const hero = canvas.parentElement;
+  if (hero) {
+    hero.addEventListener('mousemove', (e) => {
+      const rect = hero.getBoundingClientRect();
+      mouse.x = e.clientX - rect.left;
+      mouse.y = e.clientY - rect.top;
+      mouse.active = true;
+    });
+    hero.addEventListener('mouseleave', () => {
+      mouse.active = false;
+      mouse.x = -2000;
+      mouse.y = -2000;
+    });
+  }
+
+  let time = 0;
+  function animate() {
+    time += 0.035;
+    ctx.clearRect(0, 0, width, height);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      // Ondulação suave contínua estilo onda
+      const waveX = Math.cos(time * p.waveSpeed + p.waveOffset) * 14;
+      const waveY = Math.sin(time * p.waveSpeed + p.waveOffset) * 14;
+      const targetX = p.originX + waveX;
+      const targetY = p.originY + waveY;
+
+      // Reação física de onda/repulsão ao passar o mouse
+      if (mouse.active) {
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < mouse.radius && dist > 0) {
+          const force = (1 - dist / mouse.radius) * 45;
+          const angle = Math.atan2(dy, dx);
+          p.x -= Math.cos(angle) * force;
+          p.y -= Math.sin(angle) * force;
+        }
+      }
+
+      // Retorno elástico para a posição da onda
+      p.x += (targetX - p.x) * 0.07;
+      p.y += (targetY - p.y) * 0.07;
+
+      // Desenho do ponto/cápsula
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+
+      if (p.isPill) {
+        ctx.rotate(p.pillAngle + Math.sin(time + i) * 0.15);
+        ctx.beginPath();
+        const pw = p.size * 2.6;
+        const ph = p.size * 1.2;
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+        } else {
+          ctx.rect(-pw / 2, -ph / 2, pw, ph);
+        }
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Linhas de constelação fluida entre pontos próximos
+      for (let j = i + 1; j < particles.length; j++) {
+        const p2 = particles[j];
+        const distSq = (p.x - p2.x) * (p.x - p2.x) + (p.y - p2.y) * (p.y - p2.y);
+        if (distSq < 4225) { // < 65px
+          const dist = Math.sqrt(distSq);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = (1 - dist / 65) * 0.14;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  resize();
+  animate();
+})();
+
+// ── 2. DICIONÁRIO MULTILÍNGUE (i18n) & MULTI-MOEDA ──────────────────────────
+const I18N = {
+  pt: {
+    navFeatures: "Funcionalidades",
+    navPlans: "Planos",
+    navFaq: "FAQ",
+    navContact: "Falar com especialista",
+    navLogin: "Acessar Plataforma",
+    heroBadge: "🚀 Plataforma RMM Proprietária",
+    heroTitle: "Inteligência preditiva para sua <em>infraestrutura de TI</em>",
+    heroSub: "Monitore, controle e antecipe falhas em todo o seu parque tecnológico. Custo fixo. Dados soberanos. IA que age antes do problema acontecer.",
+    heroDemo: "Solicitar demonstração",
+    heroSeePlans: "Ver planos e preços",
+    planPeriod: "/mês",
+    planIncluded: "Incluído",
+    planBasicName: "Básico",
+    planBasicTagline: "Visibilidade completa. O plano de entrada ideal.",
+    planBasicDevices: "📦 Até 100 máquinas",
+    planInterName: "Intermediário",
+    planInterTagline: "Controle total. O plano que elimina deslocamentos.",
+    planInterDevices: "📦 Até 200 máquinas",
+    planInterPlus: "Tudo do Básico, mais:",
+    planPremName: "Premium",
+    planPremTagline: "Inteligência preditiva. Falhas antecipadas.",
+    planPremDevices: "📦 Até 300 dispositivos",
+    planPremPlus: "Tudo do Intermediário, mais:",
+    planEmpName: "Empresarial",
+    planEmpTagline: "Grandes operações. Totalmente customizado.",
+    planEmpDevices: "📦 Ilimitado — MSPs e corporações",
+    planEmpPrice: "Sob consulta",
+    planEmpSetup: "Setup sob consulta",
+    planEmpPlus: "Tudo do Premium, mais:",
+    badgeFeatured: "⭐ MAIS ESCOLHIDO",
+    ctaStart: "Começar agora",
+    ctaProp: "Solicitar proposta",
+    ctaExpert: "Falar com especialista",
+    f1: "Agente instalado em até 100 máquinas",
+    f2: "Inventário completo de hardware e software",
+    f3: "Telemetria básica: CPU, RAM e disco",
+    f4: "Dashboard web responsivo com 2FA",
+    f5: "Alertas por e-mail (disco crítico, CPU, offline)",
+    f6: "Retenção de 30 dias de histórico",
+    f7: "Relatório mensal de saúde em PDF",
+    f8: "Suporte por e-mail em até 24h",
+    fNoRdp: "Acesso remoto",
+    fNoAi: "IA preditiva",
+    fNoUsb: "Bloqueio de USB",
+    fRdp: "Acesso remoto ativo e passivo",
+    fUsb: "Bloqueio e rastreamento de USB",
+    fDeploy: "Deploy silencioso de softwares",
+    fGeo: "Geolocalização híbrida (IP + GPS)",
+    fAudit: "Trilha de auditoria imutável LGPD",
+    fPatch: "Patch Management (Windows Update)",
+    fScripts: "Motor de scripts remotos (PowerShell)",
+    fSec: "Status de Antivírus e BitLocker",
+    fRet90: "Retenção de 90 dias de histórico",
+    fSup8h: "Suporte por chat em até 8h",
+    fAi: "IA preditiva de falha de hardware",
+    fHash: "Hash profundo de hardware",
+    fRet10tb: "Retenção histórica de 10TB local",
+    fRepXls: "Relatórios executivos XLSX/PDF",
+    fLgpd: "Conformidade LGPD automatizada",
+    fOnboard: "Onboarding presencial (até 1 dia)",
+    fCustom: "Customizações sob demanda",
+    fRoadmap: "Acesso ao roadmap e priorização",
+    fSla4h: "SLA de suporte em até 4 horas",
+    fMulti: "Multi-tenant (múltiplas filiais/CNPJs)",
+    fWhite: "White-label completo",
+    fOnPrem: "Instalação on-premise",
+    fSso: "SSO Corporativo (Azure AD, Okta, SAML)",
+    fItsm: "Integrações ITSM (ServiceNow, JIRA)",
+    fModCustom: "Módulos customizados sob medida",
+    fSla1h: "Suporte dedicado 24/7 — SLA 1h",
+    fMgr: "Gerente de conta exclusivo",
+    fIso: "ISO 27001 / SOC 2",
+  },
+  en: {
+    navFeatures: "Features",
+    navPlans: "Pricing",
+    navFaq: "FAQ",
+    navContact: "Talk to an Expert",
+    navLogin: "Access Platform",
+    heroBadge: "🚀 Proprietary RMM Platform",
+    heroTitle: "Predictive intelligence for your <em>IT infrastructure</em>",
+    heroSub: "Monitor, control, and prevent failures across your device fleet. Fixed cost. Sovereign data. Autonomous AI acting ahead of incidents.",
+    heroDemo: "Request Demo",
+    heroSeePlans: "View Plans & Pricing",
+    planPeriod: "/mo",
+    planIncluded: "Included",
+    planBasicName: "Basic",
+    planBasicTagline: "Full visibility. The ideal starter tier.",
+    planBasicDevices: "📦 Up to 100 endpoints",
+    planInterName: "Intermediate",
+    planInterTagline: "Total control. Eliminates on-site dispatches.",
+    planInterDevices: "📦 Up to 200 endpoints",
+    planInterPlus: "Everything in Basic, plus:",
+    planPremName: "Premium",
+    planPremTagline: "Predictive intelligence. Anticipated failures.",
+    planPremDevices: "📦 Up to 300 devices",
+    planPremPlus: "Everything in Intermediate, plus:",
+    planEmpName: "Enterprise",
+    planEmpTagline: "High-scale operations. Fully customized.",
+    planEmpDevices: "📦 Unlimited — MSPs & Enterprises",
+    planEmpPrice: "Custom Quote",
+    planEmpSetup: "Setup upon request",
+    planEmpPlus: "Everything in Premium, plus:",
+    badgeFeatured: "⭐ MOST POPULAR",
+    ctaStart: "Get started",
+    ctaProp: "Request proposal",
+    ctaExpert: "Talk to an expert",
+    f1: "Agent deployed on up to 100 devices",
+    f2: "Complete hardware & software inventory",
+    f3: "Core telemetry: CPU, RAM and disk",
+    f4: "Responsive web dashboard with 2FA",
+    f5: "Email alerts (critical disk, CPU, offline)",
+    f6: "30-day telemetry history retention",
+    f7: "Monthly health executive report (PDF)",
+    f8: "Email support within 24h",
+    fNoRdp: "Remote access",
+    fNoAi: "Predictive AI",
+    fNoUsb: "USB port blocking",
+    fRdp: "Active and passive visual remote access",
+    fUsb: "Remote USB locking & tracking",
+    fDeploy: "Silent remote software deployment",
+    fGeo: "Hybrid geolocation (IP + GPS)",
+    fAudit: "Immutable cryptographic audit trail",
+    fPatch: "Patch Management (Windows Update)",
+    fScripts: "Remote PowerShell execution engine",
+    fSec: "Antivirus & BitLocker security status",
+    fRet90: "90-day history retention",
+    fSup8h: "Live chat support within 8h",
+    fAi: "Predictive hardware failure AI",
+    fHash: "Deep hardware tamper-proof fingerprint",
+    fRet10tb: "Local telemetry storage archive (10TB)",
+    fRepXls: "Executive XLSX/PDF reports",
+    fLgpd: "Automated privacy & compliance audit",
+    fOnboard: "On-site onboarding (up to 1 day)",
+    fCustom: "On-demand custom engineering",
+    fRoadmap: "Direct access to product roadmap",
+    fSla4h: "Support SLA within 4 hours",
+    fMulti: "Multi-tenant architecture (isolated orgs)",
+    fWhite: "Full white-label branding",
+    fOnPrem: "On-premise air-gapped deployment",
+    fSso: "Enterprise SSO (Azure AD, Okta, SAML)",
+    fItsm: "ITSM Integrations (ServiceNow, Jira)",
+    fModCustom: "Custom-tailored software modules",
+    fSla1h: "Dedicated 24/7 support — 1h SLA",
+    fMgr: "Exclusive Account Executive",
+    fIso: "ISO 27001 / SOC 2 compliance",
+  },
+  es: {
+    navFeatures: "Funcionalidades",
+    navPlans: "Planes",
+    navFaq: "FAQ",
+    navContact: "Hablar con Especialista",
+    navLogin: "Acceder a Plataforma",
+    heroBadge: "🚀 Plataforma RMM Propietaria",
+    heroTitle: "Inteligencia predictiva para su <em>infraestructura de TI</em>",
+    heroSub: "Monitoree, controle y anticipe fallas en todo su parque de equipos. Costo fijo. Datos soberanos. IA autónoma que actúa antes del problema.",
+    heroDemo: "Solicitar demostración",
+    heroSeePlans: "Ver planes y precios",
+    planPeriod: "/mes",
+    planIncluded: "Incluido",
+    planBasicName: "Básico",
+    planBasicTagline: "Visibilidad completa. El plan de entrada ideal.",
+    planBasicDevices: "📦 Hasta 100 máquinas",
+    planInterName: "Intermedio",
+    planInterTagline: "Control total. Elimina desplazamientos físicos.",
+    planInterDevices: "📦 Hasta 200 máquinas",
+    planInterPlus: "Todo de Básico, más:",
+    planPremName: "Premium",
+    planPremTagline: "Inteligencia predictiva. Fallas anticipadas.",
+    planPremDevices: "📦 Hasta 300 dispositivos",
+    planPremPlus: "Todo de Intermedio, más:",
+    planEmpName: "Empresarial",
+    planEmpTagline: "Grandes operaciones. Totalmente personalizado.",
+    planEmpDevices: "📦 Ilimitado — MSPs y corporaciones",
+    planEmpPrice: "Bajo consulta",
+    planEmpSetup: "Setup bajo consulta",
+    planEmpPlus: "Todo de Premium, más:",
+    badgeFeatured: "⭐ MÁS ELEGIDO",
+    ctaStart: "Comenzar ahora",
+    ctaProp: "Solicitar propuesta",
+    ctaExpert: "Hablar con especialista",
+    f1: "Agente instalado en hasta 100 equipos",
+    f2: "Inventario exhaustivo de hardware y software",
+    f3: "Telemetría básica: CPU, RAM y disco",
+    f4: "Panel web responsive con autenticación 2FA",
+    f5: "Alertas por email (disco crítico, CPU, offline)",
+    f6: "Retención histórica de 30 días",
+    f7: "Reporte mensual ejecutivo en PDF",
+    f8: "Soporte por email en hasta 24h",
+    fNoRdp: "Acceso remoto",
+    fNoAi: "IA predictiva",
+    fNoUsb: "Bloqueo de USB",
+    fRdp: "Acceso remoto visual activo y pasivo",
+    fUsb: "Bloqueo y rastreo de puertos USB",
+    fDeploy: "Despliegue silencioso de aplicaciones",
+    fGeo: "Geolocalización híbrida (IP + GPS)",
+    fAudit: "Auditoría inmutable criptográfica",
+    fPatch: "Patch Management (Windows Update)",
+    fScripts: "Motor de scripts remotos (PowerShell)",
+    fSec: "Estado de Antivirus y cifrado BitLocker",
+    fRet90: "Retención histórica de 90 días",
+    fSup8h: "Soporte por chat en hasta 8h",
+    fAi: "IA predictiva de fallas de hardware",
+    fHash: "Huella digital inviolable de hardware",
+    fRet10tb: "Almacenamiento local de telemetría (10TB)",
+    fRepXls: "Reportes ejecutivos en XLSX y PDF",
+    fLgpd: "Auditoría automatizada de cumplimiento",
+    fOnboard: "Onboarding presencial (hasta 1 día)",
+    fCustom: "Desarrollo y ajustes bajo demanda",
+    fRoadmap: "Acceso directo a la hoja de ruta",
+    fSla4h: "SLA de soporte en hasta 4 horas",
+    fMulti: "Arquitectura multi-tenant para MSPs",
+    fWhite: "Marca blanca (white-label) completa",
+    fOnPrem: "Instalación en infraestructura on-premise",
+    fSso: "SSO Corporativo (Azure AD, Okta, SAML)",
+    fItsm: "Integraciones ITSM (ServiceNow, JIRA)",
+    fModCustom: "Módulos de software a medida",
+    fSla1h: "Soporte prioritario 24/7 — SLA 1h",
+    fMgr: "Gerente de cuenta dedicado",
+    fIso: "Cumplimiento ISO 27001 / SOC 2",
+  }
+};
+
+const CURRENCIES = {
+  BRL: {
+    symbol: "R$",
+    basic: { price: "R$1.200", setup: "+ R$2.500 setup único" },
+    intermediate: { price: "R$2.400", setup: "+ R$4.500 setup único" },
+    premium: { price: "R$4.200", setup: "+ R$7.000 setup único" },
+  },
+  USD: {
+    symbol: "$",
+    basic: { price: "$240", setup: "+ $500 one-time setup" },
+    intermediate: { price: "$480", setup: "+ $900 one-time setup" },
+    premium: { price: "$840", setup: "+ $1,400 one-time setup" },
+  },
+  EUR: {
+    symbol: "€",
+    basic: { price: "€220", setup: "+ €460 setup unique" },
+    intermediate: { price: "€440", setup: "+ €830 setup unique" },
+    premium: { price: "€770", setup: "+ €1,290 setup unique" },
+  }
+};
+
+function applyLanguage(lang) {
+  const dict = I18N[lang] || I18N.pt;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) {
+      el.innerHTML = dict[key];
+    }
+  });
+  localStorage.setItem('spektr_site_lang', lang);
+  document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
+}
+
+function applyCurrency(curr) {
+  const c = CURRENCIES[curr] || CURRENCIES.BRL;
+  const pB = document.getElementById('price-basic');
+  const sB = document.getElementById('setup-basic');
+  const pI = document.getElementById('price-intermediate');
+  const sI = document.getElementById('setup-intermediate');
+  const pP = document.getElementById('price-premium');
+  const sP = document.getElementById('setup-premium');
+
+  if (pB) pB.innerText = c.basic.price;
+  if (sB) sB.innerText = c.basic.setup;
+  if (pI) pI.innerText = c.intermediate.price;
+  if (sI) sI.innerText = c.intermediate.setup;
+  if (pP) pP.innerText = c.premium.price;
+  if (sP) sP.innerText = c.premium.setup;
+
+  localStorage.setItem('spektr_site_curr', curr);
+}
+
+// Detecção automática de localidade / timezone
+(function autoDetectLocale() {
+  const langSelect = document.getElementById('langSelect');
+  const currSelect = document.getElementById('currSelect');
+
+  let savedLang = localStorage.getItem('spektr_site_lang');
+  let savedCurr = localStorage.getItem('spektr_site_curr');
+
+  if (!savedLang) {
+    const navLang = (navigator.language || navigator.userLanguage || 'pt').toLowerCase();
+    if (navLang.startsWith('es')) savedLang = 'es';
+    else if (navLang.startsWith('en')) savedLang = 'en';
+    else savedLang = 'pt';
+  }
+
+  if (!savedCurr) {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (tz.includes('Europe')) savedCurr = 'EUR';
+    else if (tz.includes('America/Sao_Paulo') || tz.includes('America/Cuiaba') || tz.includes('America/Manaus')) savedCurr = 'BRL';
+    else savedCurr = 'USD';
+  }
+
+  if (langSelect) {
+    langSelect.value = savedLang;
+    langSelect.addEventListener('change', (e) => applyLanguage(e.target.value));
+  }
+  if (currSelect) {
+    currSelect.value = savedCurr;
+    currSelect.addEventListener('change', (e) => applyCurrency(e.target.value));
+  }
+
+  applyLanguage(savedLang);
+  applyCurrency(savedCurr);
+})();
+
 // FAQ toggle
 document.querySelectorAll('.faq-item').forEach(item => {
   item.querySelector('.faq-q').addEventListener('click', () => {
