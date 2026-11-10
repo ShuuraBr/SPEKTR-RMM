@@ -66,7 +66,16 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!(await verifyTurnstile(turnstile_token, req.ip))) {
       return reply.status(403).send({ error: 'Verificação anti-bot falhou, recarregue a página' });
     }
-    const [users] = await db.execute(`SELECT * FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`, [email]) as any;
+    let users: any[];
+    try {
+      const [rows] = await db.execute(`SELECT * FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`, [email]) as any;
+      users = rows;
+    } catch (err: any) {
+      req.log.error(`[AUTH] Falha ao consultar banco no login: ${err.message}`);
+      return reply.status(503).send({
+        error: `Falha na conexão com o banco de dados (${err.code ?? err.message}). Na Hostinger, verifique se DB_HOST=localhost nas variáveis de ambiente.`
+      });
+    }
     if (!users.length) return reply.status(401).send({ error: 'Credenciais inválidas' });
     const user = users[0];
     const valid = await bcrypt.compare(password, user.pwd_hash);
