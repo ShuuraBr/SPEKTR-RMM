@@ -12,6 +12,7 @@ import { CronJob } from 'cron';
 import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
 import { createHash } from 'crypto';
 import winston from 'winston';
+import { sendCriticalPredictionAlertEmail } from '../lib/mailer';
 
 // ── Logger ─────────────────────────────────────────────────────────────────────
 
@@ -351,11 +352,52 @@ export class AIPredictiveWorker {
   // ── ALERTS ───────────────────────────────────────────────────────────────────
 
   private async publishCriticalAlerts(predictions: AIPrediction[]) {
-    logger.info(`[ALERTS] ${predictions.length} critical alerts`, {
+    logger.info(`[ALERTS] ${predictions.length} critical alerts detected`, {
       alerts: predictions.map(p => ({
         machine: p.machine_id, risk: p.risk_score, priority: p.priority, issue: p.prediction,
       })),
     });
+
+    try {
+      // 1. Fetch admin users to notify
+      const [adminUsers] = await db.execute<RowDataPacket[]>(
+        `SELECT email FROM users WHERE role IN ('admin', 'superadmin') AND is_active = 1`
+      );
+      const recipientEmails = (adminUsers as { email: string }[]).map(u => u.email).filter(Boolean);
+
+      if (recipientEmails.length === 0) {
+        logger.warn('[ALERTS] Nenhum administrador ativo cadastrado para receber alertas por email.');
+        return;
+      }
+
+      // 2. Fetch hostnames for machines in alerts
+      const machineIds = Array.from(new Set(predictions.map(p => p.machine_id)));
+      const [machineRows] = await db.query<RowDataPacket[]>(
+        `SELECT id, hostname FROM machines WHERE id IN (?)`,
+        [machineIds]
+      );
+      const hostnameMap = new Map<string, string>();
+      for (const m of (machineRows as { id: string; hostname: string }[])) {
+        hostnameMap.set(m.id, m.hostname);
+      }
+
+      // 3. Dispatch formatted email
+      const alertItems = predictions.map(p => ({
+        machine_id: p.machine_id,
+        hostname: hostnameMap.get(p.machine_id) ?? p.machine_id,
+        component: p.component,
+        risk_score: p.risk_score,
+        prediction: p.prediction,
+        estimated_days_to_failure: p.estimated_days_to_failure,
+        priority: p.priority,
+        recommended_action: p.recommended_action,
+      }));
+
+      await sendCriticalPredictionAlertEmail(recipientEmails, alertItems);
+      logger.info(`[ALERTS] Email de alerta crítico enviado para ${recipientEmails.length} destinatários.`);
+    } catch (err) {
+      logger.error('[ALERTS] Falha ao despachar emails de alerta:', { err });
+    }
   }
 
   // ── AUDIT ─────────────────────────────────────────────────────────────────────

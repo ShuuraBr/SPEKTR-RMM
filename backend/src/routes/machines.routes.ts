@@ -1,0 +1,465 @@
+// backend/src/routes/machines.routes.ts
+// Spektr RMM — Machines, Telemetry, Remote Desktop (RDP), Remote Terminal, Process Management & Resilience
+import { FastifyPluginAsync } from 'fastify';
+import { randomUUID, createHash } from 'crypto';
+import {
+  db,
+  requireAuth,
+  agentSockets,
+  sessionCallbacks,
+  agentRequest,
+  signCommand,
+  verifyToken,
+  insertAudit,
+  validate,
+  MachineLocationSchema,
+  TerminalStartSchema,
+  TerminalCommandSchema,
+  TerminalEndSchema,
+  RdpStartSchema,
+  RdpInputSchema,
+  RdpClipboardGetSchema,
+  RdpClipboardSetSchema,
+  RdpStopSchema,
+  RdpMonitorSchema,
+  ResilienceRuleSchema,
+} from '../lib/context';
+
+export const machinesRoutes: FastifyPluginAsync = async (app) => {
+  // ══════════════════════════════════════════════════════════════
+  // MÁQUINAS (tenant-aware)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/machines', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(`
+      SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
+      FROM machines WHERE deleted_at IS NULL AND status!='inactive' ${cid ? 'AND client_id=?' : ''}
+      ORDER BY last_seen DESC
+    `, cid ? [cid] : []);
+    return rows;
+  });
+
+  app.get('/api/machines/inactive', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(`
+      SELECT id,hostname,os_name,cpu_model,ram_total_mb,status,last_seen,deleted_at,created_at
+      FROM machines WHERE (status='inactive' OR deleted_at IS NOT NULL) ${cid ? 'AND client_id=?' : ''}
+      ORDER BY updated_at DESC
+    `, cid ? [cid] : []);
+    return rows;
+  });
+
+  app.get('/api/machines/locations', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const cidFilter = cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : '';
+    const [rows] = await db.execute(`
+      SELECT m.id,m.hostname,m.status,m.public_ip,m.city,m.region,m.country,m.country_code,m.isp,m.last_seen,
+        -- Priority: Group > GPS > IP
+        COALESCE(
+          (SELECT mg2.latitude  FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude  IS NOT NULL LIMIT 1),
+          CASE WHEN m.latitude  IS NOT NULL AND m.latitude !=0 THEN m.latitude  END
+        ) as latitude,
+        COALESCE(
+          (SELECT mg2.longitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.longitude IS NOT NULL LIMIT 1),
+          CASE WHEN m.longitude IS NOT NULL AND m.longitude!=0 THEN m.longitude END
+        ) as longitude,
+        CASE
+          WHEN (SELECT mg2.latitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) IS NOT NULL THEN 'group'
+          WHEN m.latitude IS NOT NULL AND m.latitude!=0 AND m.location_source='gps' THEN 'gps'
+          ELSE 'ip'
+        END as location_source,
+        (SELECT mg2.name    FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_name,
+        (SELECT mg2.address FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_address
+      FROM machines m
+      WHERE m.deleted_at IS NULL AND m.status!='inactive' ${cidFilter}
+        AND ((m.latitude IS NOT NULL AND m.latitude!=0) OR EXISTS (SELECT 1 FROM machine_groups mg3 INNER JOIN machine_group_members mgm3 ON mgm3.group_id=mg3.id WHERE mgm3.machine_id=m.id AND mg3.latitude IS NOT NULL))
+      ORDER BY m.last_seen DESC
+    `, cid ? [cid] : []) as any;
+    return rows;
+  });
+
+  app.get('/api/machines/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [machines] = await db.execute(`SELECT * FROM machines WHERE id=? ${cid ? 'AND client_id=?' : ''}`, cid ? [id, cid] : [id]) as any;
+    if (!machines.length) return reply.status(404).send({ error: 'Not found' });
+    const [cpu] = await db.execute('SELECT * FROM cpu_inventory WHERE machine_id=?', [id]) as any;
+    const [bios] = await db.execute('SELECT * FROM bios_inventory WHERE machine_id=?', [id]) as any;
+    const [board] = await db.execute('SELECT * FROM baseboard_inventory WHERE machine_id=?', [id]) as any;
+    const [ram] = await db.execute('SELECT * FROM ram_inventory WHERE machine_id=? ORDER BY slot', [id]) as any;
+    const [disks] = await db.execute('SELECT * FROM disk_inventory WHERE machine_id=? ORDER BY size_gb DESC', [id]) as any;
+    const [gpus] = await db.execute('SELECT * FROM gpu_inventory WHERE machine_id=?', [id]) as any;
+    const [network] = await db.execute('SELECT * FROM network_inventory WHERE machine_id=?', [id]) as any;
+    const [software] = await db.execute('SELECT * FROM software_inventory WHERE machine_id=? ORDER BY name', [id]) as any;
+    const m = machines[0];
+
+    let volumes: any[] = [];
+    if (m.volumes) {
+      if (Array.isArray(m.volumes)) {
+        volumes = m.volumes;
+      } else if (typeof m.volumes === 'string') {
+        try { volumes = JSON.parse(m.volumes); } catch {}
+      }
+    }
+    let license: any = null;
+    if (m.license) {
+      license = typeof m.license === 'string' ? (() => { try { return JSON.parse(m.license); } catch { return null; } })() : m.license;
+    }
+    return { machine: m, cpu: cpu[0], bios: bios[0], baseboard: board[0], ram, disks, gpus, network, software, volumes, license };
+  });
+
+  app.get('/api/machines/:id/telemetry', { preHandler: requireAuth }, async (req: any) => {
+    const { id } = req.params;
+    const [rows] = await db.execute(
+      `SELECT cpu_usage_pct,cpu_temp_c,ram_used_mb,ram_total_mb,ram_usage_pct,disk_usage,net_sent_kbps,net_recv_kbps,disk_read_mbps,disk_write_mbps,recorded_at
+       FROM telemetry WHERE machine_id=? ORDER BY recorded_at DESC LIMIT 60`,
+      [id]
+    );
+    return rows;
+  });
+
+  app.patch('/api/machines/:id/deactivate', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute("UPDATE machines SET status='inactive',updated_at=NOW() WHERE id=?", [req.params.id]);
+    return { ok: true };
+  });
+
+  app.patch('/api/machines/:id/restore', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute("UPDATE machines SET status='offline',deleted_at=NULL,updated_at=NOW() WHERE id=?", [req.params.id]);
+    return { ok: true };
+  });
+
+  app.delete('/api/machines/:id', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute("UPDATE machines SET deleted_at=NOW(),updated_at=NOW() WHERE id=?", [req.params.id]);
+    return { ok: true };
+  });
+
+  app.patch('/api/machines/:id/location', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(MachineLocationSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { latitude, longitude } = v.data;
+    await db.execute("UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=?", [latitude, longitude, req.params.id]);
+    return { ok: true };
+  });
+
+  // Reinicialização segura do agente com assinatura Zero Trust HMAC
+  app.post('/api/machines/:id/restart', { preHandler: requireAuth }, async (req: any, reply) => {
+    const socket = agentSockets.get(req.params.id);
+    if (!socket) return reply.code(404).send({ error: 'Agente offline' });
+    const signed = signCommand('restart_service', {});
+    socket.send(JSON.stringify(signed));
+    return { ok: true, message: 'Reinicialização agendada — o serviço será reiniciado em ~3s' };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // TERMINAL REMOTO
+  // ══════════════════════════════════════════════════════════════
+  app.post('/api/machines/:id/terminal/start', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(TerminalStartSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { shell, mode, operator_name } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const sessionId = randomUUID();
+    const hash = createHash('sha256').update(`${sessionId}|${id}|${operator_name}|${new Date().toISOString()}`).digest('hex');
+    await db.execute(
+      `INSERT INTO remote_sessions (id,machine_id,technician_id,session_type,ip_address,log_hash,status) VALUES (?,?,?,'terminal','127.0.0.1',?,'active')`,
+      [sessionId, id, req.user.id ?? 'admin', hash]
+    );
+
+    sessionCallbacks.set(sessionId + ':pending', {
+      socket,
+      shell,
+      mode,
+      operator_name: operator_name ?? req.user.name ?? 'Administrador',
+    });
+    return { session_id: sessionId };
+  });
+
+  app.post('/api/machines/:id/terminal/command', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(TerminalCommandSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, command, sequence } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const signed = signCommand('remote_command', { session_id, command, sequence });
+    socket.send(JSON.stringify(signed));
+
+    const hash = createHash('sha256').update(`${session_id}|${sequence}|${command}|${new Date().toISOString()}`).digest('hex');
+    await db.execute(
+      `INSERT INTO remote_commands (session_id,sequence,command_text,integrity_hash) VALUES (?,?,?,?)`,
+      [session_id, sequence, command, hash]
+    );
+    return { ok: true };
+  });
+
+  app.post('/api/machines/:id/terminal/end', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(TerminalEndSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id } = v.data;
+    const socket = agentSockets.get(id);
+    if (socket) {
+      const signed = signCommand('remote_shell_end', { session_id });
+      socket.send(JSON.stringify(signed));
+    }
+    await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`, [session_id]);
+    return { ok: true };
+  });
+
+  app.get('/api/machines/:id/terminal/sessions', { preHandler: requireAuth }, async (req: any) => {
+    const [rows] = await db.execute(
+      `SELECT id,technician_id as operator_name,session_type as shell_type,status as mode,started_at,ended_at,
+              TIMESTAMPDIFF(SECOND,started_at,IFNULL(ended_at,NOW())) as duration_seconds,0 as commands_count
+       FROM remote_sessions WHERE machine_id=? ORDER BY started_at DESC LIMIT 50`,
+      [req.params.id]
+    );
+    return rows;
+  });
+
+  app.get('/api/machines/:id/terminal/stream/:sessionId', async (req: any, reply) => {
+    const { sessionId } = req.params;
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'Access-Control-Allow-Origin': '*',
+    });
+    const send = (data: any) => reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    const pending = sessionCallbacks.get(sessionId + ':pending') as any;
+    if (pending) {
+      sessionCallbacks.delete(sessionId + ':pending');
+      const signed = signCommand('remote_shell_request', {
+        session_id: sessionId,
+        shell: pending.shell,
+        mode: pending.mode,
+        operator_name: pending.operator_name,
+      });
+      pending.socket.send(JSON.stringify(signed));
+    }
+    sessionCallbacks.set(sessionId, send);
+    req.raw.on('close', () => sessionCallbacks.delete(sessionId));
+    const ka = setInterval(() => reply.raw.write(': keepalive\n\n'), 15_000);
+    req.raw.on('close', () => clearInterval(ka));
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // RDP (REMOTE DESKTOP PROTOCOL)
+  // ══════════════════════════════════════════════════════════════
+  app.post('/api/machines/:id/rdp/start', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(RdpStartSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { mode, operator_name, monitor_idx, scale } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const sessionId = randomUUID();
+    await db.execute(
+      `INSERT INTO remote_sessions (id,machine_id,technician_id,session_type,ip_address,log_hash,status) VALUES (?,?,?,'rdp','127.0.0.1',?,?)`,
+      [sessionId, req.params.id, req.user?.id ?? 'system', sessionId.slice(0, 16), mode ?? 'silent']
+    ).catch(() => {});
+
+    const signed = signCommand('rdp_start', {
+      session_id: sessionId,
+      mode: mode ?? 'silent',
+      operator_name: operator_name ?? req.user.name ?? 'Administrador',
+      monitor_idx: monitor_idx ?? 0,
+      scale: scale ?? 100,
+    });
+    socket.send(JSON.stringify(signed));
+    return { session_id: sessionId };
+  });
+
+  app.post('/api/machines/:id/rdp/input', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(RdpInputSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, input_type, data } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const signed = signCommand('rdp_input', { session_id, input_type, data });
+    socket.send(JSON.stringify(signed));
+    return { ok: true };
+  });
+
+  app.post('/api/machines/:id/rdp/clipboard/get', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(RdpClipboardGetSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const signed = signCommand('rdp_clipboard_get', { session_id });
+    socket.send(JSON.stringify(signed));
+    return { ok: true };
+  });
+
+  app.post('/api/machines/:id/rdp/clipboard/set', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(RdpClipboardSetSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, text } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const signed = signCommand('rdp_clipboard_set', { session_id, text: text ?? '' });
+    socket.send(JSON.stringify(signed));
+    return { ok: true };
+  });
+
+  app.post('/api/machines/:id/rdp/stop', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(RdpStopSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id: stopSid } = v.data;
+    const socket = agentSockets.get(req.params.id);
+    if (socket) {
+      const signed = signCommand('rdp_stop', { session_id: stopSid });
+      socket.send(JSON.stringify(signed));
+    }
+    if (stopSid) {
+      await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`, [stopSid]).catch(() => {});
+    }
+    return { ok: true };
+  });
+
+  app.post('/api/machines/:id/rdp/monitor', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(RdpMonitorSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, monitor_idx } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const signed = signCommand('rdp_monitor', { session_id, monitor_idx });
+    socket.send(JSON.stringify(signed));
+    return { ok: true };
+  });
+
+  app.get('/api/machines/:id/rdp/stream/:sessionId', async (req: any, reply) => {
+    const { sessionId } = req.params;
+    reply.raw.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      'Connection': 'keep-alive',
+      'Access-Control-Allow-Origin': '*',
+    });
+    const send = (data: any) => reply.raw.write(`data: ${JSON.stringify(data)}\n\n`);
+    sessionCallbacks.set(sessionId + ':frame', send);
+    sessionCallbacks.set(sessionId, send);
+    req.raw.on('close', () => {
+      sessionCallbacks.delete(sessionId + ':frame');
+      sessionCallbacks.delete(sessionId);
+    });
+    const ka = setInterval(() => reply.raw.write(': keepalive\n\n'), 15_000);
+    req.raw.on('close', () => clearInterval(ka));
+  });
+
+  app.get('/api/machines/:id/rdp/input-ws/:sessionId', { websocket: true }, (socket, req: any) => {
+    const { id, sessionId } = req.params;
+    const token = (req.query as any)?.token;
+    try {
+      verifyToken(token);
+    } catch {
+      socket.close(1008, 'Unauthorized');
+      return;
+    }
+    socket.on('message', (raw: Buffer) => {
+      const agentSocket = agentSockets.get(id);
+      if (!agentSocket) return;
+      try {
+        const { input_type, data } = JSON.parse(raw.toString());
+        const signed = signCommand('rdp_input', { session_id: sessionId, input_type, data });
+        agentSocket.send(JSON.stringify(signed));
+      } catch {}
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // GERENCIADOR DE PROCESSOS
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/machines/:id/processes', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    try {
+      const result = await agentRequest(id, 'get_processes', {}, 20000);
+      return reply.send(result);
+    } catch (e: any) {
+      return reply.status(504).send({ error: e.message });
+    }
+  });
+
+  app.delete('/api/machines/:id/processes/:pid', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id, pid } = req.params;
+    try {
+      const result = await agentRequest(id, 'kill_process', { pid: Number(pid) }, 10000);
+      await insertAudit({
+        userId: req.user?.id ?? 'system',
+        clientId: req.user?.client_id ?? 'system',
+        action: 'kill_process',
+        resource: id,
+        details: { pid: Number(pid) },
+        ip: req.ip,
+      });
+      return reply.send(result);
+    } catch (e: any) {
+      return reply.status(504).send({ error: e.message });
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // MECANISMO DE RESILIÊNCIA
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    try {
+      const [rows]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=? ORDER BY name', [id]);
+      return reply.send(rows);
+    } catch {
+      return reply.send([]);
+    }
+  });
+
+  app.post('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(ResilienceRuleSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { name, service_name, auto_restart } = v.data;
+    const ruleId = randomUUID();
+    await db.execute(
+      'INSERT INTO resilience_rules (id, machine_id, name, service_name, auto_restart) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE name=name',
+      [ruleId, id, name, service_name, auto_restart ? 1 : 0]
+    );
+    const socket = agentSockets.get(id);
+    if (socket) {
+      const [rules]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=?', [id]);
+      const signed = signCommand('set_resilience_rules', rules);
+      socket.send(JSON.stringify(signed));
+    }
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'add_resilience_rule',
+      resource: id,
+      details: { name, service_name },
+      ip: req.ip,
+    });
+    return reply.status(201).send({ id: ruleId });
+  });
+
+  app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id, ruleId } = req.params;
+    await db.execute('DELETE FROM resilience_rules WHERE id=? AND machine_id=?', [ruleId, id]);
+    const socket = agentSockets.get(id);
+    if (socket) {
+      const [rules]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=?', [id]);
+      const signed = signCommand('set_resilience_rules', rules);
+      socket.send(JSON.stringify(signed));
+    }
+    return reply.send({ ok: true });
+  });
+};

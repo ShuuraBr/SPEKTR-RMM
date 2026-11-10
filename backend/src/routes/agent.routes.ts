@@ -1,0 +1,112 @@
+// backend/src/routes/agent.routes.ts
+// Spektr RMM — Agent Binaries, Embedded Configurations & Version Management
+import { FastifyPluginAsync } from 'fastify';
+import { existsSync, readFileSync, createReadStream } from 'fs';
+import {
+  db,
+  requireAuth,
+  validate,
+  AgentUpdateNotifySchema,
+  AGENT_VERSION,
+  AGENT_EXE_PATH,
+} from '../lib/context';
+
+export const agentRoutes: FastifyPluginAsync = async (app) => {
+  // ══════════════════════════════════════════════════════════════
+  // AGENT KEYS & REGISTRATION
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/agent/keys', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.client_id;
+    if (!cid) return [];
+    const [rows] = await db.execute(`SELECT * FROM agent_keys WHERE client_id=? AND is_active=1`, [cid]) as any;
+    return rows;
+  });
+
+  app.get('/api/my/keys', { preHandler: requireAuth }, async (req: any, reply: any) => {
+    const cid = req.user.client_id;
+    if (!cid) return reply.code(403).send({ error: 'Not a client user' });
+    const [keys] = await db.execute(
+      `SELECT id, name, key_value, is_active, created_at FROM agent_keys WHERE client_id=? ORDER BY created_at DESC`,
+      [cid]
+    ) as any;
+    return keys;
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // VERSION CHECK
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/agent/version', async (req: any) => {
+    const host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    return {
+      version: AGENT_VERSION,
+      download_url: `${req.protocol}://${host}/api/agent/download`,
+    };
+  });
+
+  // Notificação de atualização disponível enviada pelo agente
+  app.post('/api/machines/:id/agent-update', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(AgentUpdateNotifySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { current } = v.data;
+    const machineId = req.params.id;
+    await db.execute('UPDATE machines SET agent_version=? WHERE id=?', [current, machineId]);
+    return { ok: true };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // BINARY DOWNLOADS & CONFIG INJECTION
+  // ══════════════════════════════════════════════════════════════
+  // GET /api/agent/download/:keyId — serve o exe com config da chave embutida no final
+  app.get('/api/agent/download/:keyId', async (req: any, reply) => {
+    const { keyId } = req.params;
+
+    if (!existsSync(AGENT_EXE_PATH)) {
+      return reply.status(404).send({ error: 'Agent binary não encontrado. Compile o agente primeiro.' });
+    }
+
+    const [keys] = await db.execute(`
+      SELECT ak.key_value, ak.name, c.name as client_name
+      FROM agent_keys ak
+      JOIN clients c ON c.id = ak.client_id
+      WHERE ak.id = ? AND ak.is_active = 1 AND c.is_active = 1
+    `, [keyId]) as any;
+
+    if (!(keys as any[]).length) {
+      return reply.status(404).send({ error: 'Chave não encontrada ou inativa' });
+    }
+
+    const key = (keys as any[])[0];
+    const proto = (req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http';
+    const host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    const wsURL = `${proto}://${host}`.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws';
+
+    // Config JSON que será embutida no binário
+    const embeddedCfg = JSON.stringify({
+      server_url: wsURL,
+      api_key: key.key_value,
+      machine_id: '',
+    });
+
+    // Marcador: \x00SPEKTR: (null byte + "SPEKTR:")
+    const MARKER = Buffer.from([0x00, 0x53, 0x50, 0x45, 0x4B, 0x54, 0x52, 0x3A]);
+    const exeBase = readFileSync(AGENT_EXE_PATH);
+    const configBuf = Buffer.from(embeddedCfg, 'utf8');
+    const output = Buffer.concat([exeBase, MARKER, configBuf]);
+
+    const safeName = (key.client_name as string).replace(/[^a-zA-Z0-9_-]/g, '_');
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header('Content-Disposition', `attachment; filename="Spektr-Agent-${safeName}.exe"`);
+    reply.header('Content-Length', String(output.length));
+    return reply.send(output);
+  });
+
+  // GET /api/agent/download — download genérico (sem config embutida)
+  app.get('/api/agent/download', async (req: any, reply) => {
+    if (!existsSync(AGENT_EXE_PATH)) {
+      return reply.status(404).send({ error: 'Agent binary not found' });
+    }
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header('Content-Disposition', 'attachment; filename="spektr-agent.exe"');
+    return reply.send(createReadStream(AGENT_EXE_PATH));
+  });
+};

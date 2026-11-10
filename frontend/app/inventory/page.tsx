@@ -3,7 +3,7 @@ import { useEffect, useState, useMemo } from 'react';
 import { Monitor, Cpu, HardDrive, Search, Layers, List } from 'lucide-react';
 import Link from 'next/link';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://192.168.2.16:3001';
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
 import { authFetch } from '@/lib/auth';
 
