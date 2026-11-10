@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Shield, Plus, Trash2, RefreshCw, Activity } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://192.168.2.16:3001';
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
 
 export default function ResiliencePage() {

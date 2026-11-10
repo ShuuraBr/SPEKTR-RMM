@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Shield, CheckCircle, XCircle, RefreshCw, Filter } from 'lucide-react';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://192.168.2.16:3001';
+const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
 
 const ACTION_LABELS: Record<string, string> = {

@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
@@ -3277,6 +3278,43 @@ func (a *Agent) connect(ctx context.Context) {
 		time.Sleep(ReconnectWait)
 	}
 }
+const defaultSystemHMACSecret = "spektr-agent-hmac-master-key-2026"
+
+func verifyCommandHMAC(cmdType string, payloadRaw []byte, timestamp int64, signature string, secret string) bool {
+	if signature == "" || timestamp == 0 {
+		return false
+	}
+	nowMs := time.Now().UnixMilli()
+	diff := nowMs - timestamp
+	if diff < -300000 || diff > 300000 {
+		log.Printf("[SECURITY] Replay detectado para comando %s: timestamp difere %dms do relógio local", cmdType, diff)
+		return false
+	}
+
+	payloadStr := strings.TrimSpace(string(payloadRaw))
+	if payloadStr == "" || payloadStr == "null" {
+		payloadStr = "{}"
+	}
+
+	message := fmt.Sprintf("%s:%d:%s", cmdType, timestamp, payloadStr)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(message))
+	expected := hex.EncodeToString(mac.Sum(nil))
+
+	return hmac.Equal([]byte(strings.ToLower(signature)), []byte(strings.ToLower(expected)))
+}
+
+func isPrivilegedCommand(t string) bool {
+	switch t {
+	case "block_usb", "unblock_usb", "remote_command", "remote_shell_request",
+		"remote_shell_end", "deploy", "run_script", "install_patches",
+		"kill_process", "restart_service", "set_resilience_rules", "apply_policy":
+		return true
+	default:
+		return false
+	}
+}
+
 func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 	for {
 		_, msg, err := conn.ReadMessage()
@@ -3289,6 +3327,31 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 		}
 		var t string
 		json.Unmarshal(cmd["type"], &t)
+
+		if isPrivilegedCommand(t) {
+			var timestamp int64
+			if tsRaw, ok := cmd["timestamp"]; ok {
+				json.Unmarshal(tsRaw, &timestamp)
+			}
+			var signature string
+			if sigRaw, ok := cmd["signature"]; ok {
+				json.Unmarshal(sigRaw, &signature)
+			}
+
+			secret := getEnv("SPEKTR_HMAC_SECRET", defaultSystemHMACSecret)
+			enforce := getEnv("SPEKTR_ENFORCE_HMAC", "false") == "true"
+
+			if signature != "" {
+				if !verifyCommandHMAC(t, cmd["payload"], timestamp, signature, secret) {
+					log.Printf("[SECURITY] Assinatura HMAC INVÁLIDA para comando privilegiado '%s'. Execução rejeitada.", t)
+					continue
+				}
+			} else if enforce {
+				log.Printf("[SECURITY] Modo estrito HMAC ativo: comando privilegiado '%s' rejeitado por ausência de assinatura.", t)
+				continue
+			}
+		}
+
 		switch t {
 		case "block_usb":
 			setUSBStorage(true)

@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -14,24 +14,9 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
-// ── Auth helper (injetado automaticamente) ──────────────────
-import { authFetch } from '@/lib/auth';
+// ── Auth helpers ───────────────────────────────────────────
+import { authFetch, apiFetch } from '@/lib/auth';
 // ────────────────────────────────────────────────────────────
-
-// ── helpers ──────────────────────────────────────────────────────────
-// Content-Type: application/json with no body (bodyless PATCH/DELETE calls,
-// e.g. remove/reactivate) makes Fastify reject with 400
-// FST_ERR_CTP_EMPTY_JSON_BODY before the route handler ever runs — only
-// set it when there's actually a body being sent.
-function authHeaders(hasBody: boolean) {
-  const t = localStorage.getItem('spektr_token');
-  return { ...(hasBody ? { 'Content-Type': 'application/json' } : {}), ...(t ? { Authorization: `Bearer ${t}` } : {}) };
-}
-async function apiFetch(path: string, opts?: RequestInit) {
-  const r = await fetch(`${API}${path}`, { ...opts, headers: { ...authHeaders(!!opts?.body), ...(opts?.headers ?? {}) } });
-  if (!r.ok) throw new Error(await r.text());
-  return r.json();
-}
 
 const PLAN_LABEL: Record<string, string> = {
   basico: 'Básico', basic: 'Básico',
@@ -156,7 +141,7 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
     if (!newUser.email || !newUser.name) return;
     setAddingUser(true);
     try {
-      const d = await apiFetch(`/api/admin/clients/${clientId}/users`, {
+      const d = await apiFetch<any>(`/api/admin/clients/${clientId}/users`, {
         method: 'POST',
         body: JSON.stringify(newUser),
       });
@@ -870,9 +855,9 @@ export default function AdminPage() {
     setLoading(true);
     try {
       const [d, c, p] = await Promise.all([
-        apiFetch('/api/admin/dashboard'),
-        apiFetch('/api/admin/clients'),
-        apiFetch('/api/admin/plans'),
+        apiFetch<any>('/api/admin/dashboard'),
+        apiFetch<any[]>('/api/admin/clients'),
+        apiFetch<any[]>('/api/admin/plans'),
       ]);
       setDash(d); setClients(c); setPlans(p);
     } catch (e: any) {

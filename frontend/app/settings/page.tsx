@@ -122,7 +122,7 @@ export default function SettingsPage() {
   });
 
   const [server, setServer] = useState({
-    apiUrl:         'http://192.168.2.16:3001',
+    apiUrl:         API,
     wsUrl:          'ws://localhost:3001/ws',
     agentApiKey:    'dev-key-123',
     telemetryEvery: '60',

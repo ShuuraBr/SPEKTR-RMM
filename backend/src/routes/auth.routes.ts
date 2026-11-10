@@ -1,0 +1,239 @@
+// backend/src/routes/auth.routes.ts
+// Spektr RMM — Authentication, 2FA & LGPD Routes
+import { FastifyPluginAsync } from 'fastify';
+import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
+import QRCode from 'qrcode';
+import { createHash } from 'crypto';
+import { Secret } from 'otpauth';
+import {
+  db, requireAuth, validate,
+  LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema,
+  ChangePasswordSchema, TwoFaConfirmSchema, TwoFaConfirmEmailSchema, TwoFaDisableSchema,
+  JWT_SECRET, signToken, verifyTurnstile, makeTotp, verifyTotpCode,
+  generateOtpCode, sendMail, resolvePlanSlug, PLAN_FEATURES,
+} from '../lib/context';
+
+function otpEmailHtml(code: string) {
+  return `
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #1a1a2e;">
+      <h2>Código de acesso</h2>
+      <p>Use o código abaixo para concluir seu login na Spektr RMM:</p>
+      <p style="font-size: 32px; font-weight: bold; letter-spacing: 8px; text-align:center; background:#f5f5f5; border-radius:8px; padding:16px;">${code}</p>
+      <p style="color:#666; font-size:13px;">Válido por 5 minutos. Se não foi você, ignore este email.</p>
+    </div>
+  `;
+}
+
+async function finishLogin(user: any) {
+  await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
+  let client = null;
+  let plan = null;
+  if (user.client_id) {
+    const [clients] = await db.execute(`SELECT id,name,plan,max_devices FROM clients WHERE id=?`, [user.client_id]) as any;
+    if (clients.length) {
+      client = clients[0];
+      plan = { slug: client.plan, max_devices: client.max_devices };
+    }
+  }
+  const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
+  const planSlug: string = resolvePlanSlug(client?.plan);
+  const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
+  const isSuperAdmin = user.role === 'superadmin';
+  return {
+    token,
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      client_id: user.client_id,
+      plan: planSlug,
+      features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v, i, a) => a.indexOf(v) === i) : features,
+    },
+    client,
+    plan,
+    must_change_password: !!user.must_change_password,
+    consent_required: !user.lgpd_consent_at || !user.tos_accepted_at,
+  };
+}
+
+export const authRoutes: FastifyPluginAsync = async (app) => {
+  app.post('/api/auth/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req: any, reply) => {
+    const v = validate(LoginSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { email, password, turnstile_token } = v.data;
+    if (!(await verifyTurnstile(turnstile_token, req.ip))) {
+      return reply.status(403).send({ error: 'Verificação anti-bot falhou, recarregue a página' });
+    }
+    const [users] = await db.execute(`SELECT * FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`, [email]) as any;
+    if (!users.length) return reply.status(401).send({ error: 'Credenciais inválidas' });
+    const user = users[0];
+    const valid = await bcrypt.compare(password, user.pwd_hash);
+    if (!valid) return reply.status(401).send({ error: 'Credenciais inválidas' });
+
+    if (user.mfa_method === 'email') {
+      const code = generateOtpCode();
+      const codeHash = createHash('sha256').update(code).digest('hex');
+      const pending_token = jwt.sign({ id: user.id, pending2fa: true, method: 'email', codeHash }, JWT_SECRET, { expiresIn: '5m' });
+      await sendMail(user.email, 'Seu código de acesso — Spektr RMM', otpEmailHtml(code));
+      return { requires_2fa: true, pending_token, method: 'email' };
+    }
+    if (user.mfa_method === 'totp' && user.totp_secret) {
+      const pending_token = jwt.sign({ id: user.id, pending2fa: true, method: 'totp' }, JWT_SECRET, { expiresIn: '5m' });
+      return { requires_2fa: true, pending_token, method: 'totp' };
+    }
+    return finishLogin(user);
+  });
+
+  app.post('/api/auth/2fa/login-verify', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req: any, reply) => {
+    const v = validate(TwoFaLoginVerifySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { pending_token, code } = v.data;
+    let payload: any;
+    try {
+      payload = jwt.verify(pending_token, JWT_SECRET);
+    } catch {
+      return reply.status(401).send({ error: 'Sessão de login expirada, faça login novamente' });
+    }
+    if (!payload?.pending2fa) return reply.status(401).send({ error: 'Token inválido' });
+
+    if (payload.method === 'email') {
+      const codeHash = createHash('sha256').update(String(code).replace(/\s/g, '')).digest('hex');
+      if (codeHash !== payload.codeHash) return reply.status(401).send({ error: 'Código incorreto' });
+      const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
+      if (!users2.length) return reply.status(401).send({ error: 'Usuário inválido' });
+      return finishLogin(users2[0]);
+    }
+
+    const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
+    if (!users2.length || !users2[0].totp_secret) return reply.status(401).send({ error: 'Usuário inválido' });
+    const user2 = users2[0];
+    if (!verifyTotpCode(user2.totp_secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
+    return finishLogin(user2);
+  });
+
+  app.get('/api/auth/me', { preHandler: requireAuth }, async (req: any) => {
+    const [rows] = await db.execute(
+      `SELECT u.id,u.email,u.name,u.role,u.client_id,u.last_login,
+              c.name as client_name, COALESCE(c.plan,'Básico') as plan, c.max_devices
+       FROM users u LEFT JOIN clients c ON c.id=u.client_id WHERE u.id=?`,
+      [req.user.id]
+    ) as any;
+    const u = rows[0];
+    if (!u) return null;
+    const plan: string = resolvePlanSlug(u.plan);
+    const features: string[] = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
+    return { ...u, plan, features };
+  });
+
+  app.patch('/api/client/plan', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ClientPlanSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { plan } = v.data;
+    if (!req.user.client_id) return { error: 'Sem cliente associado' };
+    await db.execute('UPDATE clients SET plan=? WHERE id=?', [plan, req.user.client_id]);
+    const features = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
+    return { plan, features };
+  });
+
+  app.post('/api/auth/change-password', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ChangePasswordSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { current_password, new_password } = v.data;
+    const [users] = await db.execute('SELECT * FROM users WHERE id=?', [req.user.id]) as any;
+    if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
+    const valid = await bcrypt.compare(current_password, users[0].pwd_hash);
+    if (!valid) return reply.status(401).send({ error: 'Senha atual incorreta' });
+    const hash = await bcrypt.hash(new_password, 10);
+    await db.execute('UPDATE users SET pwd_hash=?, must_change_password=0 WHERE id=?', [hash, req.user.id]);
+    return { ok: true };
+  });
+
+  app.get('/api/auth/2fa/status', { preHandler: requireAuth }, async (req: any) => {
+    const [rows] = await db.execute('SELECT mfa_method FROM users WHERE id=?', [req.user.id]) as any;
+    const method = rows[0]?.mfa_method ?? null;
+    return { enabled: !!method, method };
+  });
+
+  app.post('/api/auth/2fa/setup', { preHandler: requireAuth }, async (req: any) => {
+    const totp = makeTotp(req.user.email);
+    const secret = (totp.secret as InstanceType<typeof Secret>).base32;
+    const qr_data_url = await QRCode.toDataURL(totp.toString());
+    return { secret, qr_data_url };
+  });
+
+  app.post('/api/auth/2fa/confirm', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(TwoFaConfirmSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { secret, code } = v.data;
+    if (!verifyTotpCode(secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
+    await db.execute('UPDATE users SET totp_secret=?, mfa_method=\'totp\' WHERE id=?', [secret, req.user.id]);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/2fa/setup-email', { preHandler: requireAuth }, async (req: any, reply) => {
+    const code = generateOtpCode();
+    const codeHash = createHash('sha256').update(code).digest('hex');
+    const confirm_token = jwt.sign({ id: req.user.id, purpose: 'email2fa_confirm', codeHash }, JWT_SECRET, { expiresIn: '10m' });
+    const sent = await sendMail(req.user.email, 'Confirme seu email para 2FA — Spektr RMM', otpEmailHtml(code));
+    if (!sent) return reply.status(500).send({ error: 'Falha ao enviar email. Verifique a configuração SMTP.' });
+    return { confirm_token };
+  });
+
+  app.post('/api/auth/2fa/confirm-email', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(TwoFaConfirmEmailSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { confirm_token, code } = v.data;
+    let payload: any;
+    try {
+      payload = jwt.verify(confirm_token, JWT_SECRET);
+    } catch {
+      return reply.status(401).send({ error: 'Código expirado, peça um novo' });
+    }
+    if (payload?.purpose !== 'email2fa_confirm' || payload.id !== req.user.id) return reply.status(401).send({ error: 'Token inválido' });
+    const codeHash = createHash('sha256').update(String(code).replace(/\s/g, '')).digest('hex');
+    if (codeHash !== payload.codeHash) return reply.status(401).send({ error: 'Código incorreto' });
+    await db.execute('UPDATE users SET mfa_method=\'email\', totp_secret=NULL WHERE id=?', [req.user.id]);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/2fa/disable', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(TwoFaDisableSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { password } = v.data;
+    const [users] = await db.execute('SELECT * FROM users WHERE id=?', [req.user.id]) as any;
+    if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
+    const valid = await bcrypt.compare(password, users[0].pwd_hash);
+    if (!valid) return reply.status(401).send({ error: 'Senha incorreta' });
+    await db.execute('UPDATE users SET totp_secret=NULL, mfa_method=NULL WHERE id=?', [req.user.id]);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/consent', { preHandler: requireAuth }, async (req: any) => {
+    await db.execute('UPDATE users SET lgpd_consent_at=NOW(), tos_accepted_at=NOW() WHERE id=?', [req.user.id]);
+    return { ok: true };
+  });
+
+  app.get('/api/auth/me/export', { preHandler: requireAuth }, async (req: any) => {
+    const [users] = await db.execute(
+      `SELECT id,email,name,role,client_id,mfa_method,last_login,created_at,lgpd_consent_at,tos_accepted_at FROM users WHERE id=?`,
+      [req.user.id]
+    ) as any;
+    const [auditEntries] = await db.execute(
+      `SELECT action,resource_type,resource_id,actor_ip,created_at FROM audit_log WHERE actor_id=? ORDER BY created_at DESC LIMIT 500`,
+      [req.user.id]
+    ) as any;
+    let client = null;
+    if (req.user.client_id) {
+      const [rows] = await db.execute(`SELECT name,contact_email,contact_phone,cnpj FROM clients WHERE id=?`, [req.user.client_id]) as any;
+      client = rows[0] ?? null;
+    }
+    return {
+      exported_at: new Date().toISOString(),
+      user: users[0] ?? null,
+      client,
+      audit_history: auditEntries,
+    };
+  });
+};

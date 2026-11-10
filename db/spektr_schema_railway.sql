@@ -680,13 +680,15 @@ CREATE TABLE IF NOT EXISTS machine_group_members (
 
 CREATE TABLE IF NOT EXISTS deploy_jobs (
   id           CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id    CHAR(36)     NULL,
   name         VARCHAR(255) NOT NULL,
   source_type  VARCHAR(30)  NULL,
   source_url   TEXT         NULL,
   args         TEXT         NULL,
   created_by   CHAR(36)     NULL,
   created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  INDEX idx_deploy_jobs_client (client_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS deploy_targets (
@@ -710,16 +712,19 @@ CREATE TABLE IF NOT EXISTS deploy_targets (
 
 CREATE TABLE IF NOT EXISTS scripts (
   id           CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id    CHAR(36)     NULL,
   name         VARCHAR(255) NOT NULL,
   description  TEXT         NULL,
   shell        VARCHAR(20)  NOT NULL DEFAULT 'powershell',
   content      MEDIUMTEXT   NOT NULL,
   created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  INDEX idx_scripts_client (client_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS script_schedules (
   id                  CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id           CHAR(36)     NULL,
   script_id           CHAR(36)     NOT NULL,
   name                VARCHAR(255) NOT NULL,
   schedule_type       VARCHAR(20)  NOT NULL,
@@ -732,6 +737,7 @@ CREATE TABLE IF NOT EXISTS script_schedules (
   created_at          DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
   INDEX idx_schedules_script (script_id),
+  INDEX idx_schedules_client (client_id),
   CONSTRAINT fk_schedules_script FOREIGN KEY (script_id) REFERENCES scripts(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
@@ -776,11 +782,13 @@ CREATE TABLE IF NOT EXISTS patch_inventory (
 
 CREATE TABLE IF NOT EXISTS patch_jobs (
   id           CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id    CHAR(36)     NULL,
   name         VARCHAR(255) NULL,
   machine_ids  JSON         NULL,
   kb_numbers   JSON         NULL,
   created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  INDEX idx_patch_jobs_client (client_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS patch_results (
@@ -805,6 +813,7 @@ CREATE TABLE IF NOT EXISTS patch_results (
 
 CREATE TABLE IF NOT EXISTS usb_policies (
   id                 CHAR(36)     NOT NULL DEFAULT (UUID()),
+  client_id          CHAR(36)     NULL,
   name               VARCHAR(255) NOT NULL,
   description        TEXT         NULL,
   action             VARCHAR(20)  NOT NULL,
@@ -817,7 +826,8 @@ CREATE TABLE IF NOT EXISTS usb_policies (
   enabled            TINYINT(1)   NOT NULL DEFAULT 1,
   last_applied_at    DATETIME(6)  NULL,
   created_at         DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  INDEX idx_usb_policies_client (client_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS usb_policy_logs (

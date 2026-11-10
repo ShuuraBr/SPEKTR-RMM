@@ -1,0 +1,212 @@
+// backend/src/lib/schemas.ts
+// Spektr RMM — Zod Request Validation Schemas
+import { z, ZodSchema } from 'zod';
+
+export function validate<T extends z.ZodTypeAny>(schema: T, body: unknown): { data: z.infer<T> } | { error: string } {
+  const result = schema.safeParse(body ?? {});
+  if (!result.success) {
+    const issue = result.error.issues[0];
+    return { error: `${issue.path.join('.') || 'body'}: ${issue.message}` };
+  }
+  return { data: result.data };
+}
+
+const optStr = z.string().trim().optional().nullable();
+const optNum = z.coerce.number().optional().nullable();
+const idList = z.array(z.string().min(1));
+
+export const LoginSchema = z.object({
+  email: z.string().trim().email('Email inválido'),
+  password: z.string().min(1, 'Senha obrigatória'),
+  turnstile_token: z.string().optional(),
+});
+export const TwoFaLoginVerifySchema = z.object({
+  pending_token: z.string().min(1),
+  code: z.string().min(1),
+});
+export const ClientPlanSchema = z.object({
+  plan: z.enum(['Básico', 'Intermediário', 'Premium']),
+});
+export const ChangePasswordSchema = z.object({
+  current_password: z.string().min(1),
+  new_password: z.string().min(8, 'A nova senha precisa ter ao menos 8 caracteres'),
+});
+export const TwoFaConfirmSchema = z.object({
+  secret: z.string().min(1),
+  code: z.string().min(1),
+});
+export const TwoFaConfirmEmailSchema = z.object({
+  confirm_token: z.string().min(1),
+  code: z.string().min(1),
+});
+export const TwoFaDisableSchema = z.object({
+  password: z.string().min(1),
+});
+
+export const ClientUpsertSchema = z.object({
+  name: z.string().trim().min(1, 'Nome obrigatório'),
+  contact_email: z.string().trim().email('Email inválido'),
+  contact_phone: optStr,
+  cnpj: optStr,
+  plan: z.string().trim().min(1),
+  monthly_value: optNum,
+  payment_day: optNum,
+  payment_method: optStr,
+  contract_start: optStr,
+  contract_end: optStr,
+  is_active: z.union([z.boolean(), z.number()]).optional(),
+  responsible_name: optStr,
+  responsible_phone: optStr,
+  notes: optStr,
+});
+export const ClientUserCreateSchema = z.object({
+  email: z.string().trim().email('Email inválido'),
+  name: z.string().trim().min(1),
+  role: z.string().trim().optional(),
+  password: z.string().min(8).optional(),
+});
+export const ClientKeySchema = z.object({
+  name: optStr,
+});
+export const PlanUpdateSchema = z.object({
+  name: optStr,
+  max_machines: optNum,
+  price_monthly: optNum,
+  features: z.any().optional(),
+});
+export const PaymentCreateSchema = z.object({
+  reference: z.string().trim().min(1),
+  due_date: z.string().min(1),
+  amount: z.coerce.number(),
+  payment_method: optStr,
+  notes: optStr,
+});
+export const PaymentUpdateSchema = z.object({
+  status: z.string().trim().min(1),
+  paid_date: optStr,
+  notes: optStr,
+});
+export const MachineLocationSchema = z.object({
+  latitude: z.coerce.number(),
+  longitude: z.coerce.number(),
+});
+export const AgentUpdateNotifySchema = z.object({
+  current: z.string().min(1),
+  latest: z.string().min(1),
+});
+export const AiResolveSchema = z.object({
+  notes: optStr,
+});
+export const TerminalStartSchema = z.object({
+  shell: optStr,
+  mode: optStr,
+  operator_name: optStr,
+});
+export const TerminalCommandSchema = z.object({
+  session_id: z.string().min(1),
+  command: z.string().min(1),
+  sequence: z.coerce.number(),
+});
+export const TerminalEndSchema = z.object({
+  session_id: z.string().min(1),
+});
+export const DeploySchema = z.object({
+  name: z.string().trim().min(1),
+  source_type: z.string().trim().min(1),
+  source_url: z.string().trim().min(1),
+  args: optStr,
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+});
+export const GroupCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  machine_ids: idList.optional(),
+  address: optStr,
+  latitude: optNum,
+  longitude: optNum,
+});
+export const GroupUpdateSchema = z.object({
+  name: optStr,
+  description: optStr,
+  address: optStr,
+  latitude: optNum,
+  longitude: optNum,
+});
+export const GroupMachinesSchema = z.object({
+  machine_ids: idList,
+});
+export const ScriptUpsertSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  shell: optStr,
+  content: z.string().min(1, 'Conteúdo do script obrigatório'),
+});
+export const ScriptRunSchema = z.object({
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+  schedule_id: optStr,
+});
+export const ScheduleCreateSchema = z.object({
+  script_id: z.string().min(1),
+  name: z.string().trim().min(1),
+  schedule_type: z.string().trim().min(1),
+  interval_minutes: optNum,
+  fixed_cron: optStr,
+  target_type: z.string().trim().min(1),
+  target_group_id: optStr,
+  target_machine_ids: z.array(z.string()).optional(),
+});
+export const UsbPolicyCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  action: z.enum(['block', 'unblock']),
+  target_type: z.string().trim().min(1),
+  target_machine_id: optStr,
+  target_group_id: optStr,
+  schedule_type: optStr,
+  scheduled_at: optStr,
+  cron_expression: optStr,
+});
+export const PolicyCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  description: optStr,
+  policy_type: optStr,
+  action: z.string().trim().min(1),
+  target_type: optStr,
+  target_machine_id: optStr,
+  target_group_id: optStr,
+});
+export const PatchJobCreateSchema = z.object({
+  name: z.string().trim().min(1),
+  machine_ids: idList.min(1),
+  kb_numbers: z.array(z.string().min(1)).min(1),
+});
+export const RdpStartSchema = z.object({
+  mode: optStr,
+  operator_name: optStr,
+  monitor_idx: optNum,
+  scale: optNum,
+});
+export const RdpInputSchema = z.object({
+  session_id: z.string().min(1),
+  input_type: z.string().min(1),
+  data: z.any(),
+});
+export const RdpClipboardGetSchema = z.object({
+  session_id: z.string().min(1),
+});
+export const RdpClipboardSetSchema = z.object({
+  session_id: z.string().min(1),
+  text: optStr,
+});
+export const RdpStopSchema = z.object({
+  session_id: optStr,
+});
+export const RdpMonitorSchema = z.object({
+  session_id: z.string().min(1),
+  monitor_idx: z.coerce.number(),
+});
+export const ResilienceRuleSchema = z.object({
+  name: z.string().trim().min(1),
+  service_name: z.string().trim().min(1),
+  auto_restart: z.union([z.boolean(), z.number()]).optional(),
+});
