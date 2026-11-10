@@ -2674,7 +2674,7 @@ func collectInventory(prevHash string) *HardwareInventory {
 	inv.CPU = queryCPU()
 	inv.RAM, inv.TotalRAM_MB = queryRAM()
 	inv.TotalRAM_GB = float64(inv.TotalRAM_MB) / 1024
-	inv.Disks = queryDisks()
+	inv.Disks = QueryDisksResilient()
 	inv.Volumes = queryVolumes()
 	inv.GPUs = queryGPUs()
 	inv.Network = queryNetwork()
@@ -3182,43 +3182,40 @@ func (a *Agent) send(msg interface{}) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.conn == nil {
-		if len(a.offlineQ) < 500 {
-			a.offlineQ = append(a.offlineQ, data)
+		buf := GetEventBuffer()
+		if buf != nil {
+			var raw map[string]interface{}
+			if err := json.Unmarshal(data, &raw); err == nil {
+				msgType, _ := raw["type"].(string)
+				if msgType != "rdp_frame" && msgType != "ping" && msgType != "pong" {
+					_ = buf.Enqueue(msgType, raw["payload"])
+				}
+			}
 		}
 		return
 	}
-	// WriteMessage has no deadline by default — if the underlying TCP
-	// connection is dead/black-holed but the local socket hasn't noticed
-	// yet (no ACK from the peer, some AV/firewall silently dropping
-	// packets), this Write blocks forever while still holding a.mu.
-	// Because every loop (telemetry, inventory, resilience, update,
-	// heartbeat) shares this one lock, that single stuck write silently
-	// deadlocks all of them at once — confirmed in production: one
-	// message went through right after connect, then every send from
-	// every loop went silent forever with zero further log output. A
-	// bounded write deadline turns that into a fast, visible failure that
-	// tears the connection down and lets connect() reconnect instead.
+
 	a.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
 	if err := a.conn.WriteMessage(websocket.TextMessage, data); err != nil {
 		log.Printf("[WS] write falhou, derrubando conexão: %v", err)
 		a.conn.Close()
 		a.conn = nil
-		if len(a.offlineQ) < 500 {
-			a.offlineQ = append(a.offlineQ, data)
+		buf := GetEventBuffer()
+		if buf != nil {
+			var raw map[string]interface{}
+			if err := json.Unmarshal(data, &raw); err == nil {
+				msgType, _ := raw["type"].(string)
+				if msgType != "rdp_frame" && msgType != "ping" && msgType != "pong" {
+					_ = buf.Enqueue(msgType, raw["payload"])
+				}
+			}
 		}
 	}
 }
 
 // sendDroppable is send() without waiting for the shared connection lock —
 // used for RDP frames, where a message that's late is worse than a
-// message that's skipped. Every message (telemetry, inventory, RDP
-// frames, ...) goes over the same single WS connection guarded by a.mu;
-// a slow telemetry/inventory send holding that lock used to stall the
-// RDP frame goroutine for its whole duration (it's a synchronous call in
-// a straight-line per-tick loop), which is what live testing showed as
-// fps randomly collapsing to 0 despite adaptive quality/scale already
-// being at their least-demanding settings. Dropping the frame and letting
-// the next tick try again keeps the capture loop free-running instead.
+// message that's skipped.
 func (a *Agent) sendDroppable(msg interface{}) bool {
 	if !a.mu.TryLock() {
 		return false
@@ -3244,11 +3241,7 @@ func (a *Agent) connect(ctx context.Context) {
 			return
 		default:
 		}
-		// User-Agent explicit here too — gorilla/websocket's dialer otherwise
-		// falls back to Go's default "Go-http-client/1.1" for the upgrade
-		// handshake, same bot-looking signature as the plain HTTP calls above,
-		// except this one reconnects every ReconnectWait and stays open —
-		// the single most frequent request this agent makes to the server.
+
 		hdr := http.Header{
 			"X-Machine-ID": {a.machineID}, "X-API-Key": {a.apiKey}, "X-Agent-Ver": {AgentVersion},
 			"User-Agent": {"Spektr-Agent/" + AgentVersion},
@@ -3262,15 +3255,32 @@ func (a *Agent) connect(ctx context.Context) {
 		log.Printf("[WS] connected to %s", a.serverURL)
 		a.mu.Lock()
 		a.conn = conn
-		queue := a.offlineQ
-		a.offlineQ = nil
 		a.mu.Unlock()
-		for _, m := range queue {
-			conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
-			if err := conn.WriteMessage(websocket.TextMessage, m); err != nil {
-				break
+
+		// Store-and-Forward: Flush do buffer persistente SQLite ao reconectar
+		go func() {
+			buf := GetEventBuffer()
+			if buf != nil && buf.Count() > 0 {
+				log.Printf("[STORE_AND_FORWARD] Iniciando flush de %d eventos represados no SQLite...", buf.Count())
+				_, _ = buf.Flush(func(events []QueuedEvent) error {
+					a.mu.Lock()
+					defer a.mu.Unlock()
+					if a.conn == nil {
+						return fmt.Errorf("conexão perdida durante flush")
+					}
+					batchMsg, err := json.Marshal(map[string]interface{}{
+						"type":    "batch_telemetry",
+						"payload": events,
+					})
+					if err != nil {
+						return err
+					}
+					a.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
+					return a.conn.WriteMessage(websocket.TextMessage, batchMsg)
+				})
 			}
-		}
+		}()
+
 		a.readLoop(ctx, conn)
 		a.mu.Lock()
 		a.conn = nil
@@ -4272,11 +4282,13 @@ func installService(serverURL, apiKey string) {
 	} else {
 		log.Printf("[INSTALL] serviço iniciado")
 	}
+	installWatchdogService(destPath)
 	log.Printf("Spektr Agent instalado! MachineID: %s Servidor: %s Config: %s", machineID, serverURL, configPath)
 	fmt.Printf("Spektr Agent instalado!\n  MachineID: %s\n  Servidor : %s\n  Config   : %s\n", machineID, serverURL, configPath)
 }
 
 func uninstallService() {
+	uninstallWatchdogService()
 	exec.Command("sc", "stop", serviceName).Run()
 	time.Sleep(2 * time.Second)
 	exec.Command("sc", "delete", serviceName).Run()
@@ -4343,7 +4355,21 @@ func main() {
 	// de conexão). Só usa Stderr quando rodando interativo (instalador/CLI).
 	logPath := fmt.Sprintf(`C:\Windows\Temp\spektr_agent_%s.log`, time.Now().Format("2006-01-02"))
 	if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
-		if isService {
+		// Watchdog mode — supervisor de alta disponibilidade
+	for _, arg := range os.Args {
+		if arg == "--watchdog" || arg == "-watchdog" {
+			if isService {
+				if err := svc.Run(watchdogServiceName, &watchdogService{}); err != nil {
+					log.Fatalf("[WATCHDOG] run: %v", err)
+				}
+				return
+			}
+			runWatchdogLoop(context.Background())
+			return
+		}
+	}
+
+	if isService {
 			log.SetOutput(lf)
 		} else {
 			log.SetOutput(io.MultiWriter(os.Stderr, lf))
@@ -4363,6 +4389,20 @@ func main() {
 				helperMode2 = os.Args[i+4]
 			}
 			runCaptureHelperMode(os.Args[i+1], monitor, scale, helperMode2)
+			return
+		}
+	}
+
+	// Watchdog mode — supervisor de alta disponibilidade
+	for _, arg := range os.Args {
+		if arg == "--watchdog" || arg == "-watchdog" {
+			if isService {
+				if err := svc.Run(watchdogServiceName, &watchdogService{}); err != nil {
+					log.Fatalf("[WATCHDOG] run: %v", err)
+				}
+				return
+			}
+			runWatchdogLoop(context.Background())
 			return
 		}
 	}
