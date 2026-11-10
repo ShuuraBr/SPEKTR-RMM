@@ -1,0 +1,1412 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Spektr RMM — Inteligência para sua Infraestrutura de TI</title>
+<link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAACXBIWXMAAAsTAAALEwEAmpwYAAADFklEQVRYhcXXX0hTURwH8AObbvfe3ZmUmrq7uXnX3GxTNwgqeolA/NM//+ZSa5ppqaVuvkRRmdBDGEERZT5pEIo+CCH0x+oh6MlZkdhD5YORPRToVAgDf3Hu/qRYbvdcWwd+7PHz3TmHc38/hFYst41JdNvZzjY7O95qZxfa7GpozWGhJYeFs9ksnAlUc5YKmrJU0GhTwWlcVhWcsjLQYGWgfjsDJ3FlMlCXycAJCw21ZnrBZaG8rgzqSqWNSUR/Wu2OuFK3nfW57WrA8IbhFhpqcJlpcJlpOJZB+apNVMka3ONQL/9r/HgGhQPgWg6FcPu33RdFHKpNFFSZqDkXr0pA+Mz/Aw6V25TgNCo6cIDXUnHPTlY0fhSXUeFFbXZ2Xgp+YW8cfOhNI8CVUMErfUgKjn/f92hhskcrGnfiAEYlIClnPtCSBItPDDDRzRHhR3glIFLcs4uFLwN6+Pmc9wcgwMt5BSDS2/72NifgwQAkeHm6AhAJfrd6M/hG0lcFIMHLggHE4M0OBqYfpIVwXJ/7dTB+ixPKG6iJexw07WDWxUsNCkBiH5lXXamr8L/Vy2spYfESHEAMfr0kHmYfGsLiU/e1UGulw+LFhlhAkeL1Ngam+nRh8e/Deugs3BQRXqyPBRTp2/60IxmWRtfHf4zyMHJ+a8R4kRAgAvxSbhx8Gw6/9ZM9HFSaIscPp8UCiuSr9uhiMkx0a+FdNxeqr4P+RyhYM4N6aN2tEoUfwgFIP6mfVtyHxccG6GtMEI0f1MUAIsFdmTTMDP3eAe9NDREuBCBpJjx7WJgb8d+J6X4d1GXTRPgBIQBBJ9NVtgmWnvHCm3CjIp4Y36+NAUTSyQy1JwkBXlxNkYQX4gAknQx+Zj/26qDKTEnCCzg5oFoL5RPbTLy5w8G5fWrJeIFGPodqzNS42GaiwUFLxzk55GtkXoTHJdJmQhLOySEvVXYZ4VkNj0vRx+WzhcloizAd4TEpMC5FB9fIl3NTZUWr5kMcAo9L0fjna/DgwrMaHpecRsWYk1fObxSez8nn8zSyMXzmoW0PrF/MNoN1j76ItwAAAABJRU5ErkJggg=="/>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --amber:   #F59E0B;
+  --amber-d: #D97706;
+  --amber-l: #FCD34D;
+  --bg:      #050810;
+  --bg2:     #0A0F1E;
+  --bg3:     #0F1629;
+  --border:  rgba(255,255,255,0.06);
+  --text:    #E2E8F0;
+  --muted:   #64748B;
+  --green:   #10B981;
+  --red:     #EF4444;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  font-family: 'Inter', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow-x: hidden;
+  line-height: 1.6;
+}
+
+/* ── Ambient side glow ── */
+/* position:fixed keeps this pinned to the viewport through scroll, so it
+   reads as a whole-site side treatment rather than a hero-only effect —
+   four soft points anchored near the left/right edges (not just corners)
+   at different heights, kept subtle enough not to compete with card
+   borders or text contrast. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  background-image:
+    radial-gradient(ellipse 42% 38% at 4% 12%, rgba(245,158,11,0.08) 0%, transparent 65%),
+    radial-gradient(ellipse 38% 34% at 97% 42%, rgba(16,185,129,0.06) 0%, transparent 65%),
+    radial-gradient(ellipse 40% 36% at 3% 76%, rgba(245,158,11,0.055) 0%, transparent 65%),
+    radial-gradient(ellipse 36% 32% at 98% 98%, rgba(16,185,129,0.05) 0%, transparent 65%);
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* Fixed floor keeps the layout identical to before on laptop/desktop;
+   scales up toward the cap only once the viewport has real space to
+   spare, which is what was leaving 1920px+ screens with ~740px of flat
+   empty background split across both gutters. Paragraph elements
+   (.hero-sub, .section-sub) keep their own max-width, so wider screens
+   give the grids more breathing room without stretching prose past a
+   comfortable line length. Uses 90% rather than 90vw deliberately — vw
+   units are based on the initial containing block and can include the
+   scrollbar's width in some browsers, while % is based on the parent's
+   actual content box; % avoids that mismatch entirely. */
+.container { max-width: clamp(1180px, 90%, 1480px); margin: 0 auto; padding: 0 24px; position: relative; z-index: 1; }
+
+h1, h2, h3, h4 { font-family: 'Inter', sans-serif; }
+
+/* ── NAV ── */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  padding: 16px 0;
+  background: rgba(5,8,16,0.85);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  overflow: hidden;
+}
+.nav-inner {
+  display: flex; align-items: center; justify-content: space-between;
+  max-width: clamp(1180px, 90%, 1480px); margin: 0 auto; padding: 0 24px;
+}
+.logo {
+  font-family: 'Inter', sans-serif;
+  font-size: 22px; font-weight: 800;
+  letter-spacing: 4px;
+  color: var(--amber);
+  text-decoration: none;
+}
+.logo span { color: rgba(245,158,11,0.4); font-weight: 400; font-size: 11px; display: block; letter-spacing: 2px; margin-top: -4px; }
+.nav-links { display: flex; align-items: center; gap: 32px; }
+.nav-links a { color: var(--muted); text-decoration: none; font-size: 14px; transition: color .2s; }
+.nav-links a:hover { color: var(--text); }
+.nav-cta {
+  background: var(--amber); color: #0A0F1E;
+  padding: 8px 20px; border-radius: 8px;
+  font-size: 14px; font-weight: 600;
+  text-decoration: none; transition: background .2s;
+}
+.nav-cta:hover { background: var(--amber-l); }
+
+/* ── HERO ── */
+.hero {
+  /* 100vh on mobile (especially iOS Safari) is measured against the
+     largest possible viewport, i.e. with the address bar collapsed —
+     taller than what's actually visible on load, which can push the
+     buttons below the fold. 100svh matches the viewport as currently
+     shown; browsers that don't support svh simply ignore that line and
+     keep the 100vh above. */
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex; align-items: center;
+  padding: 120px 0 80px;
+  position: relative;
+  overflow: hidden;
+}
+#antigravity-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+}
+.hero::before, .hero::after {
+  content: '';
+  position: absolute;
+  top: 50%; transform: translateY(-50%);
+  width: 520px; height: 720px;
+  border-radius: 50%;
+  filter: blur(110px);
+  pointer-events: none;
+  z-index: 0;
+}
+.hero::before {
+  left: -160px;
+  background: radial-gradient(circle, rgba(245,158,11,0.14), transparent 70%);
+}
+.hero::after {
+  right: -160px;
+  background: radial-gradient(circle, rgba(16,185,129,0.10), transparent 70%);
+}
+.hero-grid {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 64px; align-items: center;
+}
+.hero-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(245,158,11,0.1);
+  border: 1px solid rgba(245,158,11,0.25);
+  color: var(--amber); font-size: 12px; font-weight: 500;
+  padding: 6px 14px; border-radius: 100px;
+  margin-bottom: 24px; letter-spacing: 1px; text-transform: uppercase;
+}
+.hero-badge::before { content: '●'; font-size: 8px; animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+.hero h1 {
+  font-size: clamp(40px, 5vw, 64px);
+  font-weight: 800; line-height: 1.05;
+  letter-spacing: -1px;
+  margin-bottom: 24px;
+}
+.hero h1 em {
+  font-style: normal;
+  background: linear-gradient(135deg, var(--amber), var(--amber-l));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.hero-sub {
+  font-size: 18px; color: var(--muted);
+  line-height: 1.7; margin-bottom: 40px; max-width: 500px;
+}
+.hero-actions { display: flex; gap: 12px; flex-wrap: wrap; }
+.btn-primary {
+  background: var(--amber); color: #050810;
+  padding: 14px 28px; border-radius: 10px;
+  font-size: 15px; font-weight: 700;
+  text-decoration: none; transition: all .2s;
+  font-family: 'Inter', sans-serif;
+}
+.btn-primary:hover { background: var(--amber-l); transform: translateY(-1px); }
+.btn-ghost {
+  background: transparent; color: var(--text);
+  border: 1px solid var(--border);
+  padding: 14px 28px; border-radius: 10px;
+  font-size: 15px; font-weight: 500;
+  text-decoration: none; transition: all .2s;
+}
+.btn-ghost:hover { border-color: rgba(255,255,255,0.2); background: rgba(255,255,255,0.04); }
+
+/* Hero dashboard mock */
+.hero-visual {
+  position: relative;
+}
+.dashboard-mock {
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 40px 80px rgba(0,0,0,0.6), 0 0 0 1px var(--border);
+}
+.mock-bar {
+  background: var(--bg3); padding: 10px 16px;
+  display: flex; align-items: center; gap: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.mock-dot { width: 10px; height: 10px; border-radius: 50%; }
+.mock-body { padding: 20px; }
+.mock-stats { display: grid; grid-template-columns: repeat(3,1fr); gap: 10px; margin-bottom: 16px; }
+.mock-stat {
+  background: var(--bg3); border-radius: 10px;
+  padding: 12px; border: 1px solid var(--border);
+}
+.mock-stat-val { font-family: 'Inter', sans-serif; font-size: 22px; font-weight: 700; }
+.mock-stat-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.mock-chart {
+  background: var(--bg3); border-radius: 10px;
+  padding: 14px; height: 80px;
+  border: 1px solid var(--border);
+  display: flex; align-items: flex-end; gap: 4px;
+  margin-bottom: 16px;
+}
+.mock-bar-chart { flex: 1; border-radius: 3px 3px 0 0; transition: height .3s; }
+.mock-table { background: var(--bg3); border-radius: 10px; overflow: hidden; border: 1px solid var(--border); }
+.mock-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 12px; font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.mock-row:last-child { border-bottom: none; }
+.mock-online { width: 7px; height: 7px; border-radius: 50%; background: var(--green); flex-shrink: 0; }
+.mock-offline { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+
+/* ── STATS BAR ── */
+.stats-bar {
+  padding: 40px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+.stats-grid { display: grid; grid-template-columns: repeat(4,1fr); gap: 32px; }
+.stat-item { text-align: center; }
+.stat-val {
+  font-family: 'Inter', sans-serif;
+  font-size: 40px; font-weight: 800;
+  color: var(--amber);
+}
+.stat-lbl { font-size: 13px; color: var(--muted); margin-top: 4px; }
+
+/* ── SECTION TITLES ── */
+/* .section is reused for both Features and Plans — the fixed body::before
+   glow technically still sits behind these (it never actually leaves with
+   scroll), but card-heavy sections like these leave so little open gutter
+   that it reads as "no glow here." Dedicated accents per section, same
+   technique as the hero, guarantee real presence regardless of how much
+   content fills the middle. */
+.section { padding: 96px 0; position: relative; overflow: hidden; }
+.section::before, .section::after {
+  content: '';
+  position: absolute;
+  top: 45%; transform: translateY(-50%);
+  width: 460px; height: 620px;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none;
+  z-index: 0;
+}
+.section::before {
+  left: -220px;
+  background: radial-gradient(circle, rgba(245,158,11,0.09), transparent 70%);
+}
+.section::after {
+  right: -220px;
+  background: radial-gradient(circle, rgba(16,185,129,0.07), transparent 70%);
+}
+.section .container { position: relative; z-index: 1; }
+.section-label {
+  font-size: 12px; font-weight: 600;
+  color: var(--amber); letter-spacing: 3px;
+  text-transform: uppercase; margin-bottom: 16px;
+}
+.section-title {
+  font-size: clamp(32px, 4vw, 52px);
+  font-weight: 800; line-height: 1.1;
+  letter-spacing: -0.5px; margin-bottom: 20px;
+}
+.section-sub { font-size: 18px; color: var(--muted); max-width: 600px; }
+
+/* ── FEATURES ── */
+.features-grid {
+  display: grid; grid-template-columns: repeat(3,1fr);
+  gap: 20px; margin-top: 56px;
+}
+.feature-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 16px; padding: 28px;
+  transition: border-color .2s, transform .2s;
+}
+.feature-card:hover { border-color: rgba(245,158,11,0.3); transform: translateY(-2px); }
+.feature-icon {
+  width: 44px; height: 44px;
+  background: rgba(245,158,11,0.12); border-radius: 12px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px; margin-bottom: 16px;
+}
+.feature-card h3 { font-size: 17px; font-weight: 700; margin-bottom: 10px; }
+.feature-card p { font-size: 14px; color: var(--muted); line-height: 1.65; }
+
+/* ── PLANS ── */
+.plans-grid {
+  display: grid; grid-template-columns: repeat(4,1fr);
+  gap: 16px; margin-top: 56px; align-items: stretch;
+}
+.plan-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 20px; overflow: hidden;
+  transition: transform .2s, border-color .2s;
+  position: relative;
+  display: flex; flex-direction: column;
+}
+.plan-card:hover { transform: translateY(-4px); }
+.plan-card.featured {
+  border-color: var(--amber);
+  box-shadow: 0 0 40px rgba(245,158,11,0.12);
+}
+.plan-badge {
+  background: var(--amber); color: #050810;
+  font-size: 11px; font-weight: 700; letter-spacing: 1px;
+  text-transform: uppercase; text-align: center;
+  padding: 6px 0;
+}
+.plan-header {
+  padding: 28px 24px 20px;
+  height: 230px;
+  display: flex;
+  flex-direction: column;
+}
+.plan-name {
+  font-family: 'Inter', sans-serif;
+  font-size: 20px; font-weight: 800;
+  margin-bottom: 6px;
+}
+.plan-tagline {
+  font-size: 12px; color: var(--muted);
+  margin-bottom: 12px; line-height: 1.5;
+  flex-shrink: 0;
+}
+.plan-price { margin-bottom: 4px; }
+.plan-price .amount {
+  font-family: 'Inter', sans-serif;
+  font-size: 32px; font-weight: 800; line-height: 1.1;
+}
+.plan-price .period { font-size: 13px; color: var(--muted); }
+.plan-setup { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+.plan-devices {
+  font-size: 12px; color: var(--amber);
+  font-weight: 500; margin-top: auto;
+}
+.plan-features { padding: 0 24px 24px; border-top: 1px solid var(--border); margin-top: 0; flex: 1; }
+.plan-features h4 {
+  font-size: 11px; font-weight: 600; letter-spacing: 2px;
+  color: var(--muted); text-transform: uppercase;
+  padding: 16px 0 12px;
+}
+.plan-feat {
+  display: flex; align-items: flex-start; gap: 10px;
+  font-size: 13px; color: var(--muted);
+  margin-bottom: 10px; line-height: 1.4;
+}
+.plan-feat .ok { color: var(--green); flex-shrink: 0; font-size: 14px; }
+.plan-feat .no { color: var(--muted); flex-shrink: 0; opacity: .4; }
+.plan-cta {
+  display: block; margin: 0 24px 24px;
+  text-align: center; padding: 12px;
+  border-radius: 10px; font-size: 14px; font-weight: 600;
+  text-decoration: none; transition: all .2s;
+  font-family: 'Inter', sans-serif;
+}
+.plan-cta.amber { background: var(--amber); color: #050810; }
+.plan-cta.amber:hover { background: var(--amber-l); }
+.plan-cta.outline {
+  border: 1px solid var(--border); color: var(--text);
+}
+.plan-cta.outline:hover { border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.04); }
+
+/* ── COMPARATIVO ── */
+.comparison { margin-top: 56px; }
+.comp-table {
+  width: 100%; border-collapse: collapse;
+  background: var(--bg2); border-radius: 16px;
+  overflow: hidden; border: 1px solid var(--border);
+}
+.comp-table th {
+  padding: 14px 20px; font-size: 13px; font-weight: 700;
+  font-family: 'Inter', sans-serif; text-align: left;
+  background: var(--bg3); border-bottom: 1px solid var(--border);
+}
+.comp-table th:first-child { color: var(--muted); }
+.comp-table th.highlight { color: var(--amber); }
+.comp-table td {
+  padding: 13px 20px; font-size: 13px;
+  border-bottom: 1px solid var(--border); color: var(--muted);
+}
+.comp-table tr:last-child td { border-bottom: none; }
+.comp-table td:first-child { color: var(--text); font-weight: 500; }
+.comp-table td.highlight { color: var(--amber); font-weight: 600; }
+.comp-table tr:hover td { background: rgba(255,255,255,0.02); }
+.badge-green { color: var(--green); }
+.badge-red { color: var(--red); }
+.badge-muted { color: var(--muted); opacity: .6; }
+
+/* ── ROI ── */
+.roi-section { padding: 96px 0; }
+.roi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 64px; align-items: center; margin-top: 56px; }
+.roi-cards { display: flex; flex-direction: column; gap: 16px; }
+.roi-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 14px; padding: 24px;
+  display: flex; gap: 16px; align-items: flex-start;
+}
+.roi-icon {
+  width: 40px; height: 40px; flex-shrink: 0;
+  background: rgba(245,158,11,0.1); border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+}
+.roi-card h3 { font-size: 15px; font-weight: 700; margin-bottom: 6px; }
+.roi-card p { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.roi-number { font-size: 28px; font-weight: 800; color: var(--amber); font-family: 'Inter', sans-serif; }
+
+.breakeven-card {
+  background: linear-gradient(135deg, rgba(245,158,11,0.08), rgba(245,158,11,0.02));
+  border: 1px solid rgba(245,158,11,0.2);
+  border-radius: 20px; padding: 40px;
+}
+.breakeven-card h3 {
+  font-family: 'Inter', sans-serif;
+  font-size: 26px; font-weight: 800; margin-bottom: 24px;
+}
+.be-row {
+  display: flex; justify-content: space-between;
+  align-items: center; padding: 12px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  font-size: 14px;
+}
+.be-row:last-child { border-bottom: none; }
+.be-label { color: var(--muted); }
+.be-val { font-weight: 600; font-family: 'Inter', sans-serif; }
+.be-green { color: var(--green); }
+.be-amber { color: var(--amber); }
+.be-red { color: var(--red); }
+
+/* ── TESTIMONIAL / TRUST ── */
+.trust-section { padding: 80px 0; }
+.trust-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 20px; margin-top: 48px; }
+.trust-card {
+  background: var(--bg2); border: 1px solid var(--border);
+  border-radius: 16px; padding: 28px;
+}
+.trust-quote { font-size: 15px; color: var(--text); line-height: 1.7; margin-bottom: 20px; font-style: italic; }
+.trust-author { display: flex; align-items: center; gap: 12px; }
+.trust-avatar {
+  width: 40px; height: 40px; border-radius: 50%;
+  background: linear-gradient(135deg, var(--amber), var(--amber-d));
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 15px; color: #050810;
+  flex-shrink: 0;
+}
+.trust-name { font-size: 14px; font-weight: 600; }
+.trust-role { font-size: 12px; color: var(--muted); }
+
+/* ── FAQ ── */
+.faq-section { padding: 80px 0; position: relative; overflow: hidden; }
+.faq-section::before {
+  content: '';
+  position: absolute;
+  top: 50%; left: -220px; transform: translateY(-50%);
+  width: 460px; height: 600px;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none; z-index: 0;
+  background: radial-gradient(circle, rgba(245,158,11,0.08), transparent 70%);
+}
+.faq-section .container { position: relative; z-index: 1; }
+.faq-list { margin-top: 48px; max-width: 760px; }
+.faq-item {
+  border-bottom: 1px solid var(--border);
+  padding: 24px 0; cursor: pointer;
+}
+.faq-q {
+  font-family: 'Inter', sans-serif;
+  font-size: 17px; font-weight: 700;
+  display: flex; justify-content: space-between; align-items: center;
+  gap: 16px;
+}
+.faq-q .arrow { color: var(--amber); font-size: 20px; transition: transform .2s; flex-shrink: 0; }
+.faq-a {
+  font-size: 14px; color: var(--muted); line-height: 1.75;
+  max-height: 0; overflow: hidden; transition: max-height .3s, margin .3s;
+}
+.faq-item.open .faq-a { max-height: 200px; margin-top: 14px; }
+.faq-item.open .arrow { transform: rotate(45deg); }
+
+/* ── CTA FINAL ── */
+.cta-section {
+  padding: 96px 0;
+  text-align: center;
+  position: relative;
+}
+.cta-section::before {
+  content: '';
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse 70% 60% at 50% 50%, rgba(245,158,11,0.06), transparent 70%);
+}
+.cta-section .container { position: relative; z-index: 1; }
+.cta-section h2 {
+  font-size: clamp(36px, 5vw, 60px);
+  font-weight: 800; line-height: 1.05;
+  letter-spacing: -1px; margin-bottom: 20px;
+}
+.cta-section p { font-size: 18px; color: var(--muted); margin-bottom: 40px; }
+.cta-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+
+/* ── FOOTER ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 40px 0; color: var(--muted); font-size: 13px;
+}
+.footer-inner {
+  display: flex; justify-content: space-between;
+  align-items: center; flex-wrap: wrap; gap: 16px;
+}
+.footer-logo { font-family: 'Inter', sans-serif; font-weight: 800; letter-spacing: 3px; color: var(--amber); }
+.footer-links { display: flex; gap: 24px; }
+.footer-links a { color: var(--muted); text-decoration: none; }
+.footer-links a:hover { color: var(--text); }
+
+/* ── RESPONSIVE ── */
+@media (max-width: 1024px) {
+  .plans-grid { grid-template-columns: repeat(2,1fr); }
+  .features-grid { grid-template-columns: repeat(2,1fr); }
+}
+@media (max-width: 768px) {
+  .hero { padding: 100px 0 56px; }
+  .nav-inner { padding: 0 16px; }
+  .logo { font-size: 18px; }
+  .nav-cta { padding: 8px 14px; font-size: 13px; }
+  .hero-grid, .roi-grid { grid-template-columns: 1fr; gap: 40px; }
+  .hero-visual { display: none; }
+  .stats-grid { grid-template-columns: repeat(2,1fr); }
+  .plans-grid { grid-template-columns: 1fr; }
+  .features-grid { grid-template-columns: 1fr; }
+  .trust-grid { grid-template-columns: 1fr; }
+  .nav-links { display: none; }
+  .comp-table { display: block; overflow-x: auto; }
+  /* Centered text reads better than left-aligned once everything stacks
+     to a single column — left alignment made sense next to the dashboard
+     mockup on desktop, but with nothing beside it on mobile it just looks
+     like it's drifting to one side. */
+  .hero { text-align: center; }
+  .hero-sub { margin-left: auto; margin-right: auto; }
+  .hero-actions { justify-content: center; }
+  .section-label, .section-title, .section-sub { text-align: center; }
+  .section-sub { margin-left: auto; margin-right: auto; }
+  .footer-inner { justify-content: center; text-align: center; }
+  /* The side-glow blobs exist to fill empty desktop gutters that simply
+     don't exist on a narrow screen — there's no gutter to fill, and their
+     large fixed pixel size (460-520px, anchored with negative left/right
+     offsets) is exactly the kind of thing that risks tripping a mobile
+     rendering edge case around overflow clipping. Removing them outright
+     on mobile is the correct design call here, not just a workaround. */
+  .hero::before, .hero::after,
+  .section::before, .section::after,
+  .faq-section::before { display: none; }
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a href="#" class="logo">SPEKTR<span>RMM Platform</span></a>
+    <div class="nav-links">
+      <a href="#features" data-i18n="navFeatures">Funcionalidades</a>
+      <a href="#plans" data-i18n="navPlans">Planos</a>
+      <a href="#faq" data-i18n="navFaq">FAQ</a>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <!-- Language Selector -->
+      <div style="position:relative;">
+        <select id="langSelect" aria-label="Idioma" style="background:#0A0F1E;color:#E2E8F0;border:1px solid rgba(255,255,255,0.15);padding:7px 10px;border-radius:8px;font-size:12px;cursor:pointer;outline:none;font-weight:600;font-family:'Inter',sans-serif;">
+          <option value="pt">🇧🇷 PT</option>
+          <option value="en">🇺🇸 EN</option>
+          <option value="es">🇪🇸 ES</option>
+        </select>
+      </div>
+
+      <!-- Currency Selector -->
+      <div style="position:relative;">
+        <select id="currSelect" aria-label="Moeda" style="background:#0A0F1E;color:#F59E0B;border:1px solid rgba(245,158,11,0.3);padding:7px 10px;border-radius:8px;font-size:12px;cursor:pointer;outline:none;font-weight:700;font-family:'Inter',sans-serif;">
+          <option value="BRL">R$ BRL</option>
+          <option value="USD">$ USD</option>
+          <option value="EUR">€ EUR</option>
+        </select>
+      </div>
+
+      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta" data-i18n="navContact">Falar com especialista</a>
+      <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta" style="background:#0E2E9B;color:#ffffff;border-color:#0E2E9B;" data-i18n="navLogin">Acessar Plataforma</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="hero">
+  <!-- Interactive Antigravity Particle & Wave Canvas -->
+  <canvas id="antigravity-canvas"></canvas>
+  <div class="container">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-badge" data-i18n="heroBadge">🚀 Plataforma RMM Proprietária</div>
+        <h1 data-i18n="heroTitle">Inteligência preditiva para sua <em>infraestrutura de TI</em></h1>
+        <p class="hero-sub" data-i18n="heroSub">Monitore, controle e antecipe falhas em todo o seu parque tecnológico. Custo fixo. Dados soberanos. IA que age antes do problema acontecer.</p>
+        <div class="hero-actions">
+          <a href="mailto:contato@objetivaatacadista.com.br" class="btn-primary" data-i18n="heroDemo">Solicitar demonstração</a>
+          <a href="#plans" class="btn-ghost" data-i18n="heroSeePlans">Ver planos e preços</a>
+        </div>
+      </div>
+      <div class="hero-visual">
+        <div class="dashboard-mock">
+          <div class="mock-bar">
+            <div class="mock-dot" style="background:#ef4444"></div>
+            <div class="mock-dot" style="background:#f59e0b"></div>
+            <div class="mock-dot" style="background:#10b981"></div>
+            <span style="font-size:11px;color:#475569;margin-left:8px;font-family:'Inter',sans-serif">Spektr RMM — Painel Principal</span>
+          </div>
+          <div class="mock-body">
+            <div class="mock-stats">
+              <div class="mock-stat">
+                <div class="mock-stat-val" style="color:#10b981">12</div>
+                <div class="mock-stat-lbl">Online</div>
+              </div>
+              <div class="mock-stat">
+                <div class="mock-stat-val" style="color:#f59e0b">2</div>
+                <div class="mock-stat-lbl">Alertas</div>
+              </div>
+              <div class="mock-stat">
+                <div class="mock-stat-val" style="color:#94a3b8">1</div>
+                <div class="mock-stat-lbl">Offline</div>
+              </div>
+            </div>
+            <div class="mock-chart">
+              <div class="mock-bar-chart" style="height:30%;background:rgba(245,158,11,0.3)"></div>
+              <div class="mock-bar-chart" style="height:55%;background:rgba(245,158,11,0.4)"></div>
+              <div class="mock-bar-chart" style="height:40%;background:rgba(245,158,11,0.3)"></div>
+              <div class="mock-bar-chart" style="height:70%;background:rgba(245,158,11,0.6)"></div>
+              <div class="mock-bar-chart" style="height:50%;background:rgba(245,158,11,0.4)"></div>
+              <div class="mock-bar-chart" style="height:35%;background:rgba(245,158,11,0.3)"></div>
+              <div class="mock-bar-chart" style="height:60%;background:rgba(245,158,11,0.5)"></div>
+              <div class="mock-bar-chart" style="height:45%;background:rgba(245,158,11,0.35)"></div>
+              <div class="mock-bar-chart" style="height:80%;background:rgba(245,158,11,0.7)"></div>
+              <div class="mock-bar-chart" style="height:55%;background:rgba(245,158,11,0.45)"></div>
+            </div>
+            <div class="mock-table">
+              <div class="mock-row"><div class="mock-online"></div><span style="color:#e2e8f0;flex:1">MT-SERVER-01</span><span style="color:#94a3b8">AMD Ryzen 5 — 32GB</span></div>
+              <div class="mock-row"><div class="mock-online"></div><span style="color:#e2e8f0;flex:1">MT-PLANEJ-03</span><span style="color:#94a3b8">Intel Core i5 — 16GB</span></div>
+              <div class="mock-row"><div class="mock-online"></div><span style="color:#f59e0b;flex:1">MT-ADM-07</span><span style="color:#f59e0b;font-size:11px">⚠ Disco 91%</span></div>
+              <div class="mock-row"><div class="mock-offline"></div><span style="color:#475569;flex:1">MT-RH-02</span><span style="color:#475569">Offline 2h</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+
+<!-- FEATURES -->
+<section class="section" id="features">
+  <div class="container">
+    <div class="section-label">Funcionalidades</div>
+    <h2 class="section-title">Tudo que seu TI precisa,<br>em uma única plataforma</h2>
+    <p class="section-sub">Do inventário à IA preditiva, o Spektr RMM entrega visibilidade total, controle remoto e inteligência proativa.</p>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon">🖥️</div>
+        <h3>Inventário Completo</h3>
+        <p>Hardware e software de cada máquina: CPU, RAM com tipo DDR, discos (SSD/HDD/NVMe), GPU, rede, áudio, impressoras e mais de 146 programas instalados.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">📡</div>
+        <h3>Telemetria em Tempo Real</h3>
+        <p>CPU, RAM, tráfego de rede e I/O de disco atualizados a cada 60 segundos via WebSocket. Gráficos históricos para análise de tendências.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🤖</div>
+        <h3>IA Preditiva de Falhas</h3>
+        <p>Motor autônomo (Claude/Gemini) analisa temperatura, desgaste de disco e padrões de uso para prever falhas antes de acontecerem.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔒</div>
+        <h3>Controle de USB</h3>
+        <p>Bloqueie e desbloqueie portas USB remotamente em qualquer máquina do parque com um clique, via comando WebSocket instantâneo.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🛡️</div>
+        <h3>Audit Trail Imutável</h3>
+        <p>Toda ação administrativa registrada com hash de integridade SHA-256. Conformidade LGPD garantida com trilha inviolável de auditoria.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔑</div>
+        <h3>Hash de Hardware</h3>
+        <p>Alerta imediato se qualquer componente for trocado sem autorização. BIOS, placa-mãe, CPU, RAM e discos monitorados por fingerprint único.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">📊</div>
+        <h3>Políticas de Automação</h3>
+        <p>Crie regras de alerta, bloqueios automáticos e scripts agendados por grupo de máquinas. Motor de execução silenciosa sem intervenção do usuário.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">🌐</div>
+        <h3>Multi-tenant para MSPs</h3>
+        <p>Gerencie múltiplos clientes de um único painel com ambientes isolados. White-label completo com identidade visual do seu MSP.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon">⚡</div>
+        <h3>Agente Leve em Go</h3>
+        <p>Binário único de menos de 10MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PLANS -->
+<section class="section" id="plans" style="padding-top:0">
+  <div class="container">
+    <div class="section-label">Planos e Preços</div>
+    <h2 class="section-title">Visibilidade. Controle. Inteligência.</h2>
+    <p class="section-sub">Quatro planos com progressão clara de valor. Comece no Básico e escale conforme o seu parque cresce.</p>
+    <div class="plans-grid">
+
+      <!-- Básico -->
+      <div class="plan-card">
+        <div class="plan-header">
+          <div class="plan-name" data-i18n="planBasicName">Básico</div>
+          <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa. O plano de entrada ideal.</div>
+          <div class="plan-price"><span class="amount" id="price-basic">R$1.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
+          <div class="plan-setup" id="setup-basic">+ R$2.500 setup único</div>
+          <div class="plan-devices" data-i18n="planBasicDevices">📦 Até 100 máquinas</div>
+        </div>
+        <div class="plan-features">
+          <h4 data-i18n="planIncluded">Incluído</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f1">Agente instalado em até 100 máquinas</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f2">Inventário completo de hardware e software</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f3">Telemetria básica: CPU, RAM e disco</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f4">Dashboard web responsivo com 2FA</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f5">Alertas por e-mail (disco crítico, CPU, offline)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f6">Retenção de 30 dias de histórico</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f7">Relatório mensal de saúde em PDF</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f8">Suporte por e-mail em até 24h</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoRdp">Acesso remoto</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoAi">IA preditiva</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoUsb">Bloqueio de USB</span></div>
+        </div>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Básico" class="plan-cta outline" data-i18n="ctaStart">Começar agora</a>
+      </div>
+
+      <!-- Intermediário (featured) -->
+      <div class="plan-card featured">
+        <div class="plan-badge" data-i18n="badgeFeatured">⭐ MAIS ESCOLHIDO</div>
+        <div class="plan-header">
+          <div class="plan-name" data-i18n="planInterName">Intermediário</div>
+          <div class="plan-tagline" data-i18n="planInterTagline">Controle total. O plano que elimina deslocamentos.</div>
+          <div class="plan-price"><span class="amount" id="price-intermediate">R$2.400</span><span class="period" data-i18n="planPeriod">/mês</span></div>
+          <div class="plan-setup" id="setup-intermediate">+ R$4.500 setup único</div>
+          <div class="plan-devices" data-i18n="planInterDevices">📦 Até 200 máquinas</div>
+        </div>
+        <div class="plan-features">
+          <h4 data-i18n="planInterPlus">Tudo do Básico, mais:</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRdp">Acesso remoto ativo e passivo</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fUsb">Bloqueio e rastreamento de USB</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fDeploy">Deploy silencioso de softwares</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fGeo">Geolocalização híbrida (IP + GPS)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fAudit">Trilha de auditoria imutável LGPD</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fPatch">Patch Management (Windows Update)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fScripts">Motor de scripts remotos (PowerShell)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSec">Status de Antivírus e BitLocker</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRet90">Retenção de 90 dias de histórico</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSup8h">Suporte por chat em até 8h</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoAi">IA preditiva</span></div>
+        </div>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Intermediário" class="plan-cta amber" data-i18n="ctaProp">Solicitar proposta</a>
+      </div>
+
+      <!-- Premium -->
+      <div class="plan-card">
+        <div class="plan-header">
+          <div class="plan-name" data-i18n="planPremName">Premium</div>
+          <div class="plan-tagline" data-i18n="planPremTagline">Inteligência preditiva. Falhas antecipadas.</div>
+          <div class="plan-price"><span class="amount" id="price-premium">R$4.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
+          <div class="plan-setup" id="setup-premium">+ R$7.000 setup único</div>
+          <div class="plan-devices" data-i18n="planPremDevices">📦 Até 300 dispositivos</div>
+        </div>
+        <div class="plan-features">
+          <h4 data-i18n="planPremPlus">Tudo do Intermediário, mais:</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fAi">IA preditiva de falha de hardware</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fHash">Hash profundo de hardware</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRet10tb">Retenção histórica de 10TB local</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRepXls">Relatórios executivos XLSX/PDF</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fLgpd">Conformidade LGPD automatizada</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fOnboard">Onboarding presencial (até 1 dia)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fCustom">Customizações sob demanda</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fRoadmap">Acesso ao roadmap e priorização</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSla4h">SLA de suporte em até 4 horas</span></div>
+        </div>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Premium" class="plan-cta outline" data-i18n="ctaProp">Solicitar proposta</a>
+      </div>
+
+      <!-- Empresarial -->
+      <div class="plan-card">
+        <div class="plan-header">
+          <div class="plan-name" data-i18n="planEmpName">Empresarial</div>
+          <div class="plan-tagline" data-i18n="planEmpTagline">Grandes operações. Totalmente customizado.</div>
+          <div class="plan-price"><span class="amount" id="price-enterprise" style="font-size:22px" data-i18n="planEmpPrice">Sob consulta</span></div>
+          <div class="plan-setup" id="setup-enterprise" data-i18n="planEmpSetup">Setup sob consulta</div>
+          <div class="plan-devices" data-i18n="planEmpDevices">📦 Ilimitado — MSPs e corporações</div>
+        </div>
+        <div class="plan-features">
+          <h4 data-i18n="planEmpPlus">Tudo do Premium, mais:</h4>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fMulti">Multi-tenant (múltiplas filiais/CNPJs)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fWhite">White-label completo</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fOnPrem">Instalação on-premise</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSso">SSO Corporativo (Azure AD, Okta, SAML)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fItsm">Integrações ITSM (ServiceNow, JIRA)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fModCustom">Módulos customizados sob medida</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fSla1h">Suporte dedicado 24/7 — SLA 1h</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fMgr">Gerente de conta exclusivo</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fIso">ISO 27001 / SOC 2</span></div>
+        </div>
+        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Empresarial" class="plan-cta amber" data-i18n="ctaExpert">Falar com especialista</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+
+
+
+
+<!-- FAQ -->
+<section class="faq-section" id="faq">
+  <div class="container">
+    <div class="section-label">Dúvidas frequentes</div>
+    <h2 class="section-title">Perguntas e respostas</h2>
+    <div class="faq-list">
+      <div class="faq-item">
+        <div class="faq-q">O agente impacta a performance das máquinas monitoradas?<span class="arrow">+</span></div>
+        <div class="faq-a">Não. O agente Spektr é desenvolvido em Go e compilado como binário único de menos de 10MB. O consumo de CPU é inferior a 0,1% e de RAM inferior a 30MB. Ele opera em segundo plano de forma completamente transparente para o usuário.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Os dados ficam na nuvem de terceiros?<span class="arrow">+</span></div>
+        <div class="faq-a">Não. O Spektr RMM opera com soberania total de dados. Toda a infraestrutura é implantada no ambiente do cliente (on-premise) ou em servidores dedicados sob controle exclusivo da sua empresa. Nenhum dado de inventário ou telemetria trafega por plataformas de terceiros.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Como funciona o setup inicial?<span class="arrow">+</span></div>
+        <div class="faq-a">O setup inclui instalação e configuração do agente em todas as máquinas do cliente, configuração do ambiente de monitoramento, treinamento do gestor de TI (até 2 horas remotas), primeiros 30 dias com suporte prioritário e documentação interna de uso.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Posso migrar de plano depois?<span class="arrow">+</span></div>
+        <div class="faq-a">Sim. A migração entre planos é simples e o histórico de dados é preservado integralmente. Recomendamos aguardar pelo menos 60 dias no plano atual antes de considerar o upgrade — esse é o tempo necessário para extrair valor completo das funcionalidades contratadas.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">O plano Empresarial suporta múltiplos CNPJs?<span class="arrow">+</span></div>
+        <div class="faq-a">Sim. O Plano Empresarial inclui multi-tenant nativo com isolamento completo de ambientes na camada de banco de dados. Cada CNPJ ou filial tem suas próprias políticas, usuários e dados — gerenciados a partir de um único painel administrativo global.</div>
+      </div>
+      <div class="faq-item">
+        <div class="faq-q">Há desconto para contratos anuais?<span class="arrow">+</span></div>
+        <div class="faq-a">Sim. Contratos anuais têm desconto de 10% sobre a mensalidade e simplificam o faturamento para uma única nota fiscal anual. Isso representa uma economia adicional de R$1.440/ano no Plano Básico e R$2.880/ano no Intermediário.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CTA FINAL -->
+<section class="cta-section">
+  <div class="container">
+    <h2>Pronto para transformar<br>seu TI em <em style="background:linear-gradient(135deg,#F59E0B,#FCD34D);-webkit-background-clip:text;-webkit-text-fill-color:transparent">ativo estratégico</em>?</h2>
+    <p>Solicite uma demonstração gratuita. Mostramos o Spektr rodando no seu próprio parque em menos de 1 hora.</p>
+    <div class="cta-actions">
+      <a href="mailto:contato@objetivaatacadista.com.br?subject=Solicitação de Demonstração" class="btn-primary">Agendar demonstração gratuita</a>
+      <a href="#plans" class="btn-ghost">Ver planos e preços</a>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <div class="footer-inner">
+      <div>
+        <div class="footer-logo">SPEKTR</div>
+        <div style="font-size:12px;margin-top:4px">Plataforma RMM Proprietária</div>
+      </div>
+      <div class="footer-links">
+        <a href="#features">Funcionalidades</a>
+        <a href="#plans">Planos</a>
+        
+        <a href="mailto:contato@objetivaatacadista.com.br">contato@objetivaatacadista.com.br</a>
+      </div>
+      <div>© 2026 Spektr RMM. Todos os direitos reservados.</div>
+    </div>
+  </div>
+</footer>
+
+<script>
+// ── 1. ANTIGRAVITY INTERACTIVE WAVE & POINT PARTICLES ──────────────────────
+(function initAntigravityHeroCanvas() {
+  const canvas = document.getElementById('antigravity-canvas');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let width = 0, height = 0;
+  let particles = [];
+  const mouse = { x: -2000, y: -2000, radius: 170, active: false };
+
+  // Paleta oficial Objetiva Atacadista & Spektr
+  const colors = [
+    '#0E2E9B', // Azul Sólido Marca
+    '#00965E', // Verde Operacional
+    '#F59E0B', // Âmbar Dourado
+    '#3B82F6', // Azul Tecnologia
+    '#F2F5FF', // Cinza Claro
+    '#60A5FA', // Azul Suave
+  ];
+
+  function resize() {
+    const hero = canvas.parentElement;
+    if (!hero) return;
+    const rect = hero.getBoundingClientRect();
+    width = rect.width;
+    height = rect.height;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    ctx.resetTransform();
+    ctx.scale(dpr, dpr);
+    createParticles(width, height);
+  }
+
+  function createParticles(w, h) {
+    particles = [];
+    const count = Math.min(Math.floor(w / 9), 160);
+    for (let i = 0; i < count; i++) {
+      const baseX = Math.random() * w;
+      const baseY = Math.random() * h;
+      const size = Math.random() * 3.4 + 1.6;
+      const isPill = Math.random() > 0.55;
+      particles.push({
+        x: baseX,
+        y: baseY,
+        originX: baseX,
+        originY: baseY,
+        size: size,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        isPill: isPill,
+        pillAngle: Math.random() * Math.PI,
+        alpha: Math.random() * 0.65 + 0.35,
+        waveOffset: Math.random() * Math.PI * 2,
+        waveSpeed: 0.015 + Math.random() * 0.025,
+      });
+    }
+  }
+
+  window.addEventListener('resize', resize);
+  const hero = canvas.parentElement;
+  if (hero) {
+    hero.addEventListener('mousemove', (e) => {
+      const rect = hero.getBoundingClientRect();
+      mouse.x = e.clientX - rect.left;
+      mouse.y = e.clientY - rect.top;
+      mouse.active = true;
+    });
+    hero.addEventListener('mouseleave', () => {
+      mouse.active = false;
+      mouse.x = -2000;
+      mouse.y = -2000;
+    });
+  }
+
+  let time = 0;
+  function animate() {
+    time += 0.035;
+    ctx.clearRect(0, 0, width, height);
+
+    for (let i = 0; i < particles.length; i++) {
+      const p = particles[i];
+
+      // Ondulação suave contínua estilo onda
+      const waveX = Math.cos(time * p.waveSpeed + p.waveOffset) * 14;
+      const waveY = Math.sin(time * p.waveSpeed + p.waveOffset) * 14;
+      const targetX = p.originX + waveX;
+      const targetY = p.originY + waveY;
+
+      // Reação física de onda/repulsão ao passar o mouse
+      if (mouse.active) {
+        const dx = mouse.x - p.x;
+        const dy = mouse.y - p.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < mouse.radius && dist > 0) {
+          const force = (1 - dist / mouse.radius) * 45;
+          const angle = Math.atan2(dy, dx);
+          p.x -= Math.cos(angle) * force;
+          p.y -= Math.sin(angle) * force;
+        }
+      }
+
+      // Retorno elástico para a posição da onda
+      p.x += (targetX - p.x) * 0.07;
+      p.y += (targetY - p.y) * 0.07;
+
+      // Desenho do ponto/cápsula
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.globalAlpha = p.alpha;
+      ctx.fillStyle = p.color;
+
+      if (p.isPill) {
+        ctx.rotate(p.pillAngle + Math.sin(time + i) * 0.15);
+        ctx.beginPath();
+        const pw = p.size * 2.6;
+        const ph = p.size * 1.2;
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(-pw / 2, -ph / 2, pw, ph, ph / 2);
+        } else {
+          ctx.rect(-pw / 2, -ph / 2, pw, ph);
+        }
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(0, 0, p.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Linhas de constelação fluida entre pontos próximos
+      for (let j = i + 1; j < particles.length; j++) {
+        const p2 = particles[j];
+        const distSq = (p.x - p2.x) * (p.x - p2.x) + (p.y - p2.y) * (p.y - p2.y);
+        if (distSq < 4225) { // < 65px
+          const dist = Math.sqrt(distSq);
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p2.x, p2.y);
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = (1 - dist / 65) * 0.14;
+          ctx.lineWidth = 0.8;
+          ctx.stroke();
+        }
+      }
+    }
+
+    requestAnimationFrame(animate);
+  }
+
+  resize();
+  animate();
+})();
+
+// ── 2. DICIONÁRIO MULTILÍNGUE (i18n) & MULTI-MOEDA ──────────────────────────
+const I18N = {
+  pt: {
+    navFeatures: "Funcionalidades",
+    navPlans: "Planos",
+    navFaq: "FAQ",
+    navContact: "Falar com especialista",
+    navLogin: "Acessar Plataforma",
+    heroBadge: "🚀 Plataforma RMM Proprietária",
+    heroTitle: "Inteligência preditiva para sua <em>infraestrutura de TI</em>",
+    heroSub: "Monitore, controle e antecipe falhas em todo o seu parque tecnológico. Custo fixo. Dados soberanos. IA que age antes do problema acontecer.",
+    heroDemo: "Solicitar demonstração",
+    heroSeePlans: "Ver planos e preços",
+    planPeriod: "/mês",
+    planIncluded: "Incluído",
+    planBasicName: "Básico",
+    planBasicTagline: "Visibilidade completa. O plano de entrada ideal.",
+    planBasicDevices: "📦 Até 100 máquinas",
+    planInterName: "Intermediário",
+    planInterTagline: "Controle total. O plano que elimina deslocamentos.",
+    planInterDevices: "📦 Até 200 máquinas",
+    planInterPlus: "Tudo do Básico, mais:",
+    planPremName: "Premium",
+    planPremTagline: "Inteligência preditiva. Falhas antecipadas.",
+    planPremDevices: "📦 Até 300 dispositivos",
+    planPremPlus: "Tudo do Intermediário, mais:",
+    planEmpName: "Empresarial",
+    planEmpTagline: "Grandes operações. Totalmente customizado.",
+    planEmpDevices: "📦 Ilimitado — MSPs e corporações",
+    planEmpPrice: "Sob consulta",
+    planEmpSetup: "Setup sob consulta",
+    planEmpPlus: "Tudo do Premium, mais:",
+    badgeFeatured: "⭐ MAIS ESCOLHIDO",
+    ctaStart: "Começar agora",
+    ctaProp: "Solicitar proposta",
+    ctaExpert: "Falar com especialista",
+    f1: "Agente instalado em até 100 máquinas",
+    f2: "Inventário completo de hardware e software",
+    f3: "Telemetria básica: CPU, RAM e disco",
+    f4: "Dashboard web responsivo com 2FA",
+    f5: "Alertas por e-mail (disco crítico, CPU, offline)",
+    f6: "Retenção de 30 dias de histórico",
+    f7: "Relatório mensal de saúde em PDF",
+    f8: "Suporte por e-mail em até 24h",
+    fNoRdp: "Acesso remoto",
+    fNoAi: "IA preditiva",
+    fNoUsb: "Bloqueio de USB",
+    fRdp: "Acesso remoto ativo e passivo",
+    fUsb: "Bloqueio e rastreamento de USB",
+    fDeploy: "Deploy silencioso de softwares",
+    fGeo: "Geolocalização híbrida (IP + GPS)",
+    fAudit: "Trilha de auditoria imutável LGPD",
+    fPatch: "Patch Management (Windows Update)",
+    fScripts: "Motor de scripts remotos (PowerShell)",
+    fSec: "Status de Antivírus e BitLocker",
+    fRet90: "Retenção de 90 dias de histórico",
+    fSup8h: "Suporte por chat em até 8h",
+    fAi: "IA preditiva de falha de hardware",
+    fHash: "Hash profundo de hardware",
+    fRet10tb: "Retenção histórica de 10TB local",
+    fRepXls: "Relatórios executivos XLSX/PDF",
+    fLgpd: "Conformidade LGPD automatizada",
+    fOnboard: "Onboarding presencial (até 1 dia)",
+    fCustom: "Customizações sob demanda",
+    fRoadmap: "Acesso ao roadmap e priorização",
+    fSla4h: "SLA de suporte em até 4 horas",
+    fMulti: "Multi-tenant (múltiplas filiais/CNPJs)",
+    fWhite: "White-label completo",
+    fOnPrem: "Instalação on-premise",
+    fSso: "SSO Corporativo (Azure AD, Okta, SAML)",
+    fItsm: "Integrações ITSM (ServiceNow, JIRA)",
+    fModCustom: "Módulos customizados sob medida",
+    fSla1h: "Suporte dedicado 24/7 — SLA 1h",
+    fMgr: "Gerente de conta exclusivo",
+    fIso: "ISO 27001 / SOC 2",
+  },
+  en: {
+    navFeatures: "Features",
+    navPlans: "Pricing",
+    navFaq: "FAQ",
+    navContact: "Talk to an Expert",
+    navLogin: "Access Platform",
+    heroBadge: "🚀 Proprietary RMM Platform",
+    heroTitle: "Predictive intelligence for your <em>IT infrastructure</em>",
+    heroSub: "Monitor, control, and prevent failures across your device fleet. Fixed cost. Sovereign data. Autonomous AI acting ahead of incidents.",
+    heroDemo: "Request Demo",
+    heroSeePlans: "View Plans & Pricing",
+    planPeriod: "/mo",
+    planIncluded: "Included",
+    planBasicName: "Basic",
+    planBasicTagline: "Full visibility. The ideal starter tier.",
+    planBasicDevices: "📦 Up to 100 endpoints",
+    planInterName: "Intermediate",
+    planInterTagline: "Total control. Eliminates on-site dispatches.",
+    planInterDevices: "📦 Up to 200 endpoints",
+    planInterPlus: "Everything in Basic, plus:",
+    planPremName: "Premium",
+    planPremTagline: "Predictive intelligence. Anticipated failures.",
+    planPremDevices: "📦 Up to 300 devices",
+    planPremPlus: "Everything in Intermediate, plus:",
+    planEmpName: "Enterprise",
+    planEmpTagline: "High-scale operations. Fully customized.",
+    planEmpDevices: "📦 Unlimited — MSPs & Enterprises",
+    planEmpPrice: "Custom Quote",
+    planEmpSetup: "Setup upon request",
+    planEmpPlus: "Everything in Premium, plus:",
+    badgeFeatured: "⭐ MOST POPULAR",
+    ctaStart: "Get started",
+    ctaProp: "Request proposal",
+    ctaExpert: "Talk to an expert",
+    f1: "Agent deployed on up to 100 devices",
+    f2: "Complete hardware & software inventory",
+    f3: "Core telemetry: CPU, RAM and disk",
+    f4: "Responsive web dashboard with 2FA",
+    f5: "Email alerts (critical disk, CPU, offline)",
+    f6: "30-day telemetry history retention",
+    f7: "Monthly health executive report (PDF)",
+    f8: "Email support within 24h",
+    fNoRdp: "Remote access",
+    fNoAi: "Predictive AI",
+    fNoUsb: "USB port blocking",
+    fRdp: "Active and passive visual remote access",
+    fUsb: "Remote USB locking & tracking",
+    fDeploy: "Silent remote software deployment",
+    fGeo: "Hybrid geolocation (IP + GPS)",
+    fAudit: "Immutable cryptographic audit trail",
+    fPatch: "Patch Management (Windows Update)",
+    fScripts: "Remote PowerShell execution engine",
+    fSec: "Antivirus & BitLocker security status",
+    fRet90: "90-day history retention",
+    fSup8h: "Live chat support within 8h",
+    fAi: "Predictive hardware failure AI",
+    fHash: "Deep hardware tamper-proof fingerprint",
+    fRet10tb: "Local telemetry storage archive (10TB)",
+    fRepXls: "Executive XLSX/PDF reports",
+    fLgpd: "Automated privacy & compliance audit",
+    fOnboard: "On-site onboarding (up to 1 day)",
+    fCustom: "On-demand custom engineering",
+    fRoadmap: "Direct access to product roadmap",
+    fSla4h: "Support SLA within 4 hours",
+    fMulti: "Multi-tenant architecture (isolated orgs)",
+    fWhite: "Full white-label branding",
+    fOnPrem: "On-premise air-gapped deployment",
+    fSso: "Enterprise SSO (Azure AD, Okta, SAML)",
+    fItsm: "ITSM Integrations (ServiceNow, Jira)",
+    fModCustom: "Custom-tailored software modules",
+    fSla1h: "Dedicated 24/7 support — 1h SLA",
+    fMgr: "Exclusive Account Executive",
+    fIso: "ISO 27001 / SOC 2 compliance",
+  },
+  es: {
+    navFeatures: "Funcionalidades",
+    navPlans: "Planes",
+    navFaq: "FAQ",
+    navContact: "Hablar con Especialista",
+    navLogin: "Acceder a Plataforma",
+    heroBadge: "🚀 Plataforma RMM Propietaria",
+    heroTitle: "Inteligencia predictiva para su <em>infraestructura de TI</em>",
+    heroSub: "Monitoree, controle y anticipe fallas en todo su parque de equipos. Costo fijo. Datos soberanos. IA autónoma que actúa antes del problema.",
+    heroDemo: "Solicitar demostración",
+    heroSeePlans: "Ver planes y precios",
+    planPeriod: "/mes",
+    planIncluded: "Incluido",
+    planBasicName: "Básico",
+    planBasicTagline: "Visibilidad completa. El plan de entrada ideal.",
+    planBasicDevices: "📦 Hasta 100 máquinas",
+    planInterName: "Intermedio",
+    planInterTagline: "Control total. Elimina desplazamientos físicos.",
+    planInterDevices: "📦 Hasta 200 máquinas",
+    planInterPlus: "Todo de Básico, más:",
+    planPremName: "Premium",
+    planPremTagline: "Inteligencia predictiva. Fallas anticipadas.",
+    planPremDevices: "📦 Hasta 300 dispositivos",
+    planPremPlus: "Todo de Intermedio, más:",
+    planEmpName: "Empresarial",
+    planEmpTagline: "Grandes operaciones. Totalmente personalizado.",
+    planEmpDevices: "📦 Ilimitado — MSPs y corporaciones",
+    planEmpPrice: "Bajo consulta",
+    planEmpSetup: "Setup bajo consulta",
+    planEmpPlus: "Todo de Premium, más:",
+    badgeFeatured: "⭐ MÁS ELEGIDO",
+    ctaStart: "Comenzar ahora",
+    ctaProp: "Solicitar propuesta",
+    ctaExpert: "Hablar con especialista",
+    f1: "Agente instalado en hasta 100 equipos",
+    f2: "Inventario exhaustivo de hardware y software",
+    f3: "Telemetría básica: CPU, RAM y disco",
+    f4: "Panel web responsive con autenticación 2FA",
+    f5: "Alertas por email (disco crítico, CPU, offline)",
+    f6: "Retención histórica de 30 días",
+    f7: "Reporte mensual ejecutivo en PDF",
+    f8: "Soporte por email en hasta 24h",
+    fNoRdp: "Acceso remoto",
+    fNoAi: "IA predictiva",
+    fNoUsb: "Bloqueo de USB",
+    fRdp: "Acceso remoto visual activo y pasivo",
+    fUsb: "Bloqueo y rastreo de puertos USB",
+    fDeploy: "Despliegue silencioso de aplicaciones",
+    fGeo: "Geolocalización híbrida (IP + GPS)",
+    fAudit: "Auditoría inmutable criptográfica",
+    fPatch: "Patch Management (Windows Update)",
+    fScripts: "Motor de scripts remotos (PowerShell)",
+    fSec: "Estado de Antivirus y cifrado BitLocker",
+    fRet90: "Retención histórica de 90 días",
+    fSup8h: "Soporte por chat en hasta 8h",
+    fAi: "IA predictiva de fallas de hardware",
+    fHash: "Huella digital inviolable de hardware",
+    fRet10tb: "Almacenamiento local de telemetría (10TB)",
+    fRepXls: "Reportes ejecutivos en XLSX y PDF",
+    fLgpd: "Auditoría automatizada de cumplimiento",
+    fOnboard: "Onboarding presencial (hasta 1 día)",
+    fCustom: "Desarrollo y ajustes bajo demanda",
+    fRoadmap: "Acceso directo a la hoja de ruta",
+    fSla4h: "SLA de soporte en hasta 4 horas",
+    fMulti: "Arquitectura multi-tenant para MSPs",
+    fWhite: "Marca blanca (white-label) completa",
+    fOnPrem: "Instalación en infraestructura on-premise",
+    fSso: "SSO Corporativo (Azure AD, Okta, SAML)",
+    fItsm: "Integraciones ITSM (ServiceNow, JIRA)",
+    fModCustom: "Módulos de software a medida",
+    fSla1h: "Soporte prioritario 24/7 — SLA 1h",
+    fMgr: "Gerente de cuenta dedicado",
+    fIso: "Cumplimiento ISO 27001 / SOC 2",
+  }
+};
+
+const CURRENCIES = {
+  BRL: {
+    symbol: "R$",
+    basic: { price: "R$1.200", setup: "+ R$2.500 setup único" },
+    intermediate: { price: "R$2.400", setup: "+ R$4.500 setup único" },
+    premium: { price: "R$4.200", setup: "+ R$7.000 setup único" },
+  },
+  USD: {
+    symbol: "$",
+    basic: { price: "$240", setup: "+ $500 one-time setup" },
+    intermediate: { price: "$480", setup: "+ $900 one-time setup" },
+    premium: { price: "$840", setup: "+ $1,400 one-time setup" },
+  },
+  EUR: {
+    symbol: "€",
+    basic: { price: "€220", setup: "+ €460 setup unique" },
+    intermediate: { price: "€440", setup: "+ €830 setup unique" },
+    premium: { price: "€770", setup: "+ €1,290 setup unique" },
+  }
+};
+
+function applyLanguage(lang) {
+  const dict = I18N[lang] || I18N.pt;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) {
+      el.innerHTML = dict[key];
+    }
+  });
+  localStorage.setItem('spektr_site_lang', lang);
+  document.documentElement.lang = lang === 'pt' ? 'pt-BR' : lang;
+}
+
+function applyCurrency(curr) {
+  const c = CURRENCIES[curr] || CURRENCIES.BRL;
+  const pB = document.getElementById('price-basic');
+  const sB = document.getElementById('setup-basic');
+  const pI = document.getElementById('price-intermediate');
+  const sI = document.getElementById('setup-intermediate');
+  const pP = document.getElementById('price-premium');
+  const sP = document.getElementById('setup-premium');
+
+  if (pB) pB.innerText = c.basic.price;
+  if (sB) sB.innerText = c.basic.setup;
+  if (pI) pI.innerText = c.intermediate.price;
+  if (sI) sI.innerText = c.intermediate.setup;
+  if (pP) pP.innerText = c.premium.price;
+  if (sP) sP.innerText = c.premium.setup;
+
+  localStorage.setItem('spektr_site_curr', curr);
+}
+
+// Detecção automática de localidade / timezone
+(function autoDetectLocale() {
+  const langSelect = document.getElementById('langSelect');
+  const currSelect = document.getElementById('currSelect');
+
+  let savedLang = localStorage.getItem('spektr_site_lang');
+  let savedCurr = localStorage.getItem('spektr_site_curr');
+
+  if (!savedLang) {
+    const navLang = (navigator.language || navigator.userLanguage || 'pt').toLowerCase();
+    if (navLang.startsWith('es')) savedLang = 'es';
+    else if (navLang.startsWith('en')) savedLang = 'en';
+    else savedLang = 'pt';
+  }
+
+  if (!savedCurr) {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+    if (tz.includes('Europe')) savedCurr = 'EUR';
+    else if (tz.includes('America/Sao_Paulo') || tz.includes('America/Cuiaba') || tz.includes('America/Manaus')) savedCurr = 'BRL';
+    else savedCurr = 'USD';
+  }
+
+  if (langSelect) {
+    langSelect.value = savedLang;
+    langSelect.addEventListener('change', (e) => applyLanguage(e.target.value));
+  }
+  if (currSelect) {
+    currSelect.value = savedCurr;
+    currSelect.addEventListener('change', (e) => applyCurrency(e.target.value));
+  }
+
+  applyLanguage(savedLang);
+  applyCurrency(savedCurr);
+})();
+
+// FAQ toggle
+document.querySelectorAll('.faq-item').forEach(item => {
+  item.querySelector('.faq-q').addEventListener('click', () => {
+    const isOpen = item.classList.contains('open');
+    document.querySelectorAll('.faq-item').forEach(i => i.classList.remove('open'));
+    if (!isOpen) item.classList.add('open');
+  });
+});
+
+// Smooth scroll for nav links
+document.querySelectorAll('a[href^="#"]').forEach(a => {
+  a.addEventListener('click', e => {
+    const target = document.querySelector(a.getAttribute('href'));
+    if (target) { e.preventDefault(); target.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
+});
+
+// Animate stats on scroll
+const observer = new IntersectionObserver(entries => {
+  entries.forEach(e => { if (e.isIntersecting) e.target.style.opacity = '1'; });
+}, { threshold: 0.1 });
+document.querySelectorAll('.stat-item, .feature-card, .plan-card, .roi-card').forEach(el => {
+  el.style.opacity = '0';
+  el.style.transition = 'opacity 0.5s ease';
+  observer.observe(el);
+});
+</script>
+</body>
+</html>
