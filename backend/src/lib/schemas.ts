@@ -13,7 +13,7 @@ export function validate<T extends z.ZodTypeAny>(schema: T, body: unknown): { da
 
 const optStr = z.string().trim().optional().nullable();
 const optNum = z.coerce.number().optional().nullable();
-const idList = z.array(z.string().min(1));
+const idList = z.array(z.string().min(1)).max(500);
 
 export const LoginSchema = z.object({
   email: z.string().trim().email('Email inválido'),
@@ -153,7 +153,7 @@ export const ScheduleCreateSchema = z.object({
   fixed_cron: optStr,
   target_type: z.string().trim().min(1),
   target_group_id: optStr,
-  target_machine_ids: z.array(z.string()).optional(),
+  target_machine_ids: z.array(z.string()).max(500).optional(),
 });
 export const UsbPolicyCreateSchema = z.object({
   name: z.string().trim().min(1),
@@ -178,7 +178,7 @@ export const PolicyCreateSchema = z.object({
 export const PatchJobCreateSchema = z.object({
   name: z.string().trim().min(1),
   machine_ids: idList.min(1),
-  kb_numbers: z.array(z.string().min(1)).min(1),
+  kb_numbers: z.array(z.string().min(1)).min(1).max(100),
 });
 export const RdpStartSchema = z.object({
   mode: optStr,

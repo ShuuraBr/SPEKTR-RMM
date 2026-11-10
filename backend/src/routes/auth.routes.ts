@@ -73,7 +73,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     } catch (err: any) {
       req.log.error(`[AUTH] Falha ao consultar banco no login: ${err.message}`);
       return reply.status(503).send({
-        error: `Falha na conexão com o banco de dados (${err.code ?? err.message}). Na Hostinger, verifique se DB_HOST=localhost nas variáveis de ambiente.`
+        error: `Falha na conexão com o banco de dados (${err.code ?? err.message}). Verifique a conectividade com o banco de dados.`
       });
     }
     if (!users.length) return reply.status(401).send({ error: 'Credenciais inválidas' });
