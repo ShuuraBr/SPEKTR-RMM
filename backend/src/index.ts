@@ -350,6 +350,22 @@ async function main() {
           case 'telemetry':
             await saveTelemetry(machineId, msg.payload);
             break;
+          case 'batch_telemetry': {
+            const events = Array.isArray(msg.payload) ? msg.payload : [];
+            app.log.info(`[STORE_AND_FORWARD] ${machineId} descarregou ${events.length} eventos represados`);
+            for (const ev of events) {
+              try {
+                if (ev.type === 'telemetry') {
+                  await saveTelemetry(machineId, ev.payload);
+                } else if (ev.type === 'inventory') {
+                  await saveInventory(machineId, ev.payload, clientId, app.log);
+                }
+              } catch (e) {
+                app.log.error(`[STORE_AND_FORWARD] Erro ao processar evento offline: ${e}`);
+              }
+            }
+            break;
+          }
           case 'debug_heartbeat':
             await db.execute('UPDATE machines SET debug_heartbeat=? WHERE id=?', [JSON.stringify(msg.payload), machineId]);
             break;
