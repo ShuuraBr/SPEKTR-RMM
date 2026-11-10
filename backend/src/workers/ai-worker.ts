@@ -122,9 +122,10 @@ Each object must have EXACTLY these fields:
 
 export class AIPredictiveWorker {
   private job:       CronJob;
-  private genAI:     GoogleGenerativeAI;
-  private model:     GenerativeModel;
+  private genAI?:    GoogleGenerativeAI;
+  private model?:    GenerativeModel;
   private isRunning: boolean = false;
+  private hasGemini: boolean = false;
 
   // gemini-1.5-flash → fastest + cheapest (similar to Claude Haiku)
   // gemini-1.5-pro   → higher quality for complex analysis
@@ -132,15 +133,22 @@ export class AIPredictiveWorker {
   private readonly MODEL = process.env.AI_MODEL ?? 'gemini-1.5-flash-latest';
 
   constructor() {
-    this.genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
-    this.model = this.genAI.getGenerativeModel({
-      model:             this.MODEL,
-      systemInstruction: SYSTEM_PROMPT,
-      generationConfig: {
-        responseMimeType: 'application/json',
-        temperature:      0.1, // low temperature for deterministic JSON output
-      },
-    });
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        this.genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
+        this.model = this.genAI.getGenerativeModel({
+          model:             this.MODEL,
+          systemInstruction: SYSTEM_PROMPT,
+          generationConfig: {
+            responseMimeType: 'application/json',
+            temperature:      0.1,
+          },
+        });
+        this.hasGemini = true;
+      } catch (e) {
+        logger.warn('[AI] Falha ao instanciar Gemini SDK, operando em modo heurístico:', e);
+      }
+    }
 
     this.job = new CronJob(
       process.env.AI_CRON ?? '0 */6 * * *',
@@ -154,8 +162,8 @@ export class AIPredictiveWorker {
   start() {
     this.job.start();
     logger.info('AI Worker started', {
-      model:    this.MODEL,
-      provider: 'Google Gemini',
+      model:    this.hasGemini ? this.MODEL : 'Heuristic Engine',
+      provider: this.hasGemini ? 'Google Gemini' : 'Autonomous DevSecOps Heuristics',
       schedule: process.env.AI_CRON ?? '0 */6 * * *',
     });
     void this.safeRun();
@@ -248,7 +256,7 @@ export class AIPredictiveWorker {
       WHERE m.status = 'online'
         AND m.deleted_at IS NULL
       GROUP BY m.id, m.hostname, m.cpu_model
-      HAVING total_samples >= 5
+      HAVING total_samples >= 1
       ORDER BY avg_cpu_temp DESC, smart_wear_pct ASC
     `);
 
@@ -269,51 +277,122 @@ export class AIPredictiveWorker {
     })) as TelemetryBatch[];
   }
 
-  // ── GEMINI ANALYSIS ──────────────────────────────────────────────────────────
+  // ── GEMINI & HEURISTIC ANALYSIS ─────────────────────────────────────────────
+
+  private analyzeHeuristic(batches: TelemetryBatch[]): AIPrediction[] {
+    const predictions: AIPrediction[] = [];
+    for (const b of batches) {
+      if (b.avg_cpu_temp > 75 || b.max_cpu_temp > 85) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: b.max_cpu_temp > 90 ? 85 : 65,
+          component: 'thermal',
+          prediction: `Temperatura da CPU elevada (méd: ${b.avg_cpu_temp.toFixed(0)}°C, máx: ${b.max_cpu_temp.toFixed(0)}°C) em ${b.cpu_model || 'processador'}. Risco de throttling térmico ou ressecamento de pasta térmica.`,
+          estimated_days_to_failure: b.max_cpu_temp > 90 ? 15 : 45,
+          confidence: 'high',
+          recommended_action: 'Inspecionar fluxo de ar, ventoinhas e renovar pasta térmica do processador.',
+          priority: b.max_cpu_temp > 90 ? 'critical' : 'high',
+          raw_evidence: { avg_cpu_temp: b.avg_cpu_temp, max_cpu_temp: b.max_cpu_temp, cpu: b.cpu_model },
+        });
+      }
+
+      if (b.avg_ram_usage > 90) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 70,
+          component: 'ram',
+          prediction: `Consumo médio de memória em ${b.avg_ram_usage.toFixed(0)}%. Risco de esgotamento e crash de processos essenciais.`,
+          estimated_days_to_failure: 10,
+          confidence: 'high',
+          recommended_action: 'Identificar processos com consumo excessivo ou expandir a memória física.',
+          priority: 'high',
+          raw_evidence: { avg_ram_usage: b.avg_ram_usage },
+        });
+      }
+
+      if (b.smart_reallocated > 0 || b.read_errors > 0 || (b.smart_wear_pct > 0 && b.smart_wear_pct < 20)) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 90,
+          component: 'disk',
+          prediction: `Anomalia SMART detectada na unidade de armazenamento (${b.smart_reallocated} setores realocados, ${b.read_errors} erros de leitura).`,
+          estimated_days_to_failure: 7,
+          confidence: 'high',
+          recommended_action: 'Realizar backup imediato e providenciar a substituição da unidade de armazenamento.',
+          priority: 'critical',
+          raw_evidence: { smart_reallocated: b.smart_reallocated, read_errors: b.read_errors, wear_pct: b.smart_wear_pct },
+        });
+      } else if (b.avg_disk_usage > 90) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 60,
+          component: 'disk',
+          prediction: `Capacidade de armazenamento próxima do limite (${b.avg_disk_usage.toFixed(0)}% ocupado).`,
+          estimated_days_to_failure: 30,
+          confidence: 'medium',
+          recommended_action: 'Executar limpeza de arquivos temporários ou expandir volume.',
+          priority: 'medium',
+          raw_evidence: { avg_disk_usage: b.avg_disk_usage },
+        });
+      }
+    }
+    return predictions;
+  }
 
   private async analyzeChunk(
     batches: TelemetryBatch[],
   ): Promise<{ predictions: AIPrediction[]; tokens: number }> {
 
-    const prompt = `Analyze these ${batches.length} machines and return predictions as a JSON array:\n\n${JSON.stringify(batches, null, 2)}`;
-
-    const result   = await this.model.generateContent(prompt);
-    const response = result.response;
-    const raw      = response.text().trim();
-
-    // Token usage from Gemini
-    const usage       = response.usageMetadata;
-    const inputTokens  = usage?.promptTokenCount     ?? 0;
-    const outputTokens = usage?.candidatesTokenCount ?? 0;
-    const totalTokens  = inputTokens + outputTokens;
-
-    let predictions: AIPrediction[] = [];
-    try {
-      const clean  = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
-      const parsed = JSON.parse(clean);
-      predictions  = Array.isArray(parsed) ? parsed : (parsed.predictions ?? []);
-    } catch (e) {
-      logger.error('Failed to parse Gemini response', { raw: raw.slice(0, 200), err: e });
+    if (!this.model) {
+      logger.info(`[AI] Executando análise preditiva heurística para ${batches.length} máquinas`);
+      const hPreds = this.analyzeHeuristic(batches);
+      return { predictions: hPreds, tokens: 0 };
     }
 
-    // Validate and sanitize
-    predictions = predictions
-      .filter(p => p.machine_id && typeof p.risk_score === 'number')
-      .map(p => ({
-        ...p,
-        risk_score:                Math.max(0, Math.min(100, Math.round(p.risk_score))),
-        estimated_days_to_failure: p.estimated_days_to_failure ?? null,
-        raw_evidence:              p.raw_evidence ?? {},
-      }));
+    try {
+      const prompt = `Analyze these ${batches.length} machines and return predictions as a JSON array:\n\n${JSON.stringify(batches, null, 2)}`;
 
-    logger.debug('Chunk analyzed', {
-      machines:    batches.length,
-      predictions: predictions.length,
-      in_tokens:   inputTokens,
-      out_tokens:  outputTokens,
-    });
+      const result   = await this.model.generateContent(prompt);
+      const response = result.response;
+      const raw      = response.text().trim();
 
-    return { predictions, tokens: totalTokens };
+      const usage       = response.usageMetadata;
+      const inputTokens  = usage?.promptTokenCount     ?? 0;
+      const outputTokens = usage?.candidatesTokenCount ?? 0;
+      const totalTokens  = inputTokens + outputTokens;
+
+      let predictions: AIPrediction[] = [];
+      try {
+        const clean  = raw.replace(/```json\n?/g, '').replace(/```\n?/g, '').trim();
+        const parsed = JSON.parse(clean);
+        predictions  = Array.isArray(parsed) ? parsed : (parsed.predictions ?? []);
+      } catch (e) {
+        logger.error('Failed to parse Gemini response', { raw: raw.slice(0, 200), err: e });
+        predictions = this.analyzeHeuristic(batches);
+      }
+
+      predictions = predictions
+        .filter(p => p.machine_id && typeof p.risk_score === 'number')
+        .map(p => ({
+          ...p,
+          risk_score:                Math.max(0, Math.min(100, Math.round(p.risk_score))),
+          estimated_days_to_failure: p.estimated_days_to_failure ?? null,
+          raw_evidence:              p.raw_evidence ?? {},
+        }));
+
+      logger.debug('Chunk analyzed', {
+        machines:    batches.length,
+        predictions: predictions.length,
+        in_tokens:   inputTokens,
+        out_tokens:  outputTokens,
+      });
+
+      return { predictions, tokens: totalTokens };
+    } catch (err) {
+      logger.warn('[AI] Gemini call falhou, usando motor heurístico:', err);
+      const hPreds = this.analyzeHeuristic(batches);
+      return { predictions: hPreds, tokens: 0 };
+    }
   }
 
   // ── PERSIST ──────────────────────────────────────────────────────────────────

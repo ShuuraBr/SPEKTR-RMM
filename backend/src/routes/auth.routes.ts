@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { createHash } from 'crypto';
 import { Secret } from 'otpauth';
 import {
-  db, requireAuth, validate,
+  db, requireAuth, validate, insertAudit,
   LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema,
   ChangePasswordSchema, TwoFaConfirmSchema, TwoFaConfirmEmailSchema, TwoFaDisableSchema,
   JWT_SECRET, signToken, verifyTurnstile, makeTotp, verifyTotpCode,
@@ -27,6 +27,14 @@ function otpEmailHtml(code: string) {
 
 async function finishLogin(user: any) {
   await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
+  await insertAudit({
+    userId: user.id,
+    clientId: user.client_id ?? 'system',
+    action: 'login',
+    resource: user.email,
+    details: { role: user.role, name: user.name },
+    ip: '127.0.0.1',
+  }).catch(() => {});
   let client = null;
   let plan = null;
   if (user.client_id) {

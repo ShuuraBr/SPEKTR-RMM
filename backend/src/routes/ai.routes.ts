@@ -33,8 +33,8 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/ai/trigger', { preHandler: requireAuth }, async (req: any, reply) => {
     const worker = getAiWorker();
-    if (!worker) return reply.status(503).send({ error: 'IA preditiva não configurada (GEMINI_API_KEY ausente no servidor).' });
+    if (!worker) return reply.status(503).send({ error: 'Worker de IA preditiva indisponível.' });
     worker.runNow().catch((err: any) => app.log.error(`[AI] Ciclo manual falhou: ${err}`));
-    return { message: 'Análise iniciada — os resultados aparecem em alguns segundos/minutos.' };
+    return { message: 'Análise iniciada — os resultados aparecem em instantes.' };
   });
 };

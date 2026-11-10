@@ -322,7 +322,21 @@ export default function RDPPage() {
     sendInput('mouseup', { button: e.button === 2 ? 'right' : 'left', x, y });
   }, [sendInput, getCanvasCoords]);
 
+  useEffect(() => {
+    const handleGlobalKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
+    window.addEventListener('keydown', handleGlobalKey);
+    return () => window.removeEventListener('keydown', handleGlobalKey);
+  }, []);
+
   const onKeyDown    = useCallback((e: React.KeyboardEvent) => {
+    if (e.key === 'Escape' && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      return;
+    }
     e.preventDefault();
     sendInput('keydown', { keyCode: e.keyCode, key: e.key });
   }, [sendInput]);
@@ -465,6 +479,44 @@ export default function RDPPage() {
       <div ref={wrapRef}
         className="relative bg-black rounded-xl overflow-hidden border border-gray-800 flex items-center justify-center"
         style={{ flex: 1, minHeight: fullscreen ? 0 : 500 }}>
+
+        {/* Floating Top HUD for Fullscreen Mode */}
+        {fullscreen && (
+          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-1.5 bg-gray-950/90 backdrop-blur-md border border-gray-700/80 rounded-full shadow-2xl transition-opacity hover:opacity-100 opacity-80">
+            <span className="text-emerald-400 text-xs font-semibold flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"/>
+              {connected ? `${fps} fps · ${frameW}x${frameH}` : 'Conectando...'}
+            </span>
+            <span className="text-gray-700">|</span>
+            <button
+              onClick={() => setInputEnabled(v => !v)}
+              className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded bg-gray-800 border border-gray-700"
+            >
+              {inputEnabled ? <Unlock size={11} className="text-blue-400"/> : <Lock size={11} className="text-amber-400"/>}
+              {inputEnabled ? 'Controle' : 'Visualização'}
+            </button>
+            <span className="text-gray-700">|</span>
+            <button
+              onClick={toggleFullscreen}
+              className="text-xs text-amber-300 hover:text-white font-medium flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40"
+              title="Sair da tela cheia (ou pressione ESC)"
+            >
+              <Minimize2 size={12}/> Sair da tela cheia (ESC)
+            </button>
+            {connected && (
+              <>
+                <span className="text-gray-700">|</span>
+                <button
+                  onClick={stopRDP}
+                  className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/20"
+                  title="Encerrar sessão"
+                >
+                  <Square size={11}/> Encerrar
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         {/* Custom cursor — rendered at full local framerate (not capped by
             the remote's ~15fps capture) so movement feels instant even

@@ -129,7 +129,7 @@ export default function MapPage() {
 
       <div className="flex gap-4" style={{height: '620px'}}>
         {/* Map */}
-        <div className="flex-1 rounded-xl overflow-hidden border border-gray-800">
+        <div className="flex-1 rounded-xl overflow-hidden border border-gray-800 relative">
           <Map center={center} zoom={zoom}>
             {groups.map(group => {
               const color  = getMarkerColor(group.machines);
@@ -225,6 +225,11 @@ export default function MapPage() {
               );
             })}
           </Map>
+          {!loading && groups.length === 0 && (
+            <div className="absolute top-4 left-4 right-4 z-20 bg-gray-900/90 backdrop-blur border border-amber-500/30 rounded-lg p-3 text-xs text-amber-300 flex items-center justify-between">
+              <span>Nenhum dispositivo com coordenadas GPS cadastradas. Use &quot;Fixar Minha Localização&quot; ou configure o endereço no Grupo de Máquinas para exibir marcadores.</span>
+            </div>
+          )}
         </div>
 
         {/* Side panel */}

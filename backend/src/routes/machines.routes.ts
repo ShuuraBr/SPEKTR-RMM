@@ -168,6 +168,15 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       [sessionId, id, req.user.id ?? 'admin', hash]
     );
 
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'terminal_start',
+      resource: id,
+      details: { shell, operator_name: operator_name ?? req.user.name ?? 'Administrador', session_id: sessionId },
+      ip: req.ip,
+    });
+
     sessionCallbacks.set(sessionId + ':pending', {
       socket,
       shell,
@@ -263,6 +272,21 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       [sessionId, req.params.id, req.user?.id ?? 'system', sessionId.slice(0, 16), mode ?? 'silent']
     ).catch(() => {});
 
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'rdp_start',
+      resource: id,
+      details: {
+        mode: mode ?? 'silent',
+        operator_name: operator_name ?? req.user.name ?? 'Administrador',
+        monitor_idx: monitor_idx ?? 0,
+        scale: scale ?? 100,
+        session_id: sessionId,
+      },
+      ip: req.ip,
+    });
+
     const signed = signCommand('rdp_start', {
       session_id: sessionId,
       mode: mode ?? 'silent',
@@ -324,6 +348,14 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     }
     if (stopSid) {
       await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`, [stopSid]).catch(() => {});
+      await insertAudit({
+        userId: req.user?.id ?? 'system',
+        clientId: req.user?.client_id ?? 'system',
+        action: 'rdp_stop',
+        resource: req.params.id,
+        details: { session_id: stopSid },
+        ip: req.ip,
+      });
     }
     return { ok: true };
   });
