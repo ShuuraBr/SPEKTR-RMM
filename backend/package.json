@@ -11,7 +11,8 @@
     "worker": "node dist/workers/ai-worker.js",
     "worker:dev": "ts-node-dev --respawn --transpile-only src/workers/ai-worker.ts",
     "lint": "eslint src --ext .ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "seed:admin": "ts-node src/scripts/create-superadmin.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",
