@@ -34,7 +34,7 @@
     "jose": "^6.2.10",
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.23.4",
-    "nodemailer": "^9.0.5",
+    "nodemailer": "^10.5.0",
     "openai": "^4.28.4",
     "otpauth": "^9.5.1",
     "qrcode": "^1.5.4",
@@ -52,5 +52,9 @@
   },
   "engines": {
     "node": ">=20.0.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.5",
+    "nodemailer": "^10.5.0"
   }
 }

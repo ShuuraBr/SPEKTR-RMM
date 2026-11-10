@@ -238,8 +238,7 @@ app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, 
   }
 });
 
-async function main() {
-  // Ensure schema compatibility for critical tables
+async function ensureSchema() {
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN prev_hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN hardware_hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
@@ -260,6 +259,10 @@ async function main() {
     INDEX idx_rr_machine (machine_id)
   )`).catch(() => {});
 
+  await db.execute(`UPDATE machines SET status='offline' WHERE status='online'`).catch(() => {});
+}
+
+async function main() {
   const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:3002')
     .split(',').map(s => s.trim()).filter(Boolean);
   await app.register(cors, { origin: corsOrigins, credentials: true });
@@ -544,13 +547,15 @@ async function main() {
     }
   }, null, true, 'America/Sao_Paulo');
 
-  // Reset online state on restart
-  await db.execute(`UPDATE machines SET status='offline' WHERE status='online'`).catch(() => {});
-
   const port = Number(process.env.PORT ?? 3001);
   await app.listen({ port, host: '0.0.0.0' });
   console.log(`\n🚀 Spektr API v2.50.0 escutando em 0.0.0.0:${port}\n`);
   console.log(`[AGENT_EXE_PATH] cwd=${process.cwd()} path=${AGENT_EXE_PATH} exists=${existsSync(AGENT_EXE_PATH)}`);
+
+  // Alinhamento de schema assíncrono em segundo plano (startup ultra-rápido < 300ms)
+  ensureSchema().catch(err => {
+    app.log.warn(`[DB] Schema alignment notice: ${err.message}`);
+  });
 }
 
 main().catch(err => {
