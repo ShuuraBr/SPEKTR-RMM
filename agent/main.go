@@ -38,6 +38,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/yusufpapurcu/wmi"
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/text/encoding/charmap"
@@ -4214,7 +4215,62 @@ func normalizeWsURL(url string) string {
 	return u
 }
 
+func isRunningAsAdmin() bool {
+	var sid *windows.SID
+	err := windows.AllocateAndInitializeSid(
+		&windows.SECURITY_NT_AUTHORITY,
+		2,
+		windows.SECURITY_BUILTIN_DOMAIN_RID,
+		windows.DOMAIN_ALIAS_RID_ADMINS,
+		0, 0, 0, 0, 0, 0,
+		&sid,
+	)
+	if err != nil {
+		return false
+	}
+	defer windows.FreeSid(sid)
+
+	token := windows.Token(0)
+	member, err := token.IsMember(sid)
+	return err == nil && member
+}
+
+func runElevated() error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cwd, _ := os.Getwd()
+	args := strings.Join(os.Args[1:], " ")
+
+	verbPtr, _ := windows.UTF16PtrFromString("runas")
+	exePtr, _ := windows.UTF16PtrFromString(exe)
+	cwdPtr, _ := windows.UTF16PtrFromString(cwd)
+	argsPtr, _ := windows.UTF16PtrFromString(args)
+
+	var showCmd int32 = 1 // SW_NORMAL
+	return windows.ShellExecute(0, verbPtr, exePtr, argsPtr, cwdPtr, showCmd)
+}
+
 func installService(serverURL, apiKey string) {
+	if !isRunningAsAdmin() {
+		log.Println("[INSTALL] ⚠️ Privilégios de Administrador ausentes. Solicitando elevação UAC...")
+		if err := runElevated(); err == nil {
+			log.Println("[INSTALL] Processo elevado iniciado. Encerrando instalador não-elevado.")
+			os.Exit(0)
+		}
+		fmt.Println("\n==========================================================================")
+		fmt.Println(" [ERRO] ACESSO NEGADO — PRIVILÉGIOS DE ADMINISTRADOR NECESSÁRIOS")
+		fmt.Println(" O Spektr Agent precisa ser executado como Administrador para registrar")
+		fmt.Println(" o serviço do Windows e copiar os arquivos para 'C:\\Program Files\\Spektr'.")
+		fmt.Println("")
+		fmt.Println(" 👉 Como resolver:")
+		fmt.Println(" 1. Clique com o BOTÃO DIREITO no arquivo 'spektr-agent.exe'")
+		fmt.Println(" 2. Selecione: 'EXECUTAR COMO ADMINISTRADOR'")
+		fmt.Println("==========================================================================\n")
+		log.Fatalf("[INSTALL] Execução cancelada: execute como Administrador")
+	}
+
 	exePath, err := os.Executable()
 	if err != nil {
 		log.Fatalf("[INSTALL] %v", err)
@@ -4354,22 +4410,13 @@ func main() {
 	// vez, mas nunca escrevia uma única linha no arquivo, nem a de sucesso
 	// de conexão). Só usa Stderr quando rodando interativo (instalador/CLI).
 	logPath := fmt.Sprintf(`C:\Windows\Temp\spektr_agent_%s.log`, time.Now().Format("2006-01-02"))
-	if lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644); err == nil {
-		// Watchdog mode — supervisor de alta disponibilidade
-	for _, arg := range os.Args {
-		if arg == "--watchdog" || arg == "-watchdog" {
-			if isService {
-				if err := svc.Run(watchdogServiceName, &watchdogService{}); err != nil {
-					log.Fatalf("[WATCHDOG] run: %v", err)
-				}
-				return
-			}
-			runWatchdogLoop(context.Background())
-			return
-		}
+	lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil && !isService {
+		logPath = filepath.Join(os.TempDir(), fmt.Sprintf(`spektr_agent_%s.log`, time.Now().Format("2006-01-02")))
+		lf, err = os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	}
-
-	if isService {
+	if err == nil {
+		if isService {
 			log.SetOutput(lf)
 		} else {
 			log.SetOutput(io.MultiWriter(os.Stderr, lf))
