@@ -1,6 +1,8 @@
 "use client";
 
-import MapLibreGL, { type PopupOptions, type MarkerOptions } from "maplibre-gl";
+import * as MapLibreGL from "maplibre-gl";
+type PopupOptions = MapLibreGL.PopupOptions;
+type MarkerOptions = MapLibreGL.MarkerOptions;
 import "maplibre-gl/dist/maplibre-gl.css";
 import {
   createContext,
