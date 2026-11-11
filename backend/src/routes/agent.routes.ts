@@ -2,6 +2,7 @@
 // Spektr RMM — Agent Binaries, Embedded Configurations & Version Management
 import { FastifyPluginAsync } from 'fastify';
 import { existsSync, readFileSync, createReadStream } from 'fs';
+import { join } from 'path';
 import {
   db,
   requireAuth,
@@ -9,6 +10,7 @@ import {
   AgentUpdateNotifySchema,
   AGENT_VERSION,
   AGENT_EXE_PATH,
+  DESKTOP_EXE_PATH,
 } from '../lib/context';
 
 export const agentRoutes: FastifyPluginAsync = async (app) => {
@@ -109,4 +111,38 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     reply.header('Content-Disposition', 'attachment; filename="spektr-agent.exe"');
     return reply.send(createReadStream(AGENT_EXE_PATH));
   });
+
+  // GET /download/spektr-agent.exe e /spektr-agent.exe — URLs diretas para o agente
+  const serveAgentExe = async (req: any, reply: any) => {
+    if (!existsSync(AGENT_EXE_PATH)) {
+      return reply.status(404).send({ error: 'Agent binary not found' });
+    }
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header('Content-Disposition', 'attachment; filename="spektr-agent.exe"');
+    return reply.send(createReadStream(AGENT_EXE_PATH));
+  };
+  app.get('/download/spektr-agent.exe', serveAgentExe);
+  app.get('/spektr-agent.exe', serveAgentExe);
+
+  // GET /download/spektr-desktop.exe, /api/desktop/download e /spektr-desktop.exe — URLs diretas para o app desktop
+  const serveDesktopExe = async (req: any, reply: any) => {
+    const candidates = [
+      DESKTOP_EXE_PATH,
+      join(process.cwd(), 'desktop-binary', 'spektr-desktop.exe'),
+      join(process.cwd(), '..', 'frontend', 'public', 'spektr-desktop.exe'),
+      join(process.cwd(), '..', 'spektr-site', 'spektr-desktop.exe'),
+      join(process.cwd(), 'spektr-desktop.exe'),
+    ];
+    for (const p of candidates) {
+      if (existsSync(p)) {
+        reply.header('Content-Type', 'application/octet-stream');
+        reply.header('Content-Disposition', 'attachment; filename="spektr-desktop.exe"');
+        return reply.send(createReadStream(p));
+      }
+    }
+    return reply.status(404).send({ error: 'Desktop application binary not found' });
+  };
+  app.get('/download/spektr-desktop.exe', serveDesktopExe);
+  app.get('/api/desktop/download', serveDesktopExe);
+  app.get('/spektr-desktop.exe', serveDesktopExe);
 };

@@ -57,6 +57,7 @@ export const PLAN_TO_PT: Record<string, string> = {
 export function toPt(p: string) { return PLAN_TO_PT[p] ?? p ?? 'basico'; }
 
 export const AGENT_EXE_PATH = process.env.AGENT_EXE_PATH ?? join(process.cwd(), 'agent-binary', 'spektr-agent.exe');
+export const DESKTOP_EXE_PATH = process.env.DESKTOP_EXE_PATH ?? join(process.cwd(), 'desktop-binary', 'spektr-desktop.exe');
 
 // Sockets & State
 export const agentSockets = new Map<string, any>();
