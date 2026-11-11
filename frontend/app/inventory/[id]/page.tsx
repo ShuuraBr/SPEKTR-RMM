@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck, FileCheck } from 'lucide-react';
+import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck, FileCheck, Search } from 'lucide-react';
 import Link from 'next/link';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
@@ -25,6 +25,8 @@ export default function InventoryPage() {
   };
   const [tab, setTab]     = useState<'overview'|'hardware'|'network'|'software'|'license'|'logins'>('overview');
   const [loading, setLoading] = useState(true);
+  const [searchLicensed, setSearchLicensed] = useState('');
+  const [searchInstalled, setSearchInstalled] = useState('');
 
   useEffect(() => {
     authFetch(`${API}/api/machines/${id}`)
@@ -53,6 +55,15 @@ export default function InventoryPage() {
       ? JSON.parse(machine.last_logins)
       : (machine.last_logins ?? []);
   } catch {}
+
+  // Fallback garantido: se o histórico estiver vazio mas há um usuário atual reportado pelo agente
+  if (loginsList.length === 0 && machine.current_user) {
+    loginsList = [{
+      user: machine.current_user,
+      time: machine.last_seen || new Date().toISOString(),
+      type: 'interactive',
+    }];
+  }
 
   // Detecção de Softwares Licenciados / Microsoft Office / Antivírus
   const installedSoftwares: any[] = Array.isArray(software) ? software : [];
@@ -138,6 +149,7 @@ export default function InventoryPage() {
         ))}
       </div>
 
+      {/* ABA 1: VISÃO GERAL */}
       {tab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card title="Sistema" icon={<Shield size={14}/>}>
@@ -160,90 +172,218 @@ export default function InventoryPage() {
               <Field label="Usuário atual" value={machine.current_user || '— ninguém logado'} span/>
             </Grid2>
           </Card>
-          <Card title="Processador" icon={<Cpu size={14}/>}>
+
+          <Card title="Resumo de Hardware" icon={<Cpu size={14}/>}>
+            <Grid2>
+              <Field label="Processador"   value={cpu?.name} span/>
+              <Field label="Núcleos"       value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
+              <Field label="Memória RAM"   value={machine.ram_total_mb ? gb(machine.ram_total_mb) : null}/>
+              <Field label="Discos"        value={disks?.length ? `${disks.length} disco(s) instalado(s)` : null}/>
+              <Field label="GPU"           value={gpus?.[0]?.name}/>
+            </Grid2>
+          </Card>
+
+          {/* Volumes / Partições no Overview */}
+          {(() => {
+            const vols: any[] = volumes ?? [];
+            if (!vols.length) return null;
+            return (
+              <div className="lg:col-span-2">
+                <Card title="Armazenamento — Partições Principais" icon={<HardDrive size={14}/>}>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-1">
+                    {vols.map((v: any, i: number) => {
+                      const usedPct = v.used_pct ?? 0;
+                      const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
+                      return (
+                        <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
+                            <span className="text-gray-400">{usedPct.toFixed(0)}%</span>
+                          </div>
+                          <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                            <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
+                          </div>
+                          <div className="text-[11px] text-gray-500 flex justify-between">
+                            <span>{v.used_gb?.toFixed(1)} GB de {v.size_gb?.toFixed(1)} GB</span>
+                            <span>{v.file_system}</span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </Card>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* ABA 2: HARDWARE COMPLETO DEDICADO */}
+      {tab === 'hardware' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <Card title="Processador (CPU)" icon={<Cpu size={14}/>}>
             <Grid2>
               <Field label="Modelo"      value={cpu?.name} span/>
               <Field label="Fabricante"  value={cpu?.manufacturer}/>
               <Field label="Núcleos"     value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
               <Field label="Clock Máx"   value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
               <Field label="Socket"      value={cpu?.socket}/>
+              <Field label="Arquitetura" value={cpu?.architecture || machine.os_arch}/>
               <Field label="Cache L2"    value={cpu?.l2_cache_mb ? `${Number(cpu.l2_cache_mb).toFixed(1)} MB` : null}/>
               <Field label="Cache L3"    value={cpu?.l3_cache_mb ? `${Number(cpu.l3_cache_mb).toFixed(1)} MB` : null}/>
             </Grid2>
           </Card>
+
+          <Card title="Placa-Mãe & BIOS" icon={<Shield size={14}/>}>
+            <Grid2>
+              <Field label="Produto"         value={baseboard?.product}/>
+              <Field label="Fabricante MB"   value={baseboard?.manufacturer}/>
+              <Field label="Serial Placa"    value={baseboard?.serial_number || 'N/D'}/>
+              <Field label="Versão BIOS"     value={bios?.version}/>
+              <Field label="Fabricante BIOS" value={bios?.manufacturer}/>
+              <Field label="Data BIOS"       value={bios?.release_date ? new Date(bios.release_date).toLocaleDateString('pt-BR') : 'N/D'}/>
+              <Field label="Serial BIOS"     value={bios?.serial_number || 'N/D'} span/>
+            </Grid2>
+          </Card>
+
           <Card title={`Memória RAM — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
-              {ram?.map((slot: any, i: number) => (
-                <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-sm">
-                  <div>
-                    <span className="text-white font-medium text-xs">{(() => {
-                          const m = slot.slot.match(/Controller(\d+)-Channel([^-]+)-DIMM(\d+)/i);
-                          if (m) return `Slot ${parseInt(m[1])*2 + parseInt(m[3]) + 1}`;
-                          return slot.slot.replace(/Controller\d+-Channel\w+-/i,'').replace(/^DIMM/,'Slot ');
-                        })()}</span>
-                    <span className="text-gray-500 text-xs ml-2">{slot.memory_type}</span>
+              {(!ram || ram.length === 0) ? (
+                <p className="text-gray-500 text-xs py-4 text-center">Nenhum módulo de memória catalogado.</p>
+              ) : (
+                ram.map((slot: any, i: number) => (
+                  <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-sm">
+                    <div>
+                      <span className="text-white font-medium text-xs">{(() => {
+                            const m = slot.slot.match(/Controller(\d+)-Channel([^-]+)-DIMM(\d+)/i);
+                            if (m) return `Slot ${parseInt(m[1])*2 + parseInt(m[3]) + 1}`;
+                            return slot.slot.replace(/Controller\d+-Channel\w+-/i,'').replace(/^DIMM/,'Slot ');
+                          })()}</span>
+                      <span className="text-gray-500 text-xs ml-2">{slot.memory_type}</span>
+                    </div>
+                    <div className="text-right text-xs space-y-0.5">
+                      <p className="text-amber-400 font-mono">{slot.capacity_mb ? `${(Number(slot.capacity_mb)/1024).toFixed(0)} GB` : '—'}</p>
+                      <p className="text-gray-500">{slot.speed_mhz ? `${slot.speed_mhz} MHz` : ''} {slot.manufacturer ? `· ${slot.manufacturer}` : ''}</p>
+                    </div>
                   </div>
-                  <div className="text-right text-xs space-y-0.5">
-                    <p className="text-amber-400">{slot.capacity_mb ? `${(Number(slot.capacity_mb)/1024).toFixed(0)} GB` : '—'}</p>
-                    <p className="text-gray-500">{slot.speed_mhz ? `${slot.speed_mhz} MHz` : ''} {slot.manufacturer ? `· ${slot.manufacturer}` : ''}</p>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </Card>
 
-          <Card title={`Armazenamento — ${disks?.length ?? 0} disco(s)`} icon={<HardDrive size={14}/>}>
+          <Card title={`Discos Físicos & Armazenamento — ${disks?.length ?? 0} disco(s)`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
-              {disks?.map((disk: any, i: number) => (
-                <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-sm">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-white font-medium text-xs truncate flex-1">{disk.model}</span>
-                    <span className={`ml-2 px-2 py-0.5 rounded text-xs shrink-0 ${
-                      disk.media_type?.includes('NVMe') ? 'bg-purple-500/20 text-purple-400' :
-                      disk.media_type?.includes('SSD')  ? 'bg-blue-500/20 text-blue-400' :
-                      'bg-gray-700 text-gray-400'}`}>
-                      {disk.media_type ?? '?'}
-                    </span>
+              {(!disks || disks.length === 0) ? (
+                <p className="text-gray-500 text-xs py-4 text-center">Nenhum disco físico catalogado.</p>
+              ) : (
+                disks.map((disk: any, i: number) => (
+                  <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-sm">
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-white font-medium text-xs truncate flex-1">{disk.model}</span>
+                      <span className={`ml-2 px-2 py-0.5 rounded text-xs shrink-0 ${
+                        disk.media_type?.includes('NVMe') ? 'bg-purple-500/20 text-purple-400' :
+                        disk.media_type?.includes('SSD')  ? 'bg-blue-500/20 text-blue-400' :
+                        'bg-gray-700 text-gray-400'}`}>
+                        {disk.media_type ?? 'HDD/SSD'}
+                      </span>
+                    </div>
+                    <div className="flex gap-4 text-xs text-gray-500">
+                      <span>{disk.size_gb ? `${Number(disk.size_gb).toFixed(0)} GB` : '—'}</span>
+                      <span>{disk.interface_type ?? ''}</span>
+                      <span className={disk.health_status === 'Healthy' ? 'text-emerald-400 font-medium' : 'text-amber-400'}>{disk.health_status ?? ''}</span>
+                      {disk.temperature_c > 0 && <span>{disk.temperature_c}°C</span>}
+                    </div>
                   </div>
-                  <div className="flex gap-4 text-xs text-gray-500">
-                    <span>{disk.size_gb ? `${Number(disk.size_gb).toFixed(0)} GB` : '—'}</span>
-                    <span>{disk.interface_type ?? ''}</span>
-                    <span className={disk.health_status === 'Healthy' ? 'text-emerald-400' : 'text-amber-400'}>{disk.health_status ?? ''}</span>
-                    {disk.temperature_c > 0 && <span>{disk.temperature_c}°C</span>}
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </Card>
 
-          {/* Volumes / Partições */}
-          {(() => {
-            const vols: any[] = volumes ?? [];
-            if (!vols.length) return null;
-            return (
-              <Card title="Armazenamento — Partições" icon={<HardDrive size={14}/>}>
-                <div className="space-y-2 mt-1">
-                  {vols.map((v: any, i: number) => {
-                    const usedPct = v.used_pct ?? 0;
-                    const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
-                    return (
-                      <div key={i} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
-                          <span className="text-gray-400">{v.used_gb?.toFixed(1)} GB / {v.size_gb?.toFixed(1)} GB ({usedPct.toFixed(0)}%)</span>
-                        </div>
-                        <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                          <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
-                        </div>
-                        <div className="text-xs text-gray-600">{v.free_gb?.toFixed(1)} GB livre · {v.file_system}</div>
+          {/* Volumes / Partições no Hardware */}
+          {volumes && volumes.length > 0 && (
+            <Card title="Volumes e Partições do Sistema" icon={<HardDrive size={14}/>}>
+              <div className="space-y-3 mt-1">
+                {volumes.map((v: any, i: number) => {
+                  const usedPct = v.used_pct ?? 0;
+                  const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
+                  return (
+                    <div key={i} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
+                        <span className="text-gray-400 font-mono">{v.used_gb?.toFixed(1)} GB / {v.size_gb?.toFixed(1)} GB ({usedPct.toFixed(0)}%)</span>
                       </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            );
-          })()}
+                      <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                        <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
+                      </div>
+                      <div className="text-xs text-gray-600 flex justify-between">
+                        <span>{v.free_gb?.toFixed(1)} GB livre</span>
+                        <span>{v.file_system}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </Card>
+          )}
+
+          {/* GPUs no Hardware */}
+          {gpus && gpus.length > 0 && (
+            <Card title={`Placa de Vídeo / Adaptador Gráfico (${gpus.length})`} icon={<Monitor size={14}/>}>
+              <div className="space-y-2">
+                {gpus.map((gpu: any, i: number) => (
+                  <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-xs space-y-1">
+                    <p className="text-white font-medium">{gpu.name}</p>
+                    <div className="flex gap-4 text-gray-500">
+                      {gpu.vram_mb > 0 && <span>VRAM: {gpu.vram_mb} MB</span>}
+                      {gpu.driver_version && <span>Driver: {gpu.driver_version}</span>}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Card>
+          )}
         </div>
+      )}
+
+      {/* ABA 3: REDE DEDICADA */}
+      {tab === 'network' && (
+        <Card title={`Adaptadores de Rede & Interfaces — ${network?.length ?? 0} interface(s)`} icon={<Wifi size={14}/>}>
+          <div className="space-y-3">
+            {(!network || network.length === 0) ? (
+              <p className="text-xs text-gray-500 py-8 text-center">Nenhum adaptador de rede catalogado para este dispositivo.</p>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                {network.map((nic: any, i: number) => {
+                  let ips = [];
+                  try {
+                    ips = typeof nic.ip_addresses === 'string' ? JSON.parse(nic.ip_addresses) : (nic.ip_addresses || []);
+                  } catch {}
+                  return (
+                    <div key={i} className="bg-white/5 rounded-lg p-3 text-xs space-y-1.5 border border-gray-800">
+                      <div className="flex items-center justify-between">
+                        <span className="text-white font-semibold flex items-center gap-1.5">
+                          <Wifi size={12} className="text-amber-400"/>
+                          {nic.description || `Adaptador ${i+1}`}
+                        </span>
+                        <span className="font-mono text-[11px] text-gray-400">{nic.mac_address || '—'}</span>
+                      </div>
+                      <div className="pt-1 text-gray-300">
+                        <span className="text-gray-500">Endereços IP: </span>
+                        <span className="font-mono text-emerald-400">{Array.isArray(ips) && ips.length ? ips.join(' · ') : 'Sem IP atribuído'}</span>
+                      </div>
+                      {nic.gateway && (
+                        <div className="text-gray-300">
+                          <span className="text-gray-500">Gateway: </span>
+                          <span className="font-mono text-gray-400">{nic.gateway}</span>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </Card>
       )}
 
       {/* ABA 5: TODAS AS LICENÇAS E ATIVAÇÕES (ITEM 3) */}
@@ -366,21 +506,37 @@ export default function InventoryPage() {
 
             {/* 4. Softwares Comerciais Licenciados Detectados */}
             <Card title={`Softwares Comerciais Licenciados (${commercialLicensedSoftware.length})`} icon={<Package size={14}/>}>
+              <div className="relative mb-2.5">
+                <Search size={13} className="absolute left-2.5 top-2.5 text-gray-500"/>
+                <input
+                  type="text"
+                  placeholder="Buscar software comercial por nome ou fabricante..."
+                  value={searchLicensed}
+                  onChange={e => setSearchLicensed(e.target.value)}
+                  className="w-full pl-8 pr-3 py-1.5 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500"
+                />
+              </div>
               {commercialLicensedSoftware.length === 0 ? (
                 <div className="py-6 text-center text-gray-500 text-xs">
                   Nenhum software proprietário adicional (Adobe, Autodesk, etc.) detectado nesta máquina.
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-56 overflow-y-auto">
-                  {commercialLicensedSoftware.map((sw, idx) => (
-                    <div key={idx} className="flex items-center justify-between bg-white/5 p-2 rounded text-xs">
-                      <div>
-                        <p className="text-white font-medium">{sw.name}</p>
-                        <p className="text-gray-500">{sw.publisher || 'Software Comercial'}</p>
+                  {commercialLicensedSoftware
+                    .filter(sw => {
+                      if (!searchLicensed.trim()) return true;
+                      const q = searchLicensed.toLowerCase();
+                      return (sw.name ?? '').toLowerCase().includes(q) || (sw.publisher ?? '').toLowerCase().includes(q);
+                    })
+                    .map((sw, idx) => (
+                      <div key={idx} className="flex items-center justify-between bg-white/5 p-2 rounded text-xs">
+                        <div>
+                          <p className="text-white font-medium">{sw.name}</p>
+                          <p className="text-gray-500">{sw.publisher || 'Software Comercial'}</p>
+                        </div>
+                        <span className="text-amber-400 font-mono text-[11px]">{sw.version || 'Instalado'}</span>
                       </div>
-                      <span className="text-amber-400 font-mono text-[11px]">{sw.version || 'Instalado'}</span>
-                    </div>
-                  ))}
+                    ))}
                 </div>
               )}
             </Card>
@@ -466,7 +622,17 @@ export default function InventoryPage() {
 
       {/* ABA 4: SOFTWARE INSTALADO */}
       {tab === 'software' && (
-        <Card title={`Software Instalado — ${software?.length ?? 0} programas`} icon={<Package size={14}/>}>
+        <Card title={`Software Instalado — ${installedSoftwares.length} programas`} icon={<Package size={14}/>}>
+          <div className="relative my-2.5">
+            <Search size={14} className="absolute left-3 top-2.5 text-gray-500"/>
+            <input
+              type="text"
+              placeholder="Pesquisar entre todos os programas instalados..."
+              value={searchInstalled}
+              onChange={e => setSearchInstalled(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500"
+            />
+          </div>
           <div className="mt-2 max-h-[600px] overflow-y-auto">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-gray-900">
@@ -478,14 +644,20 @@ export default function InventoryPage() {
                 </tr>
               </thead>
               <tbody>
-                {software?.map((sw: any, i: number) => (
-                  <tr key={i} className="border-b border-gray-800/30 hover:bg-gray-800/30">
-                    <td className="py-1.5 pr-4 text-gray-200 truncate max-w-[280px]">{sw.name}</td>
-                    <td className="py-1.5 pr-4 text-gray-500 text-xs">{sw.version ?? '—'}</td>
-                    <td className="py-1.5 text-gray-600 text-xs truncate max-w-[200px]">{sw.publisher ?? '—'}</td>
-                    <td className="py-1.5 text-right text-gray-500 text-xs">{sw.size_kb > 0 ? sw.size_kb > 1024 ? `${(sw.size_kb/1024).toFixed(0)} MB` : `${sw.size_kb} KB` : ''}</td>
-                  </tr>
-                ))}
+                {installedSoftwares
+                  .filter(sw => {
+                    if (!searchInstalled.trim()) return true;
+                    const q = searchInstalled.toLowerCase();
+                    return (sw.name ?? '').toLowerCase().includes(q) || (sw.publisher ?? '').toLowerCase().includes(q);
+                  })
+                  .map((sw: any, i: number) => (
+                    <tr key={i} className="border-b border-gray-800/30 hover:bg-gray-800/30">
+                      <td className="py-1.5 pr-4 text-gray-200 truncate max-w-[280px]">{sw.name}</td>
+                      <td className="py-1.5 pr-4 text-gray-500 text-xs">{sw.version ?? '—'}</td>
+                      <td className="py-1.5 text-gray-600 text-xs truncate max-w-[200px]">{sw.publisher ?? '—'}</td>
+                      <td className="py-1.5 text-right text-gray-500 text-xs">{sw.size_kb > 0 ? sw.size_kb > 1024 ? `${(sw.size_kb/1024).toFixed(0)} MB` : `${sw.size_kb} KB` : ''}</td>
+                    </tr>
+                  ))}
               </tbody>
             </table>
           </div>

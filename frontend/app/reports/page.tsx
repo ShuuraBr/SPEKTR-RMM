@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
-import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, Key, User, Layers, FileSpreadsheet, Shield } from 'lucide-react';
+import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, Key, User, Layers, FileSpreadsheet, Shield, Search } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -43,6 +43,7 @@ export default function ReportsPage() {
   const [telemetry, setTelemetry] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [licensesData, setLicensesData] = useState<{ osLicenses: any[], software: any[] } | null>(null);
+  const [softwareSearch, setSoftwareSearch] = useState('');
   const [loginsData, setLoginsData] = useState<any[]>([]);
   const [rankings, setRankings]   = useState<any>(null);
   const [compare, setCompare]     = useState<any[]>([]);
@@ -617,11 +618,29 @@ export default function ReportsPage() {
 
           {/* Installed Commercial & Enterprise Software */}
           <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
                 <Shield size={15} className="text-blue-400"/> Softwares Instalados, Office, Antivírus & Comerciais
               </h3>
-              <span className="text-xs text-gray-400">{licensesData.software?.length ?? 0} softwares catalogados</span>
+              <div className="flex items-center gap-3">
+                <div className="relative">
+                  <Search size={13} className="absolute left-2.5 top-2 text-gray-500"/>
+                  <input
+                    type="text"
+                    placeholder="Filtrar por nome, máquina, fabricante..."
+                    value={softwareSearch}
+                    onChange={e => setSoftwareSearch(e.target.value)}
+                    className="pl-8 pr-3 py-1 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-60"
+                  />
+                </div>
+                <span className="text-xs text-gray-400">
+                  {((licensesData.software || []).filter((s: any) => {
+                    if (!softwareSearch.trim()) return true;
+                    const q = softwareSearch.toLowerCase();
+                    return (s.name || '').toLowerCase().includes(q) || (s.hostname || '').toLowerCase().includes(q) || (s.vendor || '').toLowerCase().includes(q) || (s.version || '').toLowerCase().includes(q);
+                  })).length} de {licensesData.software?.length ?? 0} softwares
+                </span>
+              </div>
             </div>
             <div className="overflow-x-auto max-h-96">
               <table className="w-full text-xs">
@@ -635,7 +654,13 @@ export default function ReportsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-800/40">
-                  {(licensesData.software || []).map((s: any, i: number) => {
+                  {(licensesData.software || [])
+                    .filter((s: any) => {
+                      if (!softwareSearch.trim()) return true;
+                      const q = softwareSearch.toLowerCase();
+                      return (s.name || '').toLowerCase().includes(q) || (s.hostname || '').toLowerCase().includes(q) || (s.vendor || '').toLowerCase().includes(q) || (s.version || '').toLowerCase().includes(q);
+                    })
+                    .map((s: any, i: number) => {
                     const isOffice = /office|word|excel|powerpoint|microsoft 365|visio|project/i.test(s.name || '');
                     const isAV = /antivirus|defender|kaspersky|eset|avast|avg|bitdefender|symantec|mcafee|sophos|crowdstrike|sentinel|malwarebytes|security|proteção/i.test(s.name || '');
                     const isCommercial = /autodesk|autocad|revit|adobe|photoshop|illustrator|acrobat|coreldraw|winrar|sql server|anydesk|teamviewer|solidworks|jetbrains|matlab/i.test(s.name || '');

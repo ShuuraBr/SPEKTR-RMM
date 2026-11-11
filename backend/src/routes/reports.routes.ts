@@ -100,35 +100,35 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     let join = '';
     const params: any[] = [];
     if (scope === 'group' && group_id) {
-      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id = ?`;
+      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(group_id);
     }
     let where = `WHERE m.deleted_at IS NULL AND m.status != 'inactive'`;
     if (cid) {
-      where += ` AND m.client_id = ?`;
+      where += ` AND m.client_id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(cid);
     }
     if (scope === 'machine' && machine_id) {
-      where += ` AND m.id = ?`;
+      where += ` AND m.id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(machine_id);
     }
 
     const [osLicenses] = await db.execute(
       `SELECT m.id, m.hostname, m.os_name, m.license, m.status, m.last_seen
        FROM machines m ${join} ${where} ORDER BY m.hostname`,
-      params
+      [...params]
     ) as any;
 
     const [softwareRows] = await db.execute(
-      `SELECT s.id, s.machine_id, m.hostname, s.name, s.version, s.vendor, s.install_date
+      `SELECT s.id, s.machine_id, m.hostname, s.name, s.version, s.publisher AS vendor, s.install_date
        FROM software_inventory s
-       INNER JOIN machines m ON m.id = s.machine_id
+       INNER JOIN machines m ON m.id COLLATE utf8mb4_unicode_ci = s.machine_id COLLATE utf8mb4_unicode_ci
        ${join} ${where}
        ORDER BY m.hostname, s.name`,
-      params
+      [...params]
     ) as any;
 
-    return { osLicenses, software: softwareRows };
+    return { osLicenses: osLicenses || [], software: softwareRows || [] };
   });
 
   app.get('/api/reports/logins', { preHandler: requireAuth }, async (req: any) => {
@@ -138,23 +138,23 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     let join = '';
     const params: any[] = [];
     if (scope === 'group' && group_id) {
-      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id = ?`;
+      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(group_id);
     }
     let where = `WHERE m.deleted_at IS NULL AND m.status != 'inactive'`;
     if (cid) {
-      where += ` AND m.client_id = ?`;
+      where += ` AND m.client_id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(cid);
     }
     if (scope === 'machine' && machine_id) {
-      where += ` AND m.id = ?`;
+      where += ` AND m.id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(machine_id);
     }
 
     const [machines] = await db.execute(
       `SELECT m.id, m.hostname, m.current_user, m.last_logins, m.status, m.last_seen
        FROM machines m ${join} ${where} ORDER BY m.hostname`,
-      params
+      [...params]
     ) as any;
 
     const loginEntries: any[] = [];

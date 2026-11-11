@@ -8,7 +8,7 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/groups', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [groups] = await db.execute(
-      `SELECT g.*,COUNT(m.machine_id) as member_count FROM machine_groups g LEFT JOIN machine_group_members m ON m.group_id=g.id ${cid ? 'WHERE g.client_id=?' : ''} GROUP BY g.id ORDER BY g.name`,
+      `SELECT g.*,COUNT(m.machine_id) as member_count FROM machine_groups g LEFT JOIN machine_group_members m ON m.group_id COLLATE utf8mb4_unicode_ci = g.id COLLATE utf8mb4_unicode_ci ${cid ? 'WHERE g.client_id COLLATE utf8mb4_unicode_ci = ?' : ''} GROUP BY g.id ORDER BY g.name`,
       cid ? [cid] : []
     ) as any;
     return groups;
@@ -34,14 +34,14 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/api/groups/:id', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
-    await db.execute('DELETE FROM machine_group_members WHERE group_id=?', [req.params.id]);
-    await db.execute(`DELETE FROM machine_groups WHERE id=? ${cid ? 'AND client_id COLLATE utf8mb4_unicode_ci = ?' : ''}`, cid ? [req.params.id, cid] : [req.params.id]);
+    await db.execute('DELETE FROM machine_group_members WHERE group_id COLLATE utf8mb4_unicode_ci = ?', [req.params.id]);
+    await db.execute(`DELETE FROM machine_groups WHERE id COLLATE utf8mb4_unicode_ci = ? ${cid ? 'AND (client_id IS NULL OR client_id COLLATE utf8mb4_unicode_ci = ?)' : ''}`, cid ? [req.params.id, cid] : [req.params.id]);
     return { ok: true };
   });
 
   app.get('/api/groups/:id/machines', { preHandler: requireAuth }, async (req: any) => {
     const [rows] = await db.execute(
-      `SELECT m.id,m.hostname,m.status,m.os_name,m.cpu_model FROM machines m INNER JOIN machine_group_members mg ON mg.machine_id=m.id WHERE mg.group_id=?`,
+      `SELECT m.id,m.hostname,m.status,m.os_name,m.cpu_model FROM machines m INNER JOIN machine_group_members mg ON mg.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci WHERE mg.group_id COLLATE utf8mb4_unicode_ci = ?`,
       [req.params.id]
     ) as any;
     return rows;
@@ -53,7 +53,7 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
     const { name, description, address, latitude, longitude } = v.data;
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     await db.execute(
-      `UPDATE machine_groups SET name=?, description=?, address=?, latitude=?, longitude=? WHERE id=? ${cid ? 'AND client_id COLLATE utf8mb4_unicode_ci = ?' : ''}`,
+      `UPDATE machine_groups SET name=COALESCE(?, name), description=?, address=?, latitude=?, longitude=? WHERE id COLLATE utf8mb4_unicode_ci = ? ${cid ? 'AND (client_id IS NULL OR client_id COLLATE utf8mb4_unicode_ci = ?)' : ''}`,
       cid
         ? [name ?? null, description ?? null, address ?? null, latitude ?? null, longitude ?? null, req.params.id, cid]
         : [name ?? null, description ?? null, address ?? null, latitude ?? null, longitude ?? null, req.params.id]
@@ -65,7 +65,7 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(GroupMachinesSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { machine_ids } = v.data;
-    await db.execute('DELETE FROM machine_group_members WHERE group_id=?', [req.params.id]);
+    await db.execute('DELETE FROM machine_group_members WHERE group_id COLLATE utf8mb4_unicode_ci = ?', [req.params.id]);
     if (machine_ids?.length) {
       for (const mid of machine_ids) {
         await db.execute('INSERT IGNORE INTO machine_group_members (group_id,machine_id) VALUES (?,?)', [req.params.id, mid]);
@@ -75,7 +75,7 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.delete('/api/groups/:id/machines/:machineId', { preHandler: requireAuth }, async (req: any) => {
-    await db.execute('DELETE FROM machine_group_members WHERE group_id=? AND machine_id=?', [req.params.id, req.params.machineId]);
+    await db.execute('DELETE FROM machine_group_members WHERE group_id COLLATE utf8mb4_unicode_ci = ? AND machine_id COLLATE utf8mb4_unicode_ci = ?', [req.params.id, req.params.machineId]);
     return { ok: true };
   });
 };

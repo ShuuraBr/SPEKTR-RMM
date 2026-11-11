@@ -953,7 +953,7 @@ $w.ShowDialog() | Out-Null
 
 	// Loop principal: capturar frame e enviar com tipo 0x01
 	// Formato: [2-byte w big-endian][2-byte h big-endian][JPEG data]
-	ticker := time.NewTicker(67 * time.Millisecond) // ~15fps
+	ticker := time.NewTicker(45 * time.Millisecond) // ~22-25fps suave e fluido
 	defer ticker.Stop()
 	// Timing instrumentation: captureScreenGDI does BitBlt/StretchBlt +
 	// GetDIBits + a manual per-pixel BGRA->RGBA loop + JPEG encode, all
@@ -1103,13 +1103,9 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 
 	procGetDIBits.Call(cachedHdcMem, cachedHBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&cachedImg.Pix[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
 
-	// Swap Blue and Red in-place (BGRA -> RGBA)
 	pix := cachedImg.Pix
-	for i := 0; i < len(pix); i += 4 {
-		pix[i], pix[i+2] = pix[i+2], pix[i]
-	}
 
-	// Frame diffing check: se conteúdo inalterado por < 1000ms, reutilizar JPEG cacheado
+	// Frame diffing ultra-rápido: calcular hash ANTES de qualquer manipulação de bytes
 	curHash := fastPixelHash(pix)
 	gdiMu.Lock()
 	if curHash == lastGdiHash && len(lastGdiJpeg) > 0 && time.Since(lastGdiTime) < 1000*time.Millisecond {
@@ -1118,6 +1114,20 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 		return cached, dstW, dstH, nil
 	}
 	gdiMu.Unlock()
+
+	// Swap Blue e Red ultra-rápido via palavras de 64-bit (2 pixels em 1 ciclo de instrução)
+	pixLen := len(pix)
+	numU64 := pixLen / 8
+	if numU64 > 0 {
+		u64 := unsafe.Slice((*uint64)(unsafe.Pointer(&pix[0])), numU64)
+		for i := 0; i < len(u64); i++ {
+			v := u64[i]
+			u64[i] = (v & 0xFF00FF00FF00FF00) | ((v & 0x000000FF000000FF) << 16) | ((v & 0x00FF000000FF0000) >> 16)
+		}
+	}
+	for i := numU64 * 8; i < pixLen-3; i += 4 {
+		pix[i], pix[i+2] = pix[i+2], pix[i]
+	}
 
 	var buf bytes.Buffer
 	q := quality

@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState, useCallback } from 'react';
 import { Map, MapMarker, MarkerContent, MarkerPopup, MarkerTooltip } from '@/components/ui/map';
-import { Globe, Monitor, RefreshCw, Wifi, WifiOff, MapPin, Navigation } from 'lucide-react';
+import { Globe, Monitor, RefreshCw, Wifi, WifiOff, MapPin, Navigation, Edit3, Search, Check } from 'lucide-react';
 import Link from 'next/link';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -27,6 +28,7 @@ interface LocationGroup {
 }
 
 export default function MapPage() {
+  const { t } = useI18n();
   const [locations, setLocations]   = useState<MachineLocation[]>([]);
   const [groups, setGroups]         = useState<LocationGroup[]>([]);
   const [selected, setSelected]     = useState<MachineLocation|null>(null);
@@ -35,6 +37,57 @@ export default function MapPage() {
   const [zoom, setZoom]             = useState(11);
   const [pinning, setPinning]       = useState(false);
   const [pinMsg, setPinMsg]         = useState('');
+
+  // Manual Coordinates State
+  const [showManualCoord, setShowManualCoord] = useState(false);
+  const [manualLat, setManualLat] = useState('');
+  const [manualLng, setManualLng] = useState('');
+  const [manualAddr, setManualAddr] = useState('');
+  const [savingCoord, setSavingCoord] = useState(false);
+  const [geocoding, setGeocoding] = useState(false);
+
+  const geocodeAddress = async () => {
+    if (!manualAddr.trim()) return;
+    setGeocoding(true);
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(manualAddr)}&limit=1`);
+      if (res.ok) {
+        const results = await res.json();
+        if (results && results.length > 0) {
+          setManualLat(results[0].lat);
+          setManualLng(results[0].lon);
+        } else {
+          alert('Endereço não localizado pelo serviço de mapas. Tente inserir as coordenadas diretamente.');
+        }
+      }
+    } catch {
+      alert('Erro ao consultar endereço.');
+    } finally {
+      setGeocoding(false);
+    }
+  };
+
+  const saveManualCoord = async (machineId: string) => {
+    const lat = parseFloat(manualLat);
+    const lng = parseFloat(manualLng);
+    if (isNaN(lat) || isNaN(lng)) {
+      alert('Por favor informe latitude e longitude válidas.');
+      return;
+    }
+    setSavingCoord(true);
+    try {
+      await authFetch(`${API}/api/machines/${machineId}/location`, {
+        method: 'PATCH',
+        body: JSON.stringify({ latitude: lat, longitude: lng }),
+      });
+      setShowManualCoord(false);
+      await fetchLocations();
+    } catch {
+      alert('Erro ao salvar coordenadas.');
+    } finally {
+      setSavingCoord(false);
+    }
+  };
 
   const fetchLocations = useCallback(async () => {
     setLoading(true);
@@ -271,6 +324,73 @@ export default function MapPage() {
                 className="flex items-center justify-center gap-1.5 w-full py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-medium transition-colors disabled:opacity-50">
                 <MapPin size={11}/> {pinning ? 'Obtendo localização…' : 'Definir localização exata (estou aqui)'}
               </button>
+
+              <button
+                onClick={() => {
+                  setManualLat(String(selected.latitude ?? ''));
+                  setManualLng(String(selected.longitude ?? ''));
+                  setManualAddr(selected.group_address || '');
+                  setShowManualCoord(!showManualCoord);
+                }}
+                className="flex items-center justify-center gap-1.5 w-full py-2 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-400 rounded-lg text-xs font-medium transition-colors"
+              >
+                <Edit3 size={11}/> {showManualCoord ? 'Ocultar formulário manual' : 'Definir coordenadas manualmente'}
+              </button>
+
+              {showManualCoord && (
+                <div className="bg-gray-950/80 border border-gray-800 rounded-lg p-3 space-y-2 text-xs">
+                  <div>
+                    <label className="text-gray-400 block mb-1">Buscar por Endereço:</label>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="text"
+                        placeholder="Ex: Av. Paulista, São Paulo"
+                        value={manualAddr}
+                        onChange={e => setManualAddr(e.target.value)}
+                        className="flex-1 bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-[11px]"
+                      />
+                      <button
+                        onClick={geocodeAddress}
+                        disabled={geocoding}
+                        className="px-2 py-1 bg-amber-500 text-black font-semibold rounded text-[11px] hover:bg-amber-400 disabled:opacity-50"
+                        title="Buscar coordenadas pelo endereço"
+                      >
+                        {geocoding ? '...' : <Search size={11}/>}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-gray-400 block mb-1">Latitude:</label>
+                      <input
+                        type="text"
+                        placeholder="-15.7801"
+                        value={manualLat}
+                        onChange={e => setManualLat(e.target.value)}
+                        className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-[11px] font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-gray-400 block mb-1">Longitude:</label>
+                      <input
+                        type="text"
+                        placeholder="-47.9292"
+                        value={manualLng}
+                        onChange={e => setManualLng(e.target.value)}
+                        className="w-full bg-gray-900 border border-gray-700 rounded px-2 py-1 text-white text-[11px] font-mono"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => saveManualCoord(selected.id)}
+                    disabled={savingCoord}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded text-xs transition-colors disabled:opacity-50"
+                  >
+                    <Check size={12}/> {savingCoord ? 'Salvando...' : 'Salvar Coordenadas'}
+                  </button>
+                </div>
+              )}
+
               {pinMsg && <p className="text-[11px] text-gray-500 text-center">{pinMsg}</p>}
             </div>
           )}
