@@ -1,0 +1,29 @@
+name: Deploy Institucional Hostinger
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'spektr-site/**'
+  workflow_dispatch:
+
+jobs:
+  web-deploy:
+    name: Deploy Spektr Site to Hostinger
+    runs-on: ubuntu-latest
+    steps:
+      - name: 🚚 Checkout Code
+        uses: actions/checkout@v4
+
+      - name: 📂 Sync files to Hostinger FTP
+        if: env.HOSTINGER_FTP_SERVER != ''
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        env:
+          HOSTINGER_FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER }}
+        with:
+          server: ${{ secrets.HOSTINGER_FTP_SERVER }}
+          username: ${{ secrets.HOSTINGER_FTP_USERNAME }}
+          password: ${{ secrets.HOSTINGER_FTP_PASSWORD }}
+          local-dir: ./spektr-site/
+          server-dir: ./public_html/spektr-site/
+          dangerous-clean-slate: false

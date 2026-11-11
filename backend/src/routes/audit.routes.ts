@@ -84,12 +84,40 @@ export const auditRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/audit', { preHandler: requireAuth }, async (req: any, reply) => {
     const limit = Math.min(Number((req.query as any).limit ?? 100), 1000);
     const offset = Number((req.query as any).offset ?? 0);
-    const [rows]: any = await db.execute(
-      'SELECT id, actor_id as user_id, action, resource_id as resource, details, actor_ip as ip, created_at FROM audit_log ORDER BY id DESC LIMIT ? OFFSET ?',
-      [limit, offset]
-    );
-    const [total]: any = await db.execute('SELECT COUNT(*) as n FROM audit_log');
+    const resource = (req.query as any).resource || (req.query as any).machine;
+    const action = (req.query as any).action;
+
+    let whereClause = '';
+    const params: any[] = [];
+    const conditions: string[] = [];
+
+    if (resource && resource !== 'all') {
+      conditions.push('(resource_id LIKE ? OR details LIKE ?)');
+      params.push(`%${resource}%`, `%${resource}%`);
+    }
+    if (action && action !== 'all') {
+      conditions.push('action = ?');
+      params.push(action);
+    }
+
+    if (conditions.length > 0) {
+      whereClause = ' WHERE ' + conditions.join(' AND ');
+    }
+
+    const query = `SELECT id, actor_id as user_id, action, resource_id as resource, details, actor_ip as ip, created_at FROM audit_log ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`;
+    const countQuery = `SELECT COUNT(*) as n FROM audit_log ${whereClause}`;
+
+    const [rows]: any = await db.execute(query, [...params, limit, offset]);
+    const [total]: any = await db.execute(countQuery, params);
     return reply.send({ events: rows, total: total[0]?.n ?? 0 });
+  });
+
+  // Lista de máquinas distintas presentes nos logs de auditoria
+  app.get('/api/audit/machines', { preHandler: requireAuth }, async () => {
+    const [rows]: any = await db.execute(
+      `SELECT DISTINCT resource_id as machine_name FROM audit_log WHERE resource_id IS NOT NULL AND resource_id != '' ORDER BY resource_id ASC LIMIT 100`
+    );
+    return rows.map((r: any) => r.machine_name);
   });
 
   app.get('/api/audit/verify', { preHandler: requireAuth }, async () => {

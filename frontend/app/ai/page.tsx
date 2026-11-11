@@ -74,7 +74,7 @@ export default function AIPage() {
             <Zap size={22} className="text-amber-400"/> IA Preditiva
           </h1>
           <p className="text-gray-400 text-sm mt-1">
-            Motor autônomo Claude Haiku — análise a cada 6 horas
+            Spektr Antigravity Engine — Inteligência Preditiva Autônoma (Sem necessidade de API Key externa)
             {lastRun && <span className="ml-2 text-gray-600">· última análise: {lastRun}</span>}
           </p>
         </div>

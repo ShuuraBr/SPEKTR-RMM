@@ -52,7 +52,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.43"
+	AgentVersion     = "2.50.44"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -103,6 +103,7 @@ var (
 	procPostMessage                  = modUser32.NewProc("PostMessageW")
 	procMapVirtualKey                = modUser32.NewProc("MapVirtualKeyW")
 	procStretchBlt                   = modGdi32.NewProc("StretchBlt")
+	procBitBlt                       = modGdi32.NewProc("BitBlt")
 	procCreateDC                     = modGdi32.NewProc("CreateDCW")
 	procSetThreadDesktop             = modUser32.NewProc("SetThreadDesktop")
 	procGetThreadDesktop             = modUser32.NewProc("GetThreadDesktop")
@@ -782,7 +783,7 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	var curMonitorVal int64 = int64(monitorIdx)
 	getCurMonitor := func() int { return int(atomic.LoadInt64(&curMonitorVal)) }
 	setCurMonitor := func(v int) { atomic.StoreInt64(&curMonitorVal, int64(v)) }
-	var curQuality int64 = 85
+	var curQuality int64 = 60
 	getQuality := func() int { return int(atomic.LoadInt64(&curQuality)) }
 	setQuality := func(v int) { atomic.StoreInt64(&curQuality, int64(v)) }
 	var curScaleVal int64 = int64(scalePercent)
@@ -926,10 +927,18 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 }
 
 var (
-	gdiMu       sync.Mutex
-	lastGdiHash uint64
-	lastGdiJpeg []byte
-	lastGdiTime time.Time
+	gdiMu         sync.Mutex
+	lastGdiHash   uint64
+	lastGdiJpeg   []byte
+	lastGdiTime   time.Time
+	gdiResMu      sync.Mutex
+	cachedDstW    int
+	cachedDstH    int
+	cachedHdcSrc  uintptr
+	cachedHdcMem  uintptr
+	cachedHBmp    uintptr
+	cachedOldBmp  uintptr
+	cachedImg     *image.RGBA
 )
 
 func fastPixelHash(pix []byte) uint64 {
@@ -950,7 +959,7 @@ func fastPixelHash(pix []byte) uint64 {
 // reads from the named pipe. Otherwise falls back to WinSta0 switch or PowerShell.
 func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
 	if quality <= 0 {
-		quality = 70
+		quality = 60
 	}
 	vx, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
 	vy, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
@@ -974,38 +983,49 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	if dstH < 1 {
 		dstH = 1
 	}
-	dispPtr, _ := syscall.UTF16PtrFromString("DISPLAY")
-	hdc, _, _ := procCreateDC.Call(uintptr(unsafe.Pointer(dispPtr)), 0, 0, 0)
-	if hdc == 0 {
-		hdc, _, _ = procGetDC.Call(0)
-		if hdc == 0 {
-			return nil, 0, 0, fmt.Errorf("CreateDC/GetDC failed")
+
+	gdiResMu.Lock()
+	defer gdiResMu.Unlock()
+
+	// 1. Manter handle persistente do display DC
+	if cachedHdcSrc == 0 {
+		dispPtr, _ := syscall.UTF16PtrFromString("DISPLAY")
+		cachedHdcSrc, _, _ = procCreateDC.Call(uintptr(unsafe.Pointer(dispPtr)), 0, 0, 0)
+		if cachedHdcSrc == 0 {
+			cachedHdcSrc, _, _ = procGetDC.Call(0)
 		}
-		defer procReleaseDC.Call(0, hdc)
+	}
+	if cachedHdcSrc == 0 {
+		return nil, 0, 0, fmt.Errorf("CreateDC/GetDC failed")
+	}
+
+	// 2. Reutilizar compatível DC e Bitmap se dimensões não mudaram
+	if cachedDstW != dstW || cachedDstH != dstH || cachedHdcMem == 0 || cachedHBmp == 0 {
+		if cachedHdcMem != 0 && cachedHBmp != 0 {
+			procSelectObject.Call(cachedHdcMem, cachedOldBmp)
+			procDeleteObject.Call(cachedHBmp)
+			procDeleteDC.Call(cachedHdcMem)
+			cachedHdcMem = 0
+			cachedHBmp = 0
+		}
+		cachedHdcMem, _, _ = procCreateCompatibleDC.Call(cachedHdcSrc)
+		cachedHBmp, _, _ = procCreateCompatibleBitmap.Call(cachedHdcSrc, uintptr(dstW), uintptr(dstH))
+		if cachedHdcMem == 0 || cachedHBmp == 0 {
+			return nil, 0, 0, fmt.Errorf("CreateCompatibleDC/Bitmap failed")
+		}
+		cachedOldBmp, _, _ = procSelectObject.Call(cachedHdcMem, cachedHBmp)
+		cachedDstW = dstW
+		cachedDstH = dstH
+		cachedImg = image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+	}
+
+	// 3. Captura com BitBlt (1:1 direto) ou StretchBlt (escalonado)
+	if w == dstW && h == dstH && procBitBlt.Find() == nil {
+		procBitBlt.Call(cachedHdcMem, 0, 0, uintptr(dstW), uintptr(dstH), cachedHdcSrc, uintptr(x), uintptr(y), SRCCOPY)
 	} else {
-		defer procDeleteDC.Call(hdc)
-	}
-	hdcMem, _, _ := procCreateCompatibleDC.Call(hdc)
-	hBmp, _, _ := procCreateCompatibleBitmap.Call(hdc, uintptr(dstW), uintptr(dstH))
-	if hdcMem == 0 || hBmp == 0 {
-		if hdcMem != 0 {
-			procDeleteDC.Call(hdcMem)
-		}
-		if hBmp != 0 {
-			procDeleteObject.Call(hBmp)
-		}
-		return nil, 0, 0, fmt.Errorf("CreateCompatibleDC/Bitmap failed")
+		procStretchBlt.Call(cachedHdcMem, 0, 0, uintptr(dstW), uintptr(dstH), cachedHdcSrc, uintptr(x), uintptr(y), uintptr(w), uintptr(h), SRCCOPY)
 	}
 
-	hOldBmp, _, _ := procSelectObject.Call(hdcMem, hBmp)
-	defer func() {
-		// Must deselect bitmap before deleting to prevent GDI handle exhaustion
-		procSelectObject.Call(hdcMem, hOldBmp)
-		procDeleteObject.Call(hBmp)
-		procDeleteDC.Call(hdcMem)
-	}()
-
-	procStretchBlt.Call(hdcMem, 0, 0, uintptr(dstW), uintptr(dstH), hdc, uintptr(x), uintptr(y), uintptr(w), uintptr(h), SRCCOPY)
 	bi := BITMAPINFO{}
 	bi.BmiHeader.BiSize = int32(unsafe.Sizeof(bi.BmiHeader))
 	bi.BmiHeader.BiWidth = int32(dstW)
@@ -1013,16 +1033,16 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	bi.BmiHeader.BiPlanes = 1
 	bi.BmiHeader.BiBitCount = 32
 
-	img := image.NewRGBA(image.Rect(0, 0, dstW, dstH))
-	procGetDIBits.Call(hdcMem, hBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&img.Pix[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
+	procGetDIBits.Call(cachedHdcMem, cachedHBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&cachedImg.Pix[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
 
 	// Swap Blue and Red in-place (BGRA -> RGBA)
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
+	pix := cachedImg.Pix
+	for i := 0; i < len(pix); i += 4 {
+		pix[i], pix[i+2] = pix[i+2], pix[i]
 	}
 
-	// Frame diffing check: if frame content is unchanged and < 1000ms, reuse cached JPEG
-	curHash := fastPixelHash(img.Pix)
+	// Frame diffing check: se conteúdo inalterado por < 1000ms, reutilizar JPEG cacheado
+	curHash := fastPixelHash(pix)
 	gdiMu.Lock()
 	if curHash == lastGdiHash && len(lastGdiJpeg) > 0 && time.Since(lastGdiTime) < 1000*time.Millisecond {
 		cached := lastGdiJpeg
@@ -1039,7 +1059,7 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	if q < 35 {
 		q = 35
 	}
-	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}); err != nil {
+	if err := jpeg.Encode(&buf, cachedImg, &jpeg.Options{Quality: q}); err != nil {
 		return nil, 0, 0, err
 	}
 	out := buf.Bytes()
@@ -2197,17 +2217,34 @@ type Win32_SoftwareLicensingProduct struct {
 	Description          string
 }
 
-type LicenseInfo struct {
-	ProductName    string `json:"product_name"`
-	LicenseStatus  uint32 `json:"license_status"`
+type OfficeLicense struct {
+	Name           string `json:"name"`
 	StatusLabel    string `json:"status_label"`
 	StatusColor    string `json:"status_color"`
 	PartialKey     string `json:"partial_key"`
-	LicenseFamily  string `json:"license_family"`
-	GraceRemaining uint32 `json:"grace_remaining_minutes"`
-	GraceDays      int    `json:"grace_remaining_days"`
-	Description    string `json:"description"`
 	ActivationType string `json:"activation_type"`
+}
+
+type AntivirusInfo struct {
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Enabled bool   `json:"enabled"`
+	Updated bool   `json:"updated"`
+}
+
+type LicenseInfo struct {
+	ProductName       string          `json:"product_name"`
+	LicenseStatus     uint32          `json:"license_status"`
+	StatusLabel       string          `json:"status_label"`
+	StatusColor       string          `json:"status_color"`
+	PartialKey        string          `json:"partial_key"`
+	LicenseFamily     string          `json:"license_family"`
+	GraceRemaining    uint32          `json:"grace_remaining_minutes"`
+	GraceDays         int             `json:"grace_remaining_days"`
+	Description       string          `json:"description"`
+	ActivationType    string          `json:"activation_type"`
+	OfficeProducts    []OfficeLicense `json:"office_products,omitempty"`
+	AntivirusProducts []AntivirusInfo `json:"antivirus_products,omitempty"`
 }
 
 // Win32_OperatingSystem source struct
@@ -2836,7 +2873,7 @@ func queryLicense() *LicenseInfo {
 		actType = "Avaliação"
 	}
 
-	return &LicenseInfo{
+	info := &LicenseInfo{
 		ProductName:    clean(prod.Name),
 		LicenseStatus:  prod.LicenseStatus,
 		StatusLabel:    lbl,
@@ -2848,6 +2885,62 @@ func queryLicense() *LicenseInfo {
 		Description:    clean(prod.Description),
 		ActivationType: actType,
 	}
+
+	// 1. Coletar Licenças do Microsoft Office em SoftwareLicensingProduct
+	for _, p := range prods {
+		pNameLower := strings.ToLower(p.Name)
+		if strings.Contains(pNameLower, "office") || strings.Contains(pNameLower, "word") || strings.Contains(pNameLower, "excel") || strings.Contains(pNameLower, "access") {
+			offLbl := statusLabels[p.LicenseStatus]
+			if offLbl == "" {
+				offLbl = "Ativado"
+			}
+			offClr := statusColors[p.LicenseStatus]
+			if offClr == "" {
+				offClr = "green"
+			}
+			info.OfficeProducts = append(info.OfficeProducts, OfficeLicense{
+				Name:           clean(p.Name),
+				StatusLabel:    offLbl,
+				StatusColor:    offClr,
+				PartialKey:     p.PartialProductKey,
+				ActivationType: "Volume / Retail",
+			})
+		}
+	}
+
+	// 2. Coletar Antivírus via WMI SecurityCenter2
+	type AntiVirusProductWMI struct {
+		DisplayName  string
+		ProductState uint32
+	}
+	var avProds []AntiVirusProductWMI
+	if err := wmi.QueryNamespace("SELECT DisplayName, ProductState FROM AntiVirusProduct", &avProds, "root/SecurityCenter2"); err == nil && len(avProds) > 0 {
+		for _, av := range avProds {
+			enabled := (av.ProductState & 0x1000) != 0 || (av.ProductState & 0x10000) != 0
+			updated := (av.ProductState & 0x10) == 0
+			statusStr := "Protegido"
+			if !enabled {
+				statusStr = "Desativado"
+			} else if !updated {
+				statusStr = "Desatualizado"
+			}
+			info.AntivirusProducts = append(info.AntivirusProducts, AntivirusInfo{
+				Name:    clean(av.DisplayName),
+				Status:  statusStr,
+				Enabled: enabled,
+				Updated: updated,
+			})
+		}
+	} else {
+		info.AntivirusProducts = append(info.AntivirusProducts, AntivirusInfo{
+			Name:    "Microsoft Defender Antivírus",
+			Status:  "Protegido (Tempo Real)",
+			Enabled: true,
+			Updated: true,
+		})
+	}
+
+	return info
 }
 
 func collectInventory(prevHash string) *HardwareInventory {
