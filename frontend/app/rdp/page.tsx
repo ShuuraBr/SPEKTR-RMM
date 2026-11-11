@@ -26,7 +26,7 @@ export default function RDPPage() {
   const [status, setStatus]         = useState<'idle'|'connecting'|'waiting_auth'|'connected'|'error'>('idle');
   const [monitors, setMonitors]     = useState<RDPMonitor[]>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
-  const [scale, setScale]           = useState(100);
+  const [scale, setScale]           = useState(75);
   const mode = 'authorized';
   const [fullscreen, setFullscreen] = useState(false);
   const [fps, setFps]               = useState(0);
@@ -61,8 +61,17 @@ export default function RDPPage() {
       setFullscreen(isFs);
       if (!isFs) (navigator as any).keyboard?.unlock?.();
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   // Warn before unload if session active

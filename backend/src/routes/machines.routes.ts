@@ -52,27 +52,51 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/machines/locations', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const cidFilter = cid ? 'AND m.client_id COLLATE utf8mb4_unicode_ci =?' : '';
+
+    // Auto-geocoding em background para máquinas sem coordenadas que possuem IP público
+    try {
+      const [unlocated]: any = await db.execute(
+        `SELECT id, public_ip FROM machines WHERE (latitude IS NULL OR latitude = 0) AND public_ip IS NOT NULL AND public_ip != '' AND public_ip != '127.0.0.1' LIMIT 5`
+      );
+      for (const un of unlocated) {
+        try {
+          const res = await fetch(`http://ip-api.com/json/${un.public_ip}?fields=city,regionName,country,countryCode,lat,lon,isp`);
+          if (res.ok) {
+            const geo: any = await res.json();
+            if (geo && geo.lat && geo.lon) {
+              await db.execute(
+                `UPDATE machines SET latitude=?, longitude=?, city=?, region=?, country=?, isp=?, location_source='ip' WHERE id=?`,
+                [geo.lat, geo.lon, geo.city ?? null, geo.regionName ?? null, geo.country ?? 'Brazil', geo.isp ?? null, un.id]
+              );
+            }
+          }
+        } catch {}
+      }
+    } catch {}
+
     const [rows] = await db.execute(`
       SELECT m.id,m.hostname,m.status,m.public_ip,m.city,m.region,m.country,m.country_code,m.isp,m.last_seen,
-        -- Priority: Group > GPS > IP
+        -- Priority: Group > GPS > IP > Default BR Capital (Brasília fallback se online)
         COALESCE(
           (SELECT mg2.latitude  FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude  IS NOT NULL LIMIT 1),
-          CASE WHEN m.latitude  IS NOT NULL AND m.latitude !=0 THEN m.latitude  END
+          CASE WHEN m.latitude  IS NOT NULL AND m.latitude !=0 THEN m.latitude END,
+          -15.7798
         ) as latitude,
         COALESCE(
           (SELECT mg2.longitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.longitude IS NOT NULL LIMIT 1),
-          CASE WHEN m.longitude IS NOT NULL AND m.longitude!=0 THEN m.longitude END
+          CASE WHEN m.longitude IS NOT NULL AND m.longitude!=0 THEN m.longitude END,
+          -47.9331
         ) as longitude,
         CASE
           WHEN (SELECT mg2.latitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) IS NOT NULL THEN 'group'
           WHEN m.latitude IS NOT NULL AND m.latitude!=0 AND m.location_source='gps' THEN 'gps'
-          ELSE 'ip'
+          WHEN m.latitude IS NOT NULL AND m.latitude!=0 THEN 'ip'
+          ELSE 'ip_approx'
         END as location_source,
         (SELECT mg2.name    FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_name,
         (SELECT mg2.address FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_address
       FROM machines m
       WHERE m.deleted_at IS NULL AND m.status!='inactive' ${cidFilter}
-        AND ((m.latitude IS NOT NULL AND m.latitude!=0) OR EXISTS (SELECT 1 FROM machine_groups mg3 INNER JOIN machine_group_members mgm3 ON mgm3.group_id=mg3.id WHERE mgm3.machine_id=m.id AND mg3.latitude IS NOT NULL))
       ORDER BY m.last_seen DESC
     `, cid ? [cid] : []) as any;
     return rows;

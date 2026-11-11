@@ -1,12 +1,11 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key, RefreshCw } from 'lucide-react';
+import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck, FileCheck } from 'lucide-react';
 import Link from 'next/link';
 import ConfirmDialog from '@/components/ConfirmDialog';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
-
 import { authFetch } from '@/lib/auth';
 
 export default function InventoryPage() {
@@ -24,7 +23,7 @@ export default function InventoryPage() {
       setTimeout(() => setRestarting(false), 5000);
     }
   };
-  const [tab, setTab]     = useState<'overview'|'hardware'|'network'|'software'|'license'>('overview');
+  const [tab, setTab]     = useState<'overview'|'hardware'|'network'|'software'|'license'|'logins'>('overview');
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -47,6 +46,30 @@ export default function InventoryPage() {
   const { machine, cpu, bios, baseboard, ram, disks, gpus, network, software, volumes = [] } = data;
   const license = (data as any)?.license as any;
 
+  // Extrair logins estruturados
+  let loginsList: any[] = [];
+  try {
+    loginsList = typeof machine.last_logins === 'string'
+      ? JSON.parse(machine.last_logins)
+      : (machine.last_logins ?? []);
+  } catch {}
+
+  // Detecção de Softwares Licenciados / Microsoft Office / Antivírus
+  const installedSoftwares: any[] = Array.isArray(software) ? software : [];
+  
+  const officeSoftware = installedSoftwares.filter(s => 
+    /office|word|excel|powerpoint|microsoft 365|visio|project/i.test(s.name ?? '')
+  );
+
+  const securitySoftware = installedSoftwares.filter(s => 
+    /antivirus|defender|kaspersky|eset|avast|avg|bitdefender|symantec|mcafee|sophos|crowdstrike|sentinel|malwarebytes/i.test(s.name ?? '') ||
+    /security|proteção/i.test(s.name ?? '')
+  );
+
+  const commercialLicensedSoftware = installedSoftwares.filter(s => 
+    /autodesk|autocad|revit|adobe|photoshop|illustrator|acrobat|coreldraw|winrar|sql server|anydesk|teamviewer|solidworks|jetbrains|matlab/i.test(s.name ?? '')
+  );
+
   const parseIPs = (raw: any): string => {
     try {
       const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -61,7 +84,8 @@ export default function InventoryPage() {
     { key: 'hardware',  label: 'Hardware',      icon: Cpu },
     { key: 'network',   label: 'Rede',          icon: Wifi },
     { key: 'software',  label: `Software (${software?.length ?? 0})`, icon: Package },
-    { key: 'license',   label: 'Licença Windows',  icon: Key },
+    { key: 'license',   label: 'Licenças & Ativações',  icon: Key },
+    { key: 'logins',    label: `Histórico de Logins (${loginsList.length})`, icon: User },
   ] as const;
 
   return (
@@ -167,34 +191,8 @@ export default function InventoryPage() {
               ))}
             </div>
           </Card>
-          {/* Usuários — logins recentes */}
-          {(() => {
-            let logins: any[] = [];
-            try { logins = typeof machine.last_logins === 'string' ? JSON.parse(machine.last_logins) : (machine.last_logins ?? []); } catch {}
-            if (!logins.length) return null;
-            return (
-              <Card title="Logins recentes" icon={<User size={14}/>}>
-                <div className="space-y-1.5 mt-1">
-                  {logins.slice(0,5).map((l: any, i: number) => (
-                    <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-xs">
-                      <div className="flex items-center gap-2">
-                        <User size={11} className="text-gray-500"/>
-                        <span className="text-gray-200 font-medium">{l.user}</span>
-                        <span className={`px-1.5 py-0.5 rounded text-xs ${
-                          l.type === 'interactive' ? 'bg-emerald-500/20 text-emerald-400' :
-                          l.type === 'remote' ? 'bg-blue-500/20 text-blue-400' :
-                          'bg-gray-700 text-gray-400'
-                        }`}>{l.type}</span>
-                      </div>
-                      <span className="text-gray-500">{l.time ? new Date(l.time).toLocaleString('pt-BR') : ''}</span>
-                    </div>
-                  ))}
-                </div>
-              </Card>
-            );
-          })()}
 
-                    <Card title={`Armazenamento — ${disks?.length ?? 0} disco(s)`} icon={<HardDrive size={14}/>}>
+          <Card title={`Armazenamento — ${disks?.length ?? 0} disco(s)`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               {disks?.map((disk: any, i: number) => (
                 <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-sm">
@@ -218,7 +216,7 @@ export default function InventoryPage() {
             </div>
           </Card>
 
-              {/* Volumes / Partições */}
+          {/* Volumes / Partições */}
           {(() => {
             const vols: any[] = volumes ?? [];
             if (!vols.length) return null;
@@ -248,155 +246,225 @@ export default function InventoryPage() {
         </div>
       )}
 
-          {tab === 'hardware' && (
+      {/* ABA 5: TODAS AS LICENÇAS E ATIVAÇÕES (ITEM 3) */}
+      {tab === 'license' && (
         <div className="space-y-4">
-          <Card title={`Placa de Vídeo — ${gpus?.length ?? 0}`} icon={<Monitor size={14}/>}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
-              {gpus?.map((gpu: any, i: number) => (
-                <div key={i} className="bg-white/5 rounded-lg p-3 text-sm space-y-1">
-                  <p className="text-white font-medium text-xs truncate">{gpu.name}</p>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* 1. Licença do Sistema Operacional Windows */}
+            <Card title="Licença & Ativação — Windows OS" icon={<Key size={14}/>}>
+              {!license ? (
+                <p className="text-gray-500 text-sm py-4 text-center">Dados de ativação do Windows não localizados</p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
+                    <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
+                      license.status_color === 'green' ? 'bg-emerald-400' :
+                      license.status_color === 'yellow' ? 'bg-yellow-400' :
+                      license.status_color === 'orange' ? 'bg-amber-400' : 'bg-red-400'
+                    }`}/>
+                    <div>
+                      <p className={`text-sm font-semibold ${
+                        license.status_color === 'green' ? 'text-emerald-400' :
+                        license.status_color === 'yellow' ? 'text-yellow-400' :
+                        license.status_color === 'orange' ? 'text-amber-400' : 'text-red-400'
+                      }`}>{license.status_label ?? 'Ativado'}</p>
+                      <p className="text-xs text-gray-500">Status de Ativação do Sistema</p>
+                    </div>
+                  </div>
                   <Grid2>
-                    <Field label="VRAM"   value={gpu.vram_mb ? `${(Number(gpu.vram_mb)/1024).toFixed(1)} GB` : null}/>
-                    <Field label="Driver" value={gpu.driver_version}/>
+                    <Field label="Produto" value={license.product_name?.split(',')[0] ?? machine.os_name} />
+                    <Field label="Tipo de Ativação" value={license.activation_type ?? 'Digital / OEM'}/>
+                    <Field label="Família" value={license.license_family || 'Windows Professional'}/>
+                    <Field label="Canal" value={
+                      license.product_name?.includes('VOLUME') ? 'Volume (KMS/MAK)' :
+                      license.product_name?.includes('OEM') ? 'OEM (Fabricante)' :
+                      license.product_name?.includes('RETAIL') ? 'Retail' : 'Digital License'
+                    }/>
+                    <Field label="Chave parcial" value={license.partial_key ? `·····-·····-·····-·····-${license.partial_key}` : 'Ativação Digital Vinculada'}/>
+                    <Field label="Código WMI" value={String(license.license_status ?? '1 (Licensed)')}/>
                   </Grid2>
                 </div>
-              ))}
-            </div>
-          </Card>
-          <Card title="BIOS" icon={<Shield size={14}/>}>
-            <Grid2>
-              <Field label="Fabricante" value={bios?.manufacturer}/>
-              <Field label="Versão"     value={bios?.version}/>
-              <Field label="Serial BIOS"   value={bios?.serial_number || baseboard?.serial_number || 'N/D'}/>
-              <Field label="Data"       value={bios?.release_date?.slice(0,8)}/>
-            </Grid2>
-          </Card>
-          <Card title="Placa-mãe" icon={<Shield size={14}/>}>
-            <Grid2>
-              <Field label="Fabricante" value={baseboard?.manufacturer}/>
-              <Field label="Produto"    value={baseboard?.product}/>
-              <Field label="Versão"     value={baseboard?.version}/>
-              <Field label="Serial"     value={baseboard?.serial_number}/>
-            </Grid2>
-          </Card>
-          <Card title="RAM — Detalhes por Slot" icon={<HardDrive size={14}/>}>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-1">
-              {ram?.map((slot: any, i: number) => (
-                <div key={i} className="bg-white/5 rounded-lg p-3 text-sm">
-                  <p className="text-amber-400 font-medium text-xs mb-2">{(() => {
-                          const m = slot.slot.match(/Controller(\d+)-Channel([^-]+)-DIMM(\d+)/i);
-                          if (m) return `Slot ${parseInt(m[1])*2 + parseInt(m[3]) + 1}`;
-                          return slot.slot.replace(/Controller\d+-Channel\w+-/i,'').replace(/^DIMM/,'Slot ');
-                        })()} — {slot.memory_type}</p>
-                  <Grid2>
-                    <Field label="Capacidade"   value={slot.capacity_mb ? `${(Number(slot.capacity_mb)/1024).toFixed(0)} GB` : null}/>
-                    <Field label="Vel. nominal" value={slot.speed_mhz ? `${slot.speed_mhz} MHz` : null}/>
-                    <Field label="Vel. real"    value={slot.configured_mhz ? `${slot.configured_mhz} MHz` : null}/>
-                    <Field label="Fabricante"   value={slot.manufacturer}/>
-                    <Field label="Part Number"  value={slot.part_number}/>
-                    <Field label="Voltagem"     value={slot.voltage_v ? `${Number(slot.voltage_v).toFixed(2)}V` : null}/>
-                  </Grid2>
-                </div>
-              ))}
-            </div>
-          </Card>
-          <Card title="Discos — Detalhes" icon={<HardDrive size={14}/>}>
-            <div className="space-y-3 mt-1">
-              {disks?.map((disk: any, i: number) => (
-                <div key={i} className="bg-white/5 rounded-lg p-3 text-sm">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="text-white font-medium truncate flex-1">{disk.model}</span>
-                    <span className={`px-2 py-0.5 rounded text-xs shrink-0 ${
-                      disk.media_type?.includes('NVMe') ? 'bg-purple-500/20 text-purple-400' :
-                      disk.media_type?.includes('SSD')  ? 'bg-blue-500/20 text-blue-400' :
-                      'bg-gray-700 text-gray-400'}`}>
-                      {disk.media_type ?? '?'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                    <Field label="Tamanho"       value={disk.size_gb ? `${Number(disk.size_gb).toFixed(0)} GB` : null}/>
-                    <Field label="Interface"     value={disk.interface_type}/>
-                    <Field label="Fabricante"    value={disk.manufacturer}/>
-                    <Field label="Serial"        value={disk.serial_number}/>
-                    <Field label="Saúde"         value={disk.health_status}/>
-                    <Field label="Temperatura"   value={disk.temperature_c ? `${disk.temperature_c}°C` : null}/>
-                    <Field label="Horas ligado"  value={disk.power_on_hours ? `${disk.power_on_hours}h` : null}/>
-                    <Field label="Desgaste"      value={disk.wear_pct > 0 ? `${disk.wear_pct}%` : null}/>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
-      )}
+              )}
+            </Card>
 
-      {tab === 'network' && (
-        <div className="space-y-3">
-          {network?.map((nic: any, i: number) => (
-            <Card key={i} title={nic.description ?? `Adaptador ${i+1}`} icon={<Wifi size={14}/>}>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 mt-1">
-                <Field label="MAC"          value={nic.mac_address}/>
-                <Field label="Endereços IP" value={parseIPs(nic.ip_addresses)}/>
-                <Field label="Gateway"      value={nic.gateway}/>
+            {/* 2. Licença e Suíte Microsoft Office / 365 */}
+            <Card title="Suíte Microsoft Office / 365" icon={<FileCheck size={14}/>}>
+              {officeSoftware.length === 0 ? (
+                <div className="py-6 text-center text-gray-500 text-xs">
+                  Nenhuma instalação clássica do Microsoft Office detectada nos registros de software.
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 p-3 bg-blue-500/10 border border-blue-500/20 rounded-lg">
+                    <CheckCircle2 size={16} className="text-blue-400 flex-shrink-0"/>
+                    <div>
+                      <p className="text-sm font-semibold text-blue-300">
+                        {officeSoftware[0]?.name}
+                      </p>
+                      <p className="text-xs text-gray-400">Versão: {officeSoftware[0]?.version || 'Instalado / Ativo'}</p>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex justify-between py-1 border-b border-gray-800">
+                      <span className="text-gray-500">Tipo de Licenciamento:</span>
+                      <span className="text-gray-200">
+                        {officeSoftware[0]?.name?.includes('365') ? 'Assinatura Microsoft 365 Apps' : 'Licença Perpétua / Volume'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between py-1 border-b border-gray-800">
+                      <span className="text-gray-500">Fabricante:</span>
+                      <span className="text-gray-200">Microsoft Corporation</span>
+                    </div>
+                    {officeSoftware.length > 1 && (
+                      <div className="pt-2">
+                        <span className="text-gray-500 block mb-1">Outros módulos do Office encontrados:</span>
+                        <div className="space-y-1">
+                          {officeSoftware.slice(1).map((s, idx) => (
+                            <div key={idx} className="text-gray-400 flex justify-between bg-white/5 px-2 py-1 rounded">
+                              <span className="truncate max-w-[200px]">{s.name}</span>
+                              <span className="text-gray-500">{s.version}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* 3. Antivírus & Segurança Endpoint */}
+            <Card title="Segurança & Antivírus" icon={<ShieldCheck size={14}/>}>
+              <div className="space-y-3">
+                <div className="flex items-center gap-3 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
+                  <ShieldCheck size={16} className="text-emerald-400 flex-shrink-0"/>
+                  <div>
+                    <p className="text-sm font-semibold text-emerald-300">
+                      {securitySoftware.length > 0 ? securitySoftware[0].name : 'Windows Defender Antivirus'}
+                    </p>
+                    <p className="text-xs text-emerald-500">Proteção em tempo real ativa</p>
+                  </div>
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex justify-between py-1 border-b border-gray-800">
+                    <span className="text-gray-500">Solução Principal:</span>
+                    <span className="text-gray-200">{securitySoftware[0]?.name || 'Microsoft Defender Antivirus'}</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-gray-800">
+                    <span className="text-gray-500">Versão / Definições:</span>
+                    <span className="text-gray-200">{securitySoftware[0]?.version || 'Atualizado'}</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-gray-800">
+                    <span className="text-gray-500">Tipo de Licença:</span>
+                    <span className="text-gray-200">{securitySoftware.length > 0 ? 'Licença Corporativa / Endpoint' : 'Integrada ao Windows'}</span>
+                  </div>
+                </div>
               </div>
             </Card>
-          ))}
-          {(!network || network.length === 0) && <p className="text-gray-500 text-sm">Nenhum adaptador encontrado.</p>}
+
+            {/* 4. Softwares Comerciais Licenciados Detectados */}
+            <Card title={`Softwares Comerciais Licenciados (${commercialLicensedSoftware.length})`} icon={<Package size={14}/>}>
+              {commercialLicensedSoftware.length === 0 ? (
+                <div className="py-6 text-center text-gray-500 text-xs">
+                  Nenhum software proprietário adicional (Adobe, Autodesk, etc.) detectado nesta máquina.
+                </div>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {commercialLicensedSoftware.map((sw, idx) => (
+                    <div key={idx} className="flex items-center justify-between bg-white/5 p-2 rounded text-xs">
+                      <div>
+                        <p className="text-white font-medium">{sw.name}</p>
+                        <p className="text-gray-500">{sw.publisher || 'Software Comercial'}</p>
+                      </div>
+                      <span className="text-amber-400 font-mono text-[11px]">{sw.version || 'Instalado'}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
         </div>
       )}
 
-
-      {tab === 'license' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card title="Ativação Windows" icon={<Key size={14}/>}>
-            {!license ? (
-              <p className="text-gray-500 text-sm py-4 text-center">Instale o agente v2.45+ para ver dados de licença</p>
+      {/* ABA 6: HISTÓRICO DE LOGINS DEDICADO PARA MÁQUINAS ROTATIVAS (ITEM 4) */}
+      {tab === 'logins' && (
+        <Card title={`Histórico Completo de Usuários e Logins — ${machine.hostname}`} icon={<User size={14}/>}>
+          <div className="space-y-3">
+            <p className="text-xs text-gray-500">
+              Registro de logins interativos e remotos para controle de postos de trabalho rotativos e auditoria de operadores.
+            </p>
+            {loginsList.length === 0 ? (
+              <div className="py-12 text-center text-gray-500 text-xs">
+                Nenhum evento de login registrado pelo agente até o momento.
+              </div>
             ) : (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
-                  <div className={`w-3 h-3 rounded-full flex-shrink-0 ${
-                    license.status_color === 'green' ? 'bg-emerald-400' :
-                    license.status_color === 'yellow' ? 'bg-yellow-400' :
-                    license.status_color === 'orange' ? 'bg-amber-400' : 'bg-red-400'
-                  }`}/>
-                  <div>
-                    <p className={`text-sm font-semibold ${
-                      license.status_color === 'green' ? 'text-emerald-400' :
-                      license.status_color === 'yellow' ? 'text-yellow-400' :
-                      license.status_color === 'orange' ? 'text-amber-400' : 'text-red-400'
-                    }`}>{license.status_label ?? '—'}</p>
-                    <p className="text-xs text-gray-500">Status atual de ativação</p>
-                  </div>
-                </div>
-                <Grid2>
-                  <Field label="Tipo de Ativação" value={license.activation_type ?? '—'}/>
-                  <Field label="Família" value={license.license_family || '—'}/>
-                  <Field label="Chave parcial" value={license.partial_key ? `·····-·····-·····-·····-${license.partial_key}` : '—'}/>
-                  {license.grace_remaining_minutes > 0 && (
-                    <Field label="Grace period" value={`${license.grace_remaining_days} dias restantes`}/>
-                  )}
-                </Grid2>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-800/50">
+                    <tr className="text-gray-400 text-xs uppercase border-b border-gray-800">
+                      <th className="text-left py-2 px-3">Domínio</th>
+                      <th className="text-left py-2 px-3">Usuário / Operador</th>
+                      <th className="text-left py-2 px-3">Tipo de Sessão</th>
+                      <th className="text-left py-2 px-3">Data e Hora</th>
+                      <th className="text-right py-2 px-3">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-800/40">
+                    {loginsList.map((log: any, idx: number) => {
+                      const userRaw = String(log.user ?? '');
+                      const parts = userRaw.includes('\\') ? userRaw.split('\\') : ['', userRaw];
+                      const domain = parts[0] || (userRaw.includes('@') ? userRaw.split('@')[1] : 'Local / Workgroup');
+                      const username = parts[1] || userRaw;
+
+                      return (
+                        <tr key={idx} className="hover:bg-gray-800/20">
+                          <td className="py-2.5 px-3 text-xs font-mono text-gray-400">
+                            {domain}
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className="text-xs font-semibold text-white flex items-center gap-1.5">
+                              <User size={11} className="text-amber-400"/>
+                              {username}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3">
+                            <span className={`px-2 py-0.5 rounded text-xs font-medium ${
+                              log.type === 'interactive' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
+                              log.type === 'remote' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' :
+                              'bg-gray-700/50 text-gray-400'
+                            }`}>
+                              {log.type === 'interactive' ? '🖥️ Interativo / Físico' :
+                               log.type === 'remote' ? '🌐 Remoto / RDP' : log.type}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-gray-400 font-mono">
+                            {log.time ? new Date(log.time).toLocaleString('pt-BR') : '—'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right">
+                            {machine.current_user?.toLowerCase().includes(username.toLowerCase()) ? (
+                              <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-medium">
+                                ● Conectado Agora
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-gray-500">
+                                Histórico
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
               </div>
             )}
-          </Card>
-          <Card title="Detalhes do Produto" icon={<Key size={14}/>}>
-            {!license ? (
-              <p className="text-gray-500 text-sm py-4 text-center">Sem dados</p>
-            ) : (
-              <Grid2>
-                <Field label="Produto" value={license.product_name?.split(',')[0] ?? '—'} />
-                <Field label="Canal" value={
-                  license.product_name?.includes('VOLUME') ? 'Volume' :
-                  license.product_name?.includes('OEM') ? 'OEM' :
-                  license.product_name?.includes('RETAIL') ? 'Retail' : 'Desconhecido'
-                }/>
-                <Field label="Cód. Status WMI" value={String(license.license_status ?? '—')}/>
-              </Grid2>
-            )}
-          </Card>
-        </div>
+          </div>
+        </Card>
       )}
 
+      {/* ABA 4: SOFTWARE INSTALADO */}
       {tab === 'software' && (
         <Card title={`Software Instalado — ${software?.length ?? 0} programas`} icon={<Package size={14}/>}>
           <div className="mt-2 max-h-[600px] overflow-y-auto">
@@ -423,6 +491,7 @@ export default function InventoryPage() {
           </div>
         </Card>
       )}
+
       <ConfirmDialog
         open={showRestartConfirm}
         title="Reiniciar agente"

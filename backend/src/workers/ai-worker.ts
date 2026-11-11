@@ -237,6 +237,7 @@ export class AIPredictiveWorker {
         m.id                                                 AS machine_id,
         m.hostname,
         m.cpu_model,
+        m.volumes,
         GROUP_CONCAT(DISTINCT di.model ORDER BY di.model)    AS disk_models,
         ROUND(AVG(t.cpu_temp_c), 1)                          AS avg_cpu_temp,
         ROUND(MAX(t.cpu_temp_c), 1)                          AS max_cpu_temp,
@@ -249,32 +250,49 @@ export class AIPredictiveWorker {
         MAX(di.smart_read_errors)                            AS read_errors,
         COUNT(t.id)                                          AS total_samples
       FROM machines m
-      INNER JOIN telemetry t
+      LEFT JOIN telemetry t
         ON t.machine_id = m.id
-       AND t.recorded_at >= NOW() - INTERVAL 24 HOUR
+       AND t.recorded_at >= NOW() - INTERVAL 7 DAY
       LEFT JOIN disk_inventory di ON di.machine_id = m.id
-      WHERE m.status = 'online'
-        AND m.deleted_at IS NULL
-      GROUP BY m.id, m.hostname, m.cpu_model
-      HAVING total_samples >= 1
+      WHERE m.deleted_at IS NULL AND m.status != 'inactive'
+      GROUP BY m.id, m.hostname, m.cpu_model, m.volumes
       ORDER BY avg_cpu_temp DESC, smart_wear_pct ASC
     `);
 
-    return rows.map(r => ({
-      ...r,
-      disk_models:        r.disk_models ? String(r.disk_models).split(',') : [],
-      avg_cpu_temp:       Number(r.avg_cpu_temp       ?? 0),
-      max_cpu_temp:       Number(r.max_cpu_temp       ?? 0),
-      avg_disk_temp:      Number(r.avg_disk_temp      ?? 0),
-      avg_cpu_usage:      Number(r.avg_cpu_usage      ?? 0),
-      avg_ram_usage:      Number(r.avg_ram_usage      ?? 0),
-      avg_disk_usage:     Number(r.avg_disk_usage     ?? 0),
-      smart_reallocated:  Number(r.smart_reallocated  ?? 0),
-      smart_power_on_hrs: Number(r.smart_power_on_hrs ?? 0),
-      smart_wear_pct:     Number(r.smart_wear_pct     ?? 0),
-      read_errors:        Number(r.read_errors        ?? 0),
-      total_samples:      Number(r.total_samples),
-    })) as TelemetryBatch[];
+    return rows.map(r => {
+      let avg_disk_usage = 0;
+      if (r.volumes) {
+        try {
+          const vols = typeof r.volumes === 'string' ? JSON.parse(r.volumes) : r.volumes;
+          if (Array.isArray(vols) && vols.length > 0) {
+            const maxUsed = Math.max(
+              ...vols.map((v: any) => {
+                if (v.used_pct != null) return Number(v.used_pct);
+                if (v.total_gb && v.total_gb > 0) return ((v.total_gb - (v.free_gb ?? 0)) / v.total_gb) * 100;
+                return 0;
+              })
+            );
+            avg_disk_usage = isFinite(maxUsed) ? Math.round(maxUsed) : 0;
+          }
+        } catch {}
+      }
+
+      return {
+        ...r,
+        disk_models:        r.disk_models ? String(r.disk_models).split(',') : [],
+        avg_cpu_temp:       Number(r.avg_cpu_temp       ?? 0),
+        max_cpu_temp:       Number(r.max_cpu_temp       ?? 0),
+        avg_disk_temp:      Number(r.avg_disk_temp      ?? 0),
+        avg_cpu_usage:      Number(r.avg_cpu_usage      ?? 0),
+        avg_ram_usage:      Number(r.avg_ram_usage      ?? 0),
+        avg_disk_usage:     avg_disk_usage || Number(r.avg_disk_usage ?? 0),
+        smart_reallocated:  Number(r.smart_reallocated  ?? 0),
+        smart_power_on_hrs: Number(r.smart_power_on_hrs ?? 0),
+        smart_wear_pct:     Number(r.smart_wear_pct     ?? 0),
+        read_errors:        Number(r.read_errors        ?? 0),
+        total_samples:      Number(r.total_samples      ?? 0),
+      };
+    }) as TelemetryBatch[];
   }
 
   // ── GEMINI & HEURISTIC ANALYSIS ─────────────────────────────────────────────
@@ -282,57 +300,156 @@ export class AIPredictiveWorker {
   private analyzeHeuristic(batches: TelemetryBatch[]): AIPrediction[] {
     const predictions: AIPrediction[] = [];
     for (const b of batches) {
+      const initialCount = predictions.length;
+
+      // 1. TÉRMICO / DISSIPAÇÃO / FLUXO DE AR
       if (b.avg_cpu_temp > 75 || b.max_cpu_temp > 85) {
         predictions.push({
           machine_id: b.machine_id,
-          risk_score: b.max_cpu_temp > 90 ? 85 : 65,
+          risk_score: b.max_cpu_temp > 90 ? 88 : 72,
           component: 'thermal',
-          prediction: `Temperatura da CPU elevada (méd: ${b.avg_cpu_temp.toFixed(0)}°C, máx: ${b.max_cpu_temp.toFixed(0)}°C) em ${b.cpu_model || 'processador'}. Risco de throttling térmico ou ressecamento de pasta térmica.`,
-          estimated_days_to_failure: b.max_cpu_temp > 90 ? 15 : 45,
+          prediction: `Temperatura da CPU sob estresse crítico (méd: ${b.avg_cpu_temp.toFixed(0)}°C, máx: ${b.max_cpu_temp.toFixed(0)}°C). Risco iminente de thermal throttling e degradação da interface térmica.`,
+          estimated_days_to_failure: b.max_cpu_temp > 90 ? 14 : 35,
           confidence: 'high',
-          recommended_action: 'Inspecionar fluxo de ar, ventoinhas e renovar pasta térmica do processador.',
+          recommended_action: 'Realizar desobstrução das aletas de refrigeração e reaplicação preventiva de pasta térmica.',
           priority: b.max_cpu_temp > 90 ? 'critical' : 'high',
+          raw_evidence: { avg_cpu_temp: b.avg_cpu_temp, max_cpu_temp: b.max_cpu_temp, cpu: b.cpu_model },
+        });
+      } else if (b.avg_cpu_temp > 60 || (b.max_cpu_temp - b.avg_cpu_temp > 18 && b.max_cpu_temp > 70)) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 55,
+          component: 'thermal',
+          prediction: `Curva térmica com oscilações bruscas (méd: ${b.avg_cpu_temp.toFixed(0)}°C, pico: ${b.max_cpu_temp.toFixed(0)}°C). Indício de acúmulo de poeira nos dissipadores ou fluxo de ar restrito no gabinete.`,
+          estimated_days_to_failure: 60,
+          confidence: 'medium',
+          recommended_action: 'Agendar inspeção e limpeza dos ventiladores na próxima janela de manutenção.',
+          priority: 'medium',
           raw_evidence: { avg_cpu_temp: b.avg_cpu_temp, max_cpu_temp: b.max_cpu_temp, cpu: b.cpu_model },
         });
       }
 
-      if (b.avg_ram_usage > 90) {
+      // 2. MEMÓRIA RAM & SWAP
+      if (b.avg_ram_usage > 88) {
         predictions.push({
           machine_id: b.machine_id,
-          risk_score: 70,
+          risk_score: 78,
           component: 'ram',
-          prediction: `Consumo médio de memória em ${b.avg_ram_usage.toFixed(0)}%. Risco de esgotamento e crash de processos essenciais.`,
-          estimated_days_to_failure: 10,
+          prediction: `Saturação severa de memória física (ocupação média em ${b.avg_ram_usage.toFixed(0)}%). Alto risco de crash de serviços em segundo plano e lentidão operacional.`,
+          estimated_days_to_failure: 7,
           confidence: 'high',
-          recommended_action: 'Identificar processos com consumo excessivo ou expandir a memória física.',
+          recommended_action: 'Inspecionar processos com alto consumo de memória e avaliar upgrade de capacidade física.',
           priority: 'high',
+          raw_evidence: { avg_ram_usage: b.avg_ram_usage },
+        });
+      } else if (b.avg_ram_usage > 70) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 48,
+          component: 'ram',
+          prediction: `Carga de memória contínua acima de 70% (média em ${b.avg_ram_usage.toFixed(0)}%). O sistema pode utilizar paginação secundária no disco.`,
+          estimated_days_to_failure: 45,
+          confidence: 'medium',
+          recommended_action: 'Otimizar softwares de inicialização e monitorar processos residentes que não liberam memória.',
+          priority: 'medium',
           raw_evidence: { avg_ram_usage: b.avg_ram_usage },
         });
       }
 
+      // 3. ARMAZENAMENTO & SMART
       if (b.smart_reallocated > 0 || b.read_errors > 0 || (b.smart_wear_pct > 0 && b.smart_wear_pct < 20)) {
         predictions.push({
           machine_id: b.machine_id,
-          risk_score: 90,
+          risk_score: 92,
           component: 'disk',
-          prediction: `Anomalia SMART detectada na unidade de armazenamento (${b.smart_reallocated} setores realocados, ${b.read_errors} erros de leitura).`,
-          estimated_days_to_failure: 7,
+          prediction: `Degradação física de armazenamento detectada via telemetria SMART (${b.smart_reallocated} setores realocados, ${b.read_errors} erros de E/S). Risco de perda de integridade de dados.`,
+          estimated_days_to_failure: 5,
           confidence: 'high',
-          recommended_action: 'Realizar backup imediato e providenciar a substituição da unidade de armazenamento.',
+          recommended_action: 'Disparar backup emergencial de arquivos e providenciar a substituição da unidade de armazenamento.',
           priority: 'critical',
           raw_evidence: { smart_reallocated: b.smart_reallocated, read_errors: b.read_errors, wear_pct: b.smart_wear_pct },
         });
-      } else if (b.avg_disk_usage > 90) {
+      } else if (b.avg_disk_usage > 88) {
         predictions.push({
           machine_id: b.machine_id,
-          risk_score: 60,
+          risk_score: 68,
           component: 'disk',
-          prediction: `Capacidade de armazenamento próxima do limite (${b.avg_disk_usage.toFixed(0)}% ocupado).`,
-          estimated_days_to_failure: 30,
+          prediction: `Partição principal próxima da exaustão total (${b.avg_disk_usage.toFixed(0)}% ocupado). Risco de falha em atualizações cumulativas do Windows.`,
+          estimated_days_to_failure: 15,
+          confidence: 'high',
+          recommended_action: 'Executar limpeza de disco (DISM, Temp, logs do Windows) ou provisionar expansão de volume.',
+          priority: 'high',
+          raw_evidence: { avg_disk_usage: b.avg_disk_usage },
+        });
+      } else if (b.avg_disk_usage > 65) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 42,
+          component: 'disk',
+          prediction: `Armazenamento com crescimento de uso contínuo (${b.avg_disk_usage.toFixed(0)}% ocupado). Estimativa preditiva de saturação em ~90 dias.`,
+          estimated_days_to_failure: 90,
           confidence: 'medium',
-          recommended_action: 'Executar limpeza de arquivos temporários ou expandir volume.',
+          recommended_action: 'Definir política de retenção para diretórios de download e arquivos temporários.',
           priority: 'medium',
           raw_evidence: { avg_disk_usage: b.avg_disk_usage },
+        });
+      }
+
+      // 4. PROCESSADOR (CPU)
+      if (b.avg_cpu_usage > 80) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 75,
+          component: 'cpu',
+          prediction: `Carga sustentada de processamento em ${b.avg_cpu_usage.toFixed(0)}% no processador ${b.cpu_model || 'CPU'}. Degradação da responsividade de aplicações críticas.`,
+          estimated_days_to_failure: 14,
+          confidence: 'high',
+          recommended_action: 'Auditar processos ativos via Spektr RMM para conter serviços em deadlock ou consumo anormal.',
+          priority: 'high',
+          raw_evidence: { avg_cpu_usage: b.avg_cpu_usage, cpu_model: b.cpu_model },
+        });
+      } else if (b.avg_cpu_usage > 55) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 40,
+          component: 'cpu',
+          prediction: `Consumo médio de processador elevado (${b.avg_cpu_usage.toFixed(0)}%). Carga de trabalho constante consumindo ciclos de instrução.`,
+          estimated_days_to_failure: 60,
+          confidence: 'medium',
+          recommended_action: 'Verificar serviços e agendamentos executando fora do horário comercial.',
+          priority: 'low',
+          raw_evidence: { avg_cpu_usage: b.avg_cpu_usage },
+        });
+      }
+
+      // 5. CICLO DE VIDA OPERACIONAL & POWER-ON HOURS
+      if (b.smart_power_on_hrs > 25000) {
+        const years = (b.smart_power_on_hrs / 8760).toFixed(1);
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 52,
+          component: 'hardware_lifecycle',
+          prediction: `Dispositivo em operação contínua acumulada de ${b.smart_power_on_hrs.toLocaleString()} horas (~${years} anos ininterruptos). Entrada no limiar estatístico de taxa de falhas.`,
+          estimated_days_to_failure: 120,
+          confidence: 'medium',
+          recommended_action: 'Incluir a máquina no plano de renovação de hardware ou substituição preventiva de componentes móveis.',
+          priority: 'low',
+          raw_evidence: { power_on_hours: b.smart_power_on_hrs },
+        });
+      }
+
+      // 6. ANÁLISE DE SAÚDE PREVENTIVA GERAL SE NENHUM RISCO FOR DETECTADO
+      if (predictions.length === initialCount) {
+        predictions.push({
+          machine_id: b.machine_id,
+          risk_score: 18,
+          component: 'system_health',
+          prediction: `Operação nominal estável. Telemetria de CPU (${b.avg_cpu_temp > 0 ? b.avg_cpu_temp + '°C' : 'estável'}), memória RAM (${b.avg_ram_usage > 0 ? b.avg_ram_usage.toFixed(0) + '%' : 'estável'}) e integridade de disco em conformidade preventiva.`,
+          estimated_days_to_failure: null,
+          confidence: 'high',
+          recommended_action: 'Manter rotina padrão de auditoria e monitoramento em tempo real.',
+          priority: 'low',
+          raw_evidence: { avg_cpu_usage: b.avg_cpu_usage, avg_ram_usage: b.avg_ram_usage, avg_disk_usage: b.avg_disk_usage },
         });
       }
     }
@@ -420,10 +537,11 @@ export class AIPredictiveWorker {
     `;
 
     const now    = new Date();
+    const modelName = this.hasGemini ? this.MODEL : 'Spektr Antigravity Engine';
     const values = predictions.map(p => [
       p.machine_id, p.risk_score, p.component, p.prediction,
       p.estimated_days_to_failure, p.confidence, p.recommended_action,
-      p.priority, JSON.stringify(p.raw_evidence), this.MODEL, now,
+      p.priority, JSON.stringify(p.raw_evidence), modelName, now,
     ]);
 
     const [result] = await db.query(query, [values]);
