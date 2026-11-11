@@ -23,6 +23,7 @@ export function getDB(): Pool {
       connectionLimit: 10,
       timezone: '+00:00',
       connectTimeout: 10000,
+      charset: 'utf8mb4',
     });
   }
   return pool;

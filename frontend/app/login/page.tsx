@@ -275,7 +275,7 @@ export default function LoginPage() {
             </>
           )}
         </div>
-        <p className="text-center text-gray-700 text-xs mt-6">{'Spektr RMM v2.50.0'}</p>
+        <p className="text-center text-gray-700 text-xs mt-6">{'Spektr RMM v2.50.43'}</p>
       </div>
     </div>
   );

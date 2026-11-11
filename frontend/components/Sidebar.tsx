@@ -34,6 +34,16 @@ export default function Sidebar() {
   const [upgradeFeature, setUpgradeFeature] = useState('');
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState('v2.50.43');
+
+  useEffect(() => {
+    fetch('/api/agent/version')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => {
+        if (d?.version) setAppVersion(`v${d.version}`);
+      })
+      .catch(() => {});
+  }, []);
 
   // Close the drawer on route change (link tap) so it doesn't stay open
   // after navigating on mobile.
@@ -180,7 +190,7 @@ export default function Sidebar() {
             </div>
           </div>
         )}
-        <div className="text-xs text-gray-600">v2.50.0 — Spektr RMM</div>
+        <div className="text-xs text-gray-600">{appVersion} — Spektr RMM</div>
         <button onClick={logout}
           className="w-full flex items-center gap-2 text-xs text-gray-500 hover:text-red-400 transition-colors py-1">
           <LogOut size={11}/> Sair da conta
