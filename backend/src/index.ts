@@ -244,10 +244,17 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
   await db.execute("ALTER TABLE machine_groups CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
   await db.execute("ALTER TABLE machine_group_members CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN agent_update_target VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN agent_version VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_version VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN location_source VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN location_source VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN last_logins LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN last_logins LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN license LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN volumes LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN current_user VARCHAR(120) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN address VARCHAR(255) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN latitude DECIMAL(10,6) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN longitude DECIMAL(10,6) NULL").catch(() => {});
