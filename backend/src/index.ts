@@ -293,8 +293,27 @@ async function main() {
     }
   });
 
-  // Health check
+  // Health check & Root probe
   app.get('/health', async () => ({ status: 'ok', version: AGENT_VERSION, time: new Date().toISOString() }));
+
+  // Root endpoint para LiteSpeed, uptime probes e requisições diretas na API
+  app.get('/', async (req, reply) => {
+    return reply.send({
+      name: 'Spektr RMM API Server',
+      status: 'online',
+      version: AGENT_VERSION,
+      timestamp: new Date().toISOString(),
+      service: 'apispektr.objetivaatacadista.com.br',
+      endpoints: {
+        health: '/health',
+        agent_version: '/api/agent/version',
+        agent_download: '/download/spektr-agent.exe',
+        desktop_download: '/download/spektr-desktop.exe',
+        auth: '/api/auth/login',
+        websocket: '/ws',
+      },
+    });
+  });
 
   // Register modular route plugins
   await app.register(authRoutes);
