@@ -4,6 +4,7 @@ import './globals.css';
 import ClientLayout from '@/components/ClientLayout';
 import AuthProvider from '@/components/AuthProvider';
 import ServiceWorkerRegister from '@/components/ServiceWorkerRegister';
+import { I18nProvider } from '@/lib/i18n';
 import { cn } from "@/lib/utils";
 
 const geist = Geist({ subsets: ['latin'], variable: '--font-sans' });
@@ -43,10 +44,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="pt-BR" className={cn("font-sans", geist.variable)}>
       <body className={`${inter.className} bg-gray-950 text-gray-100`}>
-        <AuthProvider>
-          <ClientLayout>{children}</ClientLayout>
-        </AuthProvider>
-        <ServiceWorkerRegister />
+        <I18nProvider>
+          <AuthProvider>
+            <ClientLayout>{children}</ClientLayout>
+          </AuthProvider>
+          <ServiceWorkerRegister />
+        </I18nProvider>
       </body>
     </html>
   );

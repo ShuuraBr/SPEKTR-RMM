@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Monitor, Cpu, HardDrive, RefreshCw, MoreVertical, PowerOff, Trash2, RotateCcw, AlertTriangle, Plus, Users, X, CheckCircle } from 'lucide-react';
+import { Monitor, Cpu, HardDrive, RefreshCw, MoreVertical, PowerOff, Trash2, RotateCcw, AlertTriangle, Plus, Users, X, CheckCircle, Settings } from 'lucide-react';
 import Link from 'next/link';
 import DownloadModal from '@/components/DownloadModal';
 
@@ -84,41 +84,59 @@ export default function MachinesPage() {
 
   const saveGroup = async () => {
     if (!groupForm.name) return;
-    if (editingGroup) {
-      // Update group details (name, description, address, lat, lng)
-      await authFetch(`${API}/api/groups/${editingGroup.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: (groupForm as any).name,
-          description: (groupForm as any).description ?? null,
-          address: (groupForm as any).address ?? null,
-          latitude: (groupForm as any).latitude ? parseFloat((groupForm as any).latitude) : null,
-          longitude: (groupForm as any).longitude ? parseFloat((groupForm as any).longitude) : null,
-        }),
-      });
-      // Replace machines (delete all + re-insert)
-      await authFetch(`${API}/api/groups/${editingGroup.id}/machines`, {
-        method: 'POST',
-        body: JSON.stringify({ machine_ids: groupForm.machine_ids }),
-      });
-    } else {
-      // Create group with all fields + machines
-      await authFetch(`${API}/api/groups`, {
-        method: 'POST',
-        body: JSON.stringify({
-          ...groupForm,
-          latitude: (groupForm as any).latitude ? parseFloat((groupForm as any).latitude) : null,
-          longitude: (groupForm as any).longitude ? parseFloat((groupForm as any).longitude) : null,
-        }),
-      });
+    try {
+      if (editingGroup) {
+        // Update group details (name, description, address, lat, lng)
+        await authFetch(`${API}/api/groups/${editingGroup.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: (groupForm as any).name,
+            description: (groupForm as any).description || null,
+            address: (groupForm as any).address || null,
+            latitude: (groupForm as any).latitude ? parseFloat((groupForm as any).latitude) : null,
+            longitude: (groupForm as any).longitude ? parseFloat((groupForm as any).longitude) : null,
+          }),
+        });
+        // Replace machines (delete all + re-insert)
+        await authFetch(`${API}/api/groups/${editingGroup.id}/machines`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ machine_ids: groupForm.machine_ids }),
+        });
+      } else {
+        // Create group with all fields + machines
+        await authFetch(`${API}/api/groups`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ...groupForm,
+            latitude: (groupForm as any).latitude ? parseFloat((groupForm as any).latitude) : null,
+            longitude: (groupForm as any).longitude ? parseFloat((groupForm as any).longitude) : null,
+          }),
+        });
+      }
+    } catch (e) {
+      console.error(e);
     }
-    setShowGroupForm(false); setEditingGroup(null); setGroupForm({ name: '', description: '', machine_ids: [] });
+    setShowGroupForm(false);
+    setEditingGroup(null);
+    setGroupForm({ name: '', description: '', machine_ids: [] });
     fetchAll();
   };
 
-  const deleteGroup = async (id: string) => {
-    await authFetch(`${API}/api/groups/${id}`, { method: 'DELETE' });
-    fetchAll();
+  const deleteGroup = async (id: string, name?: string) => {
+    if (!confirm(`Deseja realmente excluir o grupo "${name ?? 'selecionado'}"?`)) return;
+    try {
+      const res = await authFetch(`${API}/api/groups/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        fetchAll();
+      } else {
+        alert('Não foi possível excluir o grupo.');
+      }
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const loadGroupMembers = async (g: Group) => {
@@ -407,30 +425,51 @@ export default function MachinesPage() {
 
           {groups.map(g => (
             <div key={g.id} className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
-              <button onClick={() => loadGroupMembers(g)} className="w-full flex items-center gap-3 px-5 py-4 hover:bg-white/5 transition-colors text-left">
-                <Users size={15} className="text-amber-400 flex-shrink-0"/>
-                <div className="flex-1">
-                  <div className="text-white font-medium text-sm">{g.name}</div>
-                  {g.description && <div className="text-gray-500 text-xs mt-0.5">{g.description}</div>}
+              <div className="w-full flex items-center justify-between gap-3 px-5 py-4 hover:bg-white/5 transition-colors">
+                <div onClick={() => loadGroupMembers(g)} className="flex items-center gap-3 flex-1 cursor-pointer select-none">
+                  <Users size={16} className="text-amber-400 flex-shrink-0"/>
+                  <div className="flex-1">
+                    <div className="text-white font-medium text-sm flex items-center gap-2 flex-wrap">
+                      {g.name}
+                      {((g as any).latitude != null && (g as any).longitude != null) && (
+                        <span className="text-[10px] bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-1.5 py-0.5 rounded font-mono">
+                          GPS: {Number((g as any).latitude).toFixed(3)}, {Number((g as any).longitude).toFixed(3)}
+                        </span>
+                      )}
+                    </div>
+                    {g.description && <div className="text-gray-500 text-xs mt-0.5">{g.description}</div>}
+                    {(g as any).address && <div className="text-gray-500 text-[11px] mt-0.5">📍 {(g as any).address}</div>}
+                  </div>
+                  <span className="text-xs text-gray-500 mr-2">{g.member_count} máquinas</span>
                 </div>
-                <span className="text-xs text-gray-500 mr-2">{g.member_count} máquinas</span>
-                <div className="flex items-center gap-2" onClick={e => e.stopPropagation()}>
-                  <button onClick={() => { setEditingGroup(g); setGroupForm({
-                      name: g.name,
-                      description: g.description,
-                      machine_ids: groupMembers[g.id] ?? [],
-                      ...(g.address   ? { address:   g.address }           : {}),
-                      ...(g.latitude  != null ? { latitude:  String(g.latitude) }  : {}),
-                      ...(g.longitude != null ? { longitude: String(g.longitude) } : {}),
-                    } as any); setShowGroupForm(true); }}
-                    className="p-1.5 text-gray-500 hover:text-amber-400 hover:bg-gray-800 rounded-lg transition-colors">
-                    <Cpu size={13}/>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <button
+                    title="Editar grupo e coordenadas"
+                    onClick={() => {
+                      setEditingGroup(g);
+                      setGroupForm({
+                        name: g.name,
+                        description: g.description ?? '',
+                        machine_ids: groupMembers[g.id] ?? [],
+                        ...((g as any).address ? { address: (g as any).address } : {}),
+                        ...((g as any).latitude != null ? { latitude: String((g as any).latitude) } : {}),
+                        ...((g as any).longitude != null ? { longitude: String((g as any).longitude) } : {}),
+                      } as any);
+                      setShowGroupForm(true);
+                    }}
+                    className="p-1.5 text-gray-400 hover:text-amber-400 hover:bg-gray-800 rounded-lg transition-colors border border-transparent hover:border-gray-700"
+                  >
+                    <Settings size={14}/>
                   </button>
-                  <button onClick={() => deleteGroup(g.id)} className="p-1.5 text-gray-500 hover:text-red-400 hover:bg-gray-800 rounded-lg transition-colors">
-                    <Trash2 size={13}/>
+                  <button
+                    title="Excluir grupo"
+                    onClick={() => deleteGroup(g.id, g.name)}
+                    className="p-1.5 text-gray-400 hover:text-red-400 hover:bg-gray-800 rounded-lg transition-colors border border-transparent hover:border-gray-700"
+                  >
+                    <Trash2 size={14}/>
                   </button>
                 </div>
-              </button>
+              </div>
               {expandedGroup === g.id && expandedMembers.length > 0 && (
                 <div className="border-t border-gray-800 px-5 py-3">
                   <div className="flex flex-wrap gap-2">

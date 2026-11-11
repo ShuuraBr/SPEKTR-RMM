@@ -78,23 +78,23 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       SELECT m.id,m.hostname,m.status,m.public_ip,m.city,m.region,m.country,m.country_code,m.isp,m.last_seen,
         -- Priority: Group > GPS > IP > Default BR Capital (Brasília fallback se online)
         COALESCE(
-          (SELECT mg2.latitude  FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude  IS NOT NULL LIMIT 1),
-          CASE WHEN m.latitude  IS NOT NULL AND m.latitude !=0 THEN m.latitude END,
+          (SELECT mg2.latitude  FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id COLLATE utf8mb4_unicode_ci = mg2.id COLLATE utf8mb4_unicode_ci WHERE mgm2.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mg2.latitude IS NOT NULL AND mg2.latitude != 0 LIMIT 1),
+          CASE WHEN m.latitude  IS NOT NULL AND m.latitude != 0 THEN m.latitude END,
           -15.7798
         ) as latitude,
         COALESCE(
-          (SELECT mg2.longitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.longitude IS NOT NULL LIMIT 1),
-          CASE WHEN m.longitude IS NOT NULL AND m.longitude!=0 THEN m.longitude END,
+          (SELECT mg2.longitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id COLLATE utf8mb4_unicode_ci = mg2.id COLLATE utf8mb4_unicode_ci WHERE mgm2.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mg2.longitude IS NOT NULL AND mg2.longitude != 0 LIMIT 1),
+          CASE WHEN m.longitude IS NOT NULL AND m.longitude != 0 THEN m.longitude END,
           -47.9331
         ) as longitude,
         CASE
-          WHEN (SELECT mg2.latitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) IS NOT NULL THEN 'group'
-          WHEN m.latitude IS NOT NULL AND m.latitude!=0 AND m.location_source='gps' THEN 'gps'
-          WHEN m.latitude IS NOT NULL AND m.latitude!=0 THEN 'ip'
+          WHEN (SELECT mg2.latitude FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id COLLATE utf8mb4_unicode_ci = mg2.id COLLATE utf8mb4_unicode_ci WHERE mgm2.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mg2.latitude IS NOT NULL AND mg2.latitude != 0 LIMIT 1) IS NOT NULL THEN 'group'
+          WHEN m.latitude IS NOT NULL AND m.latitude != 0 AND m.location_source='gps' THEN 'gps'
+          WHEN m.latitude IS NOT NULL AND m.latitude != 0 THEN 'ip'
           ELSE 'ip_approx'
         END as location_source,
-        (SELECT mg2.name    FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_name,
-        (SELECT mg2.address FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id=mg2.id WHERE mgm2.machine_id=m.id AND mg2.latitude IS NOT NULL LIMIT 1) as group_address
+        (SELECT mg2.name    FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id COLLATE utf8mb4_unicode_ci = mg2.id COLLATE utf8mb4_unicode_ci WHERE mgm2.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mg2.latitude IS NOT NULL LIMIT 1) as group_name,
+        (SELECT mg2.address FROM machine_groups mg2 INNER JOIN machine_group_members mgm2 ON mgm2.group_id COLLATE utf8mb4_unicode_ci = mg2.id COLLATE utf8mb4_unicode_ci WHERE mgm2.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mg2.latitude IS NOT NULL LIMIT 1) as group_address
       FROM machines m
       WHERE m.deleted_at IS NULL AND m.status!='inactive' ${cidFilter}
       ORDER BY m.last_seen DESC

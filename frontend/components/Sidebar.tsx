@@ -3,46 +3,55 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { authFetch } from '@/lib/auth';
 import PlanModal from './PlanModal';
-import { Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code, BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText, Menu, X } from 'lucide-react';
+import { Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code, BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText, Menu, X, Download } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import UpgradeModal from './UpgradeModal';
+import { useI18n, Language } from '@/lib/i18n';
+
+const API = process.env.NEXT_PUBLIC_API_URL ?? '';
 
 const links = [
-  { href: '/',          label: 'Máquinas',      icon: Monitor,     feature: 'machines'   },
-  { href: '/inventory', label: 'Inventário',    icon: Cpu,         feature: 'inventory'  },
-  { href: '/telemetry', label: 'Telemetria',    icon: Activity,    feature: 'telemetry'  },
-  { href: '/ai',        label: 'IA Preditiva',  icon: Zap,         feature: 'ai'         },
-  { href: '/policies',  label: 'Políticas',     icon: Shield,      feature: 'usb'        },
-  { href: '/deploy',    label: 'Deploy',        icon: Package,     feature: 'deploy'     },
-  { href: '/reports',   label: 'Relatórios',    icon: BarChart2,   feature: 'reports'    },
-  { href: '/audit',     label: 'Auditoria',     icon: FileText,    feature: 'audit'      },
-  { href: '/scripts',   label: 'Scripts',       icon: Code,        feature: 'scripts'    },
-  { href: '/patches',   label: 'Patches',       icon: Shield,      feature: 'patches'    },
-  { href: '/map',       label: 'Mapa',          icon: Globe,       feature: 'map'        },
-  { href: '/processes',  label: 'Processos',     icon: Activity,    feature: 'processes'  },
-  { href: '/resilience', label: 'Resiliência',   icon: Shield,      feature: 'resilience' },
-  { href: '/rdp',        label: 'Acesso Visual', icon: MonitorPlay, feature: 'rdp'        },
-  { href: '/settings',  label: 'Config',        icon: Settings,    feature: 'machines'   },
+  { href: '/',          labelKey: 'nav.dashboard',  defaultLabel: 'Máquinas',      icon: Monitor,     feature: 'machines'   },
+  { href: '/inventory', labelKey: 'nav.inventory',  defaultLabel: 'Inventário',    icon: Cpu,         feature: 'inventory'  },
+  { href: '/telemetry', labelKey: 'nav.inventory',  defaultLabel: 'Telemetria',    icon: Activity,    feature: 'telemetry'  },
+  { href: '/ai',        labelKey: 'nav.ai',         defaultLabel: 'IA Preditiva',  icon: Zap,         feature: 'ai'         },
+  { href: '/policies',  labelKey: 'nav.policies',   defaultLabel: 'Políticas',     icon: Shield,      feature: 'usb'        },
+  { href: '/deploy',    labelKey: 'nav.deploys',    defaultLabel: 'Deploy',        icon: Package,     feature: 'deploy'     },
+  { href: '/reports',   labelKey: 'nav.reports',    defaultLabel: 'Relatórios',    icon: BarChart2,   feature: 'reports'    },
+  { href: '/audit',     labelKey: 'nav.audit',      defaultLabel: 'Auditoria',     icon: FileText,    feature: 'audit'      },
+  { href: '/scripts',   labelKey: 'nav.scripts',    defaultLabel: 'Scripts',       icon: Code,        feature: 'scripts'    },
+  { href: '/patches',   labelKey: 'nav.patches',    defaultLabel: 'Patches',       icon: Shield,      feature: 'patches'    },
+  { href: '/map',       labelKey: 'nav.map',        defaultLabel: 'Mapa',          icon: Globe,       feature: 'map'        },
+  { href: '/processes',  labelKey: 'nav.processes',  defaultLabel: 'Processos',     icon: Activity,    feature: 'processes'  },
+  { href: '/resilience', labelKey: 'nav.policies',   defaultLabel: 'Resiliência',   icon: Shield,      feature: 'resilience' },
+  { href: '/rdp',        labelKey: 'nav.rdp',        defaultLabel: 'Acesso Visual', icon: MonitorPlay, feature: 'rdp'        },
+  { href: '/settings',  labelKey: 'nav.settings',   defaultLabel: 'Config',        icon: Settings,    feature: 'machines'   },
 ];
 
 export default function Sidebar() {
   const path   = usePathname();
   const router = useRouter();
+  const { locale, setLocale, t } = useI18n();
   const [user, setUser] = useState<any>(null);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [features, setFeatures] = useState<string[]>(['machines','inventory','telemetry','map']);
   const [upgradeFeature, setUpgradeFeature] = useState('');
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('v2.50.43');
+  const [appVersion, setAppVersion] = useState('v2.50.45');
 
   useEffect(() => {
-    fetch('/api/agent/version')
-      .then(r => r.ok ? r.json() : null)
-      .then(d => {
-        if (d?.version) setAppVersion(`v${d.version}`);
-      })
-      .catch(() => {});
+    const fetchVer = async () => {
+      try {
+        let r = await fetch(`${API}/api/agent/version`);
+        if (!r.ok && API) r = await fetch('/api/agent/version');
+        if (r.ok) {
+          const d = await r.json();
+          if (d?.version) setAppVersion(`v${d.version}`);
+        }
+      } catch {}
+    };
+    fetchVer();
   }, []);
 
   // Close the drawer on route change (link tap) so it doesn't stay open
@@ -121,9 +130,10 @@ export default function Sidebar() {
             onClose={() => setUpgradeFeature('')}
           />
         )}
-        {links.map(({ href, label, icon: Icon, feature }) => {
+        {links.map(({ href, labelKey, defaultLabel, icon: Icon, feature }: any) => {
           const hasAccess = isSuperAdmin || features.includes(feature);
           const active = isActive(href);
+          const label = t(labelKey, defaultLabel);
           if (!hasAccess) {
             return (
               <button key={href} onClick={() => setUpgradeFeature(label)}
@@ -152,14 +162,41 @@ export default function Sidebar() {
             <Link href="/admin"
               className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors text-amber-500/70 hover:bg-amber-500/10 hover:text-amber-400">
               <ShieldCheck size={16}/>
-              Painel Admin
+              {t('nav.admin_settings', 'Painel Admin')}
             </Link>
           </div>
         )}
       </nav>
 
       {/* Footer */}
-      <div className="p-4 border-t border-gray-800 space-y-2">
+      <div className="p-4 border-t border-gray-800 space-y-2.5">
+        {/* Seletor de Idioma & Moeda */}
+        <div className="flex items-center justify-between p-1 bg-gray-900 border border-gray-800 rounded-lg">
+          <span className="text-[10px] text-gray-500 font-medium px-1.5 uppercase">🌐 {locale.toUpperCase()}</span>
+          <div className="flex items-center gap-0.5">
+            {(['pt', 'en', 'es'] as Language[]).map(l => (
+              <button
+                key={l}
+                onClick={() => setLocale(l)}
+                className={`px-1.5 py-0.5 text-[10px] rounded font-medium transition-colors ${
+                  locale === l ? 'bg-amber-500 text-black font-bold' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {l === 'pt' ? '🇧🇷 PT' : l === 'en' ? '🇺🇸 EN' : '🇪🇸 ES'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <a
+          href="/spektr-desktop.exe"
+          download
+          className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 font-medium transition-colors"
+          title="Baixar Spektr RMM Desktop para Windows"
+        >
+          <Monitor size={12}/> {t('nav.desktop_app', 'App Desktop')}
+        </a>
+
         {user && (
           <div className="flex items-center gap-2 mb-2">
             <div className="w-6 h-6 bg-amber-500/20 rounded-full flex items-center justify-center flex-shrink-0">

@@ -35,7 +35,7 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
   app.delete('/api/groups/:id', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     await db.execute('DELETE FROM machine_group_members WHERE group_id=?', [req.params.id]);
-    await db.execute(`DELETE FROM machine_groups WHERE id=? ${cid ? 'AND client_id=?' : ''}`, cid ? [req.params.id, cid] : [req.params.id]);
+    await db.execute(`DELETE FROM machine_groups WHERE id=? ${cid ? 'AND client_id COLLATE utf8mb4_unicode_ci = ?' : ''}`, cid ? [req.params.id, cid] : [req.params.id]);
     return { ok: true };
   });
 
@@ -53,7 +53,7 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
     const { name, description, address, latitude, longitude } = v.data;
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     await db.execute(
-      `UPDATE machine_groups SET name=?, description=?, address=?, latitude=?, longitude=? WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
+      `UPDATE machine_groups SET name=?, description=?, address=?, latitude=?, longitude=? WHERE id=? ${cid ? 'AND client_id COLLATE utf8mb4_unicode_ci = ?' : ''}`,
       cid
         ? [name ?? null, description ?? null, address ?? null, latitude ?? null, longitude ?? null, req.params.id, cid]
         : [name ?? null, description ?? null, address ?? null, latitude ?? null, longitude ?? null, req.params.id]

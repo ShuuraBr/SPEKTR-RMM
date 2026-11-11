@@ -1,0 +1,31 @@
+{
+  "name": "spektr-rmm-desktop",
+  "version": "2.50.45",
+  "description": "Spektr RMM — Aplicação Desktop Corporativa",
+  "main": "electron-main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:exe": "go build -ldflags=\"-s -w -H=windowsgui\" -o ../frontend/public/spektr-desktop.exe main.go",
+    "dist": "electron-builder --win"
+  },
+  "author": "Objetiva Atacadista da Construção",
+  "license": "Proprietary",
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.0.0"
+  },
+  "build": {
+    "appId": "br.com.objetivaatacadista.spektr",
+    "productName": "Spektr RMM",
+    "win": {
+      "target": ["nsis", "portable"],
+      "icon": "../frontend/public/favicon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

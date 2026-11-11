@@ -212,10 +212,11 @@ async function saveTelemetry(machineId: string, tel: any) {
     `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status, agent_version)
      VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online', ?)
      ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online',
-       \`current_user\`=COALESCE(?, \`current_user\`), last_logins=?,
+       \`current_user\`=COALESCE(?, \`current_user\`),
+       last_logins=CASE WHEN ? IS NOT NULL THEN ? ELSE last_logins END,
        agent_version=COALESCE(?, agent_version),
        agent_update_target=CASE WHEN agent_update_target COLLATE utf8mb4_unicode_ci = ? COLLATE utf8mb4_unicode_ci THEN NULL ELSE agent_update_target END`,
-    [machineId, machineId, av, cu, ll, av, av]
+    [machineId, machineId, av, cu, ll, ll, av, av]
   );
 
   // Refresh Redis online TTL cache
@@ -241,9 +242,15 @@ app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, 
 
 async function ensureSchema() {
   await db.execute("ALTER TABLE machines CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
+  await db.execute("ALTER TABLE machine_groups CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
+  await db.execute("ALTER TABLE machine_group_members CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_version VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN location_source VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN last_logins LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machine_groups ADD COLUMN address VARCHAR(255) NULL").catch(() => {});
+  await db.execute("ALTER TABLE machine_groups ADD COLUMN latitude DECIMAL(10,6) NULL").catch(() => {});
+  await db.execute("ALTER TABLE machine_groups ADD COLUMN longitude DECIMAL(10,6) NULL").catch(() => {});
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN prev_hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN hardware_hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});

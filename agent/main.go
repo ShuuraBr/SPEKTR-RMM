@@ -52,7 +52,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.44"
+	AgentVersion     = "2.50.45"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -778,12 +778,80 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	conn.(*net.TCPConn).SetNoDelay(true)
 	log.Printf("[CAP] Conectado ao serviço TCP %s", addr)
 
+	// Iniciar floating banner no desktop do usuário local
+	endSigFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_end_rdp_%d.sig", port))
+	os.Remove(endSigFile)
+	defer os.Remove(endSigFile)
+
+	var bannerCmd *exec.Cmd
+	if mode == "authorized" {
+		bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName PresentationFramework, PresentationCore
+[xml]$x = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  Title="Spektr RMM" Height="48" Width="360"
+  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+  Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="24" Top="16">
+  <Border Background="#01040F" BorderBrush="#F59E0B" BorderThickness="1.5" CornerRadius="24" Padding="14,0" Height="44">
+    <Grid VerticalAlignment="Center">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+      </Grid.ColumnDefinitions>
+      <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+        <TextBlock Text="⚡" FontSize="14" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <TextBlock Text="Spektr RMM" FontSize="12" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+      </StackPanel>
+      <TextBlock Grid.Column="1" Text="Sessão Remota Ativa" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+      <Button Name="BtnEnd" Grid.Column="2" Content=" Encerrar "
+        Background="#EF4444" Foreground="#FFFFFF" BorderThickness="0"
+        Height="26" Padding="10,0" FontWeight="Bold" FontSize="11" Cursor="Hand"/>
+    </Grid>
+  </Border>
+</Window>
+"@
+$r = New-Object System.Xml.XmlNodeReader $x
+$w = [System.Windows.Markup.XamlReader]::Load($r)
+$w.FindName('BtnEnd').Add_Click({ Set-Content -Path '%s' -Value 'end'; $w.Close() })
+$w.ShowDialog() | Out-Null
+`, endSigFile)
+
+		bannerB64 := encodePowershellBase64(bannerScript)
+		bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", bannerB64)
+		bannerCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+		if err := bannerCmd.Start(); err == nil {
+			log.Println("[CAP] Floating desktop session banner iniciado")
+		}
+	}
+	defer func() {
+		if bannerCmd != nil && bannerCmd.Process != nil {
+			bannerCmd.Process.Kill()
+		}
+	}()
+
+	// Monitorar se o usuário clicou em Encerrar no banner
+	go func() {
+		for {
+			time.Sleep(300 * time.Millisecond)
+			if _, err := os.Stat(endSigFile); err == nil {
+				log.Println("[CAP] Sessão remota encerrada pelo usuário local no desktop")
+				conn.Close()
+				os.Exit(0)
+				return
+			}
+		}
+	}()
+
 	var wMu sync.Mutex
 	// sync/atomic para curMonitor (evita race condition entre goroutines)
 	var curMonitorVal int64 = int64(monitorIdx)
 	getCurMonitor := func() int { return int(atomic.LoadInt64(&curMonitorVal)) }
 	setCurMonitor := func(v int) { atomic.StoreInt64(&curMonitorVal, int64(v)) }
-	var curQuality int64 = 60
+	var curQuality int64 = 75
+	if scalePercent == 100 {
+		curQuality = 88 // Nitidez cristalina em 100% de escala
+	}
 	getQuality := func() int { return int(atomic.LoadInt64(&curQuality)) }
 	setQuality := func(v int) { atomic.StoreInt64(&curQuality, int64(v)) }
 	var curScaleVal int64 = int64(scalePercent)
@@ -1557,7 +1625,11 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 	}
 	a.send(map[string]interface{}{"type": "rdp_ready", "payload": map[string]interface{}{"session_id": sessionID, "monitors": monitors}})
 	log.Printf("[RDP] STEP3 rdp_ready sent")
-	sess := &RDPSession{ID: sessionID, MonitorIdx: monitorIdx, Scale: scale, Running: true, StopChan: make(chan struct{}), HDesk: hDesk, Quality: 85}
+	initQ := int64(75)
+	if scale == 100 {
+		initQ = 90
+	}
+	sess := &RDPSession{ID: sessionID, MonitorIdx: monitorIdx, Scale: scale, Running: true, StopChan: make(chan struct{}), HDesk: hDesk, Quality: initQ}
 	rdpSessions.Store(sessionID, sess)
 	log.Printf("[RDP] STEP4 session stored, launching frame goroutine")
 	go func() {
@@ -1575,12 +1647,14 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 		// mutex, so how long it takes is a decent proxy for how congested the
 		// WS connection actually is — no separate bandwidth-probing channel
 		// needed. Evaluated once per ~1s window (15 frames @ 67ms).
-		const (
-			qualityMax  = 85
-			qualityMin  = 30
-			qualityStep = 15
-			windowSize  = 15
-		)
+		qualityMax := 85
+		qualityMin := 30
+		qualityStep := 15
+		windowSize := 15
+		if scale == 100 {
+			qualityMax = 94
+			qualityMin = 75 // Em escala 100% preserva alta nitidez e legibilidade de textos
+		}
 		frameN := 0
 		slowFrames := 0
 		// Second adaptive tier: once quality has already bottomed out at
@@ -1895,6 +1969,15 @@ $w.ShowDialog() | Out-Null
 	}
 }
 
+func encodePowershellBase64(script string) string {
+	runes := utf16.Encode([]rune(script))
+	b := make([]byte, len(runes)*2)
+	for i, r := range runes {
+		binary.LittleEndian.PutUint16(b[i*2:], r)
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
 func windowsMessageBox(message, title string) int {
 	// Exibe diálogo WPF com branding Spektr na sessão do usuário
 	tmpFile := fmt.Sprintf(`C:\Windows\Temp\spektr_popup_%d.ps1`, time.Now().UnixNano())
@@ -1955,7 +2038,8 @@ $w.FindName('BtnNo').Add_Click({ $w.Close() })
 $w.ShowDialog() | Out-Null
 Set-Content -Path '` + resFile + `' -Value $res`
 
-	os.WriteFile(tmpFile, []byte(script), 0600)
+	// Gravar com UTF-8 BOM para o PowerShell ler acentuação brasileira perfeitamente sem mojibake
+	os.WriteFile(tmpFile, append([]byte{0xEF, 0xBB, 0xBF}, []byte(script)...), 0600)
 
 	// Usar getSessionToken para obter token do usuário (mesma abordagem do RDP)
 	conSess, _, _ := procWTSGetActiveConsoleSessionId.Call()
@@ -1963,15 +2047,19 @@ Set-Content -Path '` + resFile + `' -Value $res`
 		if tok, err := getSessionToken(conSess); err == nil {
 			desktopStr := "Winsta0\\Default"
 			deskPtr, _ := syscall.UTF16PtrFromString(desktopStr)
-			cmdStr := fmt.Sprintf(`powershell.exe -NoProfile -WindowStyle Normal -ExecutionPolicy Bypass -File "%s"`, tmpFile)
+			// Execução 100% invisível do console PowerShell (janela oculta + sem alocação de console)
+			cmdStr := fmt.Sprintf(`powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "%s"`, tmpFile)
 			cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
 			var si STARTUPINFOW
 			si.Cb = uint32(unsafe.Sizeof(si))
 			si.Desktop = deskPtr
+			si.Flags = 0x00000001 // STARTF_USESHOWWINDOW
+			si.Show = 0          // SW_HIDE
 			var pi PROC_INFO
+			const CREATE_NO_WINDOW = 0x08000000
 			if r3, _, _ := procCreateProcessAsUser.Call(
 				uintptr(tok), 0, uintptr(unsafe.Pointer(cmdPtr)),
-				0, 0, 0, 0, 0, 0,
+				0, 0, 0, CREATE_NO_WINDOW, 0, 0,
 				uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
 			); r3 != 0 {
 				syscall.CloseHandle(tok)
@@ -2988,7 +3076,9 @@ func collectInventory(prevHash string) *HardwareInventory {
 func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return exec.CommandContext(ctx, name, args...).Output()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return cmd.Output()
 }
 
 // execTimeoutCombined is execTimeout but captures stderr too (mirrors
@@ -2996,7 +3086,9 @@ func execTimeout(timeout time.Duration, name string, args ...string) ([]byte, er
 func execTimeoutCombined(timeout time.Duration, name string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return cmd.CombinedOutput()
 }
 
 // writeFileTimeout bounds os.WriteFile with a deadline. Plain os.WriteFile
@@ -3213,45 +3305,101 @@ func collectCurrentUser() string {
 }
 
 func collectLastLogins(max int) []LoginEntry {
-	// PowerShell: last N interactive logins from Security event log
-	script := `Get-WinEvent -FilterHashtable @{LogName='Security';Id=4624} -MaxEvents 50 -ErrorAction SilentlyContinue |
-		Where-Object { $_.Properties[8].Value -in @(2,10,11) } |
-		Select-Object -First ` + fmt.Sprintf("%d", max) + ` |
-		ForEach-Object { "$($_.Properties[5].Value)|$($_.Properties[6].Value)|$($_.Properties[8].Value)|$($_.TimeCreated.ToString('o'))" }`
-	out, err := execTimeout(10*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-	if err != nil {
-		return nil
+	if max <= 0 {
+		max = 5
 	}
+	// PowerShell: Coleta híbrida e resiliente de logins (Log de Segurança + Sessões WMI LogonSession)
+	psScript := fmt.Sprintf(`
+$results = @()
+try {
+    $evts = Get-WinEvent -FilterHashtable @{LogName='Security';Id=4624} -MaxEvents 50 -ErrorAction Stop |
+        Where-Object { $_.Properties[8].Value -in 2,10,11 } |
+        Select-Object -First %d
+    foreach ($e in $evts) {
+        $u = $e.Properties[5].Value
+        $d = $e.Properties[6].Value
+        $lt = $e.Properties[8].Value
+        $t = $e.TimeCreated.ToString('o')
+        if ($u -and $u -notmatch '^(SYSTEM|ANONYMOUS LOGON|DWM-|UMFD-)$') {
+            $type = switch ($lt) { 10 {'remote'} 11 {'unlock'} default {'interactive'} }
+            $name = if ($d -and $d -notmatch '^(NT AUTHORITY|WINDOW MANAGER)$') { "$d\$u" } else { $u }
+            $results += "$name|$type|$t"
+        }
+    }
+} catch {}
+
+if ($results.Count -eq 0) {
+    try {
+        Get-CimInstance Win32_LogonSession -ErrorAction Stop | Where-Object { $_.LogonType -in 2,10,11 } | ForEach-Object {
+            $sess = $_
+            $user = (Get-CimAssociatedInstance -InputObject $sess -ResultClassName Win32_Account -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -and $_.Name -notmatch '^(DWM-|UMFD-|SYSTEM|LOCAL SERVICE|NETWORK SERVICE)$' } |
+                Select-Object -First 1)
+            if ($user) {
+                $type = switch ($sess.LogonType) { 2 {'interactive'} 10 {'remote'} default {'interactive'} }
+                $time = if ($sess.StartTime) { $sess.StartTime.ToString('o') } else { (Get-Date).ToString('o') }
+                $results += "$($user.Caption)|$type|$time"
+            }
+        }
+    } catch {}
+}
+
+$results | Select-Object -Unique | Select-Object -First %d | ForEach-Object { [Console]::WriteLine($_) }
+`, max, max)
+
+	b64 := encodePowershellBase64(psScript)
+	out, err := execTimeout(12*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", b64)
+
 	var entries []LoginEntry
-	for _, line := range strings.Split(strings.TrimSpace(decodeWindows(out)), "\n") {
-		parts := strings.Split(strings.TrimSpace(line), "|")
-		if len(parts) < 4 {
-			continue
+	seen := make(map[string]bool)
+
+	if err == nil {
+		for _, line := range strings.Split(strings.TrimSpace(decodeWindows(out)), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "#<") || strings.HasPrefix(line, "<") {
+				continue
+			}
+			parts := strings.Split(line, "|")
+			if len(parts) < 3 {
+				continue
+			}
+			user := clean(parts[0])
+			typeLabel := clean(parts[1])
+			timeStr := clean(parts[2])
+
+			if user == "" || strings.EqualFold(user, "SYSTEM") || strings.EqualFold(user, "ANONYMOUS LOGON") {
+				continue
+			}
+			if seen[strings.ToLower(user)] {
+				continue
+			}
+			seen[strings.ToLower(user)] = true
+
+			t, terr := time.Parse(time.RFC3339Nano, timeStr)
+			if terr != nil {
+				t, terr = time.Parse(time.RFC3339, timeStr)
+				if terr != nil {
+					t = time.Now()
+				}
+			}
+			if typeLabel == "" {
+				typeLabel = "interactive"
+			}
+			entries = append(entries, LoginEntry{User: user, Time: t, Type: typeLabel})
 		}
-		user := clean(parts[0])
-		domain := clean(parts[1])
-		logonType := clean(parts[2])
-		timeStr := clean(parts[3])
-		if user == "" || strings.ToUpper(user) == "SYSTEM" || strings.ToUpper(user) == "ANONYMOUS LOGON" {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339Nano, timeStr)
-		if err != nil {
-			continue
-		}
-		typeLabel := "interactive"
-		switch logonType {
-		case "10":
-			typeLabel = "remote"
-		case "11":
-			typeLabel = "unlock"
-		}
-		name := user
-		if domain != "" && !strings.EqualFold(domain, "NT AUTHORITY") && !strings.EqualFold(domain, "WINDOW MANAGER") {
-			name = domain + "\\" + user
-		}
-		entries = append(entries, LoginEntry{User: name, Time: t, Type: typeLabel})
 	}
+
+	// Fallback de garantia: se nenhuma entrada foi coletada mas há usuário logado agora
+	if len(entries) == 0 {
+		if cu := collectCurrentUser(); cu != "" {
+			entries = append(entries, LoginEntry{
+				User: cu,
+				Time: time.Now(),
+				Type: "interactive",
+			})
+		}
+	}
+
 	return entries
 }
 
