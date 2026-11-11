@@ -1,10 +1,11 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
-import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown } from 'lucide-react';
+import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, Key, User, Layers, FileSpreadsheet, Shield } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -18,16 +19,22 @@ const BLUE   = '#3B82F6';
 const RED    = '#EF4444';
 const PURPLE = '#8B5CF6';
 
-type ReportTab = 'overview' | 'telemetry' | 'inventory' | 'rankings' | 'compare' | 'history';
+type ReportTab = 'overview' | 'telemetry' | 'inventory' | 'licenses' | 'logins' | 'rankings' | 'compare' | 'history';
+type ScopeType = 'all' | 'group' | 'machine';
 
 interface Machine { id: string; hostname: string; status: string; }
+interface Group { id: string; name: string; member_count?: number; }
 
 export default function ReportsPage() {
+  const { t } = useI18n();
   const [tab, setTab]             = useState<ReportTab>('overview');
+  const [scope, setScope]         = useState<ScopeType>('all');
   const [machines, setMachines]   = useState<Machine[]>([]);
+  const [groups, setGroups]       = useState<Group[]>([]);
+  const [selectedGroup, setSelectedGroup] = useState('');
+  const [selectedMachine, setSelectedMachine] = useState('');
   const [loading, setLoading]     = useState(false);
   const [period, setPeriod]       = useState('24h');
-  const [selectedMachine, setSelectedMachine] = useState('');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [historyType, setHistoryType] = useState('deploys');
   const [historyDays, setHistoryDays] = useState('7');
@@ -35,30 +42,49 @@ export default function ReportsPage() {
   const [overview, setOverview]   = useState<any>(null);
   const [telemetry, setTelemetry] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
+  const [licensesData, setLicensesData] = useState<{ osLicenses: any[], software: any[] } | null>(null);
+  const [loginsData, setLoginsData] = useState<any[]>([]);
   const [rankings, setRankings]   = useState<any>(null);
   const [compare, setCompare]     = useState<any[]>([]);
   const [history, setHistory]     = useState<any[]>([]);
 
   useEffect(() => {
     authFetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
+    authFetch(`${API}/api/groups`).then(r => r.json()).then(d => setGroups(Array.isArray(d) ? d : []));
   }, []);
 
-  useEffect(() => { loadTab(); }, [tab, period, selectedMachine, compareIds, historyType, historyDays]);
+  useEffect(() => { loadTab(); }, [tab, scope, selectedGroup, selectedMachine, period, compareIds, historyType, historyDays]);
 
   const loadTab = async () => {
     setLoading(true);
     try {
+      const scopeParams = new URLSearchParams();
+      if (scope === 'group' && selectedGroup) {
+        scopeParams.set('scope', 'group');
+        scopeParams.set('group_id', selectedGroup);
+      } else if (scope === 'machine' && selectedMachine) {
+        scopeParams.set('scope', 'machine');
+        scopeParams.set('machine_id', selectedMachine);
+      }
+
       if (tab === 'overview') {
         const d = await authFetch(`${API}/api/reports/overview`).then(r => r.json());
         setOverview(d);
       } else if (tab === 'telemetry') {
         const params = new URLSearchParams({ period });
-        if (selectedMachine) params.set('machine_id', selectedMachine);
+        if (scope === 'group' && selectedGroup) params.set('group_id', selectedGroup);
+        if (scope === 'machine' && selectedMachine) params.set('machine_id', selectedMachine);
         const d = await authFetch(`${API}/api/reports/telemetry?${params}`).then(r => r.json());
         setTelemetry(Array.isArray(d) ? d : []);
       } else if (tab === 'inventory') {
-        const d = await authFetch(`${API}/api/reports/inventory`).then(r => r.json());
+        const d = await authFetch(`${API}/api/reports/inventory?${scopeParams}`).then(r => r.json());
         setInventory(Array.isArray(d) ? d : []);
+      } else if (tab === 'licenses') {
+        const d = await authFetch(`${API}/api/reports/licenses?${scopeParams}`).then(r => r.json());
+        setLicensesData(d);
+      } else if (tab === 'logins') {
+        const d = await authFetch(`${API}/api/reports/logins?${scopeParams}`).then(r => r.json());
+        setLoginsData(Array.isArray(d) ? d : []);
       } else if (tab === 'rankings') {
         const d = await authFetch(`${API}/api/reports/rankings`).then(r => r.json());
         setRankings(d);
@@ -96,6 +122,25 @@ export default function ReportsPage() {
   const fmt = (d: string) => d ? new Date(d).toLocaleString('pt-BR') : '—';
   const pct = (v: any) => v != null ? `${Number(v).toFixed(1)}%` : '—';
   const gb  = (mb: any) => mb ? `${(Number(mb)/1024).toFixed(1)} GB` : '—';
+
+  // ── Export CSV ────────────────────────────────────────────────
+  const exportCSV = (data: any[], filename: string) => {
+    if (!data || !data.length) return;
+    const keys = Object.keys(data[0]);
+    const header = keys.join(';');
+    const lines = data.map(row => keys.map(k => {
+      const val = row[k];
+      return typeof val === 'string' ? `"${val.replace(/"/g, '""')}"` : String(val ?? '');
+    }).join(';'));
+    const csvContent = '\uFEFF' + [header, ...lines].join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.setAttribute('download', `${filename}_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   // ── Export PDF (jsPDF + autoTable, real generation — not window.print) ──
   const generatePDF = (title: string, columns: string[], rows: (string|number)[][]) => {
@@ -155,6 +200,30 @@ export default function ReportsPage() {
           gb(m.ram_total_mb), m.total_disk_gb ? `${m.total_disk_gb} GB` : '—',
           m.disk_count ?? '—', m.software_count ?? '—', `v${m.agent_version ?? '—'}`, fmt(m.last_seen),
         ]));
+    } else if (tab === 'licenses' && licensesData) {
+      const rows: (string|number)[][] = [];
+      (licensesData.osLicenses || []).forEach(m => {
+        let licStr = 'OEM / Digital';
+        if (m.license) {
+          try {
+            const l = typeof m.license === 'string' ? JSON.parse(m.license) : m.license;
+            licStr = `${l.status || 'Ativo'} (${l.partial_key || 'Digital'})`;
+          } catch {}
+        }
+        rows.push([m.hostname, m.os_name || 'Windows', licStr, m.status, fmt(m.last_seen)]);
+      });
+      generatePDF('Licenças de Sistema Operacional', ['Máquina', 'Sistema', 'Licença / Status', 'Status', 'Último Acesso'], rows);
+    } else if (tab === 'logins' && loginsData) {
+      generatePDF('Histórico de Logins', ['Máquina', 'Domínio', 'Usuário', 'Tipo', 'Data e Hora', 'Status'],
+        loginsData.map(l => [
+          l.hostname,
+          String(l.user || '').includes('\\') ? String(l.user).split('\\')[0] : 'Local',
+          String(l.user || '').includes('\\') ? String(l.user).split('\\')[1] : String(l.user || '—'),
+          l.type === 'interactive' ? 'Interativo' : l.type === 'remote' ? 'RDP' : l.type,
+          fmt(l.time),
+          l.is_current ? 'Ativo Agora' : 'Encerrado',
+        ])
+      );
     } else if (tab === 'rankings' && rankings) {
       const rows: (string|number)[][] = [];
       (rankings.cpu ?? []).slice(0,5).forEach((i: any) => rows.push(['Top CPU', i.hostname, pct(i.value)]));
@@ -181,8 +250,14 @@ export default function ReportsPage() {
   };
 
   const tabs: [ReportTab, string][] = [
-    ['overview','Visão Geral'], ['telemetry','Telemetria'], ['inventory','Inventário'],
-    ['rankings','Rankings'], ['compare','Comparativo'], ['history','Histórico'],
+    ['overview', t('reports.overview', 'Visão Geral')],
+    ['telemetry', t('reports.telemetry', 'Telemetria')],
+    ['inventory', t('reports.inventory', 'Inventário')],
+    ['licenses', t('reports.licenses', 'Licenças & Softwares')],
+    ['logins', t('reports.logins', 'Histórico de Logins')],
+    ['rankings', t('reports.rankings', 'Rankings')],
+    ['compare', t('reports.compare', 'Comparativo')],
+    ['history', t('reports.history', 'Histórico')],
   ];
 
   const ttStyle = { backgroundColor:'#0F1629', border:'1px solid #1E293B', borderRadius:'8px', color:'#E2E8F0', fontSize:'12px' };
@@ -193,18 +268,87 @@ export default function ReportsPage() {
       <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <BarChart2 size={20} className="text-amber-400"/> Relatórios & Analytics
+            <BarChart2 size={20} className="text-amber-400"/> {t('nav.reports', 'Relatórios & Analytics')}
           </h1>
           <p className="text-gray-500 text-sm mt-0.5">Indicadores dinâmicos, gráficos e exportações do parque</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={loadTab} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-            <RefreshCw size={13}/> Atualizar
+        <div className="flex items-center gap-2 flex-wrap">
+          <button onClick={loadTab} className="flex items-center gap-1.5 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-xs font-medium text-gray-300 transition-colors">
+            <RefreshCw size={13}/> {t('ui.refresh', 'Atualizar')}
           </button>
-          <button onClick={exportPDF} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-            <Download size={13}/> PDF
+          <button onClick={() => {
+            if (tab === 'inventory') exportXLSX(inventory, 'inventario');
+            else if (tab === 'telemetry') exportXLSX(telemetry, 'telemetria');
+            else if (tab === 'licenses') exportXLSX(licensesData?.software || [], 'licencas_software');
+            else if (tab === 'logins') exportXLSX(loginsData, 'historico_logins');
+            else if (tab === 'history') exportXLSX(history, `historico_${historyType}`);
+            else exportXLSX([overview?.machines || {}], 'visao_geral');
+          }} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/30 rounded-lg text-xs font-medium text-emerald-400 transition-colors">
+            <FileSpreadsheet size={13}/> {t('ui.export_excel', 'Excel')}
+          </button>
+          <button onClick={exportPDF} className="flex items-center gap-1.5 px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg text-xs font-medium text-amber-400 transition-colors">
+            <Download size={13}/> {t('ui.export_pdf', 'PDF')}
           </button>
         </div>
+      </div>
+
+      {/* Scope Selector Bar */}
+      <div className="flex items-center gap-3 p-3 bg-gray-900/90 border border-gray-800 rounded-xl flex-wrap print:hidden">
+        <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+          <Layers size={13} className="text-amber-400"/> {t('ui.scope', 'Escopo')}:
+        </span>
+        <div className="flex items-center gap-1 bg-gray-950 p-1 rounded-lg border border-gray-800">
+          <button
+            onClick={() => { setScope('all'); setSelectedGroup(''); setSelectedMachine(''); }}
+            className={`px-3 py-1 text-xs rounded-md font-medium transition-colors ${
+              scope === 'all' ? 'bg-amber-500 text-black font-semibold' : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            🌐 {t('ui.all_machines', 'Todas')}
+          </button>
+          <button
+            onClick={() => { setScope('group'); setSelectedMachine(''); }}
+            className={`px-3 py-1 text-xs rounded-md font-medium transition-colors ${
+              scope === 'group' ? 'bg-amber-500 text-black font-semibold' : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            🏢 {t('ui.by_group', 'Por Grupo')}
+          </button>
+          <button
+            onClick={() => { setScope('machine'); setSelectedGroup(''); }}
+            className={`px-3 py-1 text-xs rounded-md font-medium transition-colors ${
+              scope === 'machine' ? 'bg-amber-500 text-black font-semibold' : 'text-gray-400 hover:text-white'
+            }`}
+          >
+            🖥️ {t('ui.by_machine', 'Máquina Específica')}
+          </button>
+        </div>
+
+        {scope === 'group' && (
+          <select
+            value={selectedGroup}
+            onChange={e => setSelectedGroup(e.target.value)}
+            className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
+          >
+            <option value="">Selecione um grupo...</option>
+            {groups.map(g => (
+              <option key={g.id} value={g.id}>{g.name} ({g.member_count ?? 0} máquinas)</option>
+            ))}
+          </select>
+        )}
+
+        {scope === 'machine' && (
+          <select
+            value={selectedMachine}
+            onChange={e => setSelectedMachine(e.target.value)}
+            className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
+          >
+            <option value="">Selecione uma máquina...</option>
+            {machines.map(m => (
+              <option key={m.id} value={m.id}>{m.hostname} ({m.status})</option>
+            ))}
+          </select>
+        )}
       </div>
 
       {/* Print header */}
@@ -410,6 +554,202 @@ export default function ReportsPage() {
                 {inventory.length === 0 && <tr><td colSpan={10} className="px-4 py-8 text-center text-gray-600">Sem dados.</td></tr>}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* ── LICENSES & SOFTWARES ── */}
+      {!loading && tab === 'licenses' && licensesData && (
+        <div className="space-y-6">
+          {/* OS Licenses */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Key size={15} className="text-amber-400"/> Licenças de Sistema Operacional (Windows)
+              </h3>
+              <span className="text-xs text-gray-400">Total: {licensesData.osLicenses?.length ?? 0} máquinas</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-gray-800 text-gray-400 uppercase">
+                    <th className="text-left px-3 py-2.5">Máquina</th>
+                    <th className="text-left px-3 py-2.5">Edição do Windows</th>
+                    <th className="text-left px-3 py-2.5">Status de Licença</th>
+                    <th className="text-left px-3 py-2.5">Chave Parcial</th>
+                    <th className="text-right px-3 py-2.5">Último Acesso</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800/40">
+                  {(licensesData.osLicenses || []).map((m: any, i: number) => {
+                    let licInfo: any = {};
+                    try {
+                      licInfo = typeof m.license === 'string' ? JSON.parse(m.license) : (m.license || {});
+                    } catch {}
+                    const isLicensed = licInfo.status === 'Licensed' || licInfo.status === 'Ativo' || licInfo.status === 'Licenciado';
+
+                    return (
+                      <tr key={i} className="hover:bg-white/5">
+                        <td className="px-3 py-2.5 text-white font-medium flex items-center gap-1.5">
+                          <Monitor size={12} className="text-gray-500"/>
+                          {m.hostname}
+                        </td>
+                        <td className="px-3 py-2.5 text-gray-300 font-mono text-[11px]">{m.os_name || 'Windows'}</td>
+                        <td className="px-3 py-2.5">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                            isLicensed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
+                          }`}>
+                            {licInfo.status || 'Ativo (Digital)'}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{licInfo.partial_key ? `*****-${licInfo.partial_key}` : 'Licença Digital OEM'}</td>
+                        <td className="px-3 py-2.5 text-right text-gray-500 text-[11px]">{fmt(m.last_seen)}</td>
+                      </tr>
+                    );
+                  })}
+                  {(!licensesData.osLicenses || licensesData.osLicenses.length === 0) && (
+                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">Nenhum dado de licença no escopo selecionado.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Installed Commercial & Enterprise Software */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                <Shield size={15} className="text-blue-400"/> Softwares Instalados, Office, Antivírus & Comerciais
+              </h3>
+              <span className="text-xs text-gray-400">{licensesData.software?.length ?? 0} softwares catalogados</span>
+            </div>
+            <div className="overflow-x-auto max-h-96">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-gray-800 text-gray-400 uppercase sticky top-0 bg-gray-900 z-10">
+                    <th className="text-left px-3 py-2.5">Máquina</th>
+                    <th className="text-left px-3 py-2.5">Software</th>
+                    <th className="text-left px-3 py-2.5">Versão</th>
+                    <th className="text-left px-3 py-2.5">Fabricante</th>
+                    <th className="text-left px-3 py-2.5">Categoria</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800/40">
+                  {(licensesData.software || []).map((s: any, i: number) => {
+                    const isOffice = /office|word|excel|powerpoint|microsoft 365|visio|project/i.test(s.name || '');
+                    const isAV = /antivirus|defender|kaspersky|eset|avast|avg|bitdefender|symantec|mcafee|sophos|crowdstrike|sentinel|malwarebytes|security|proteção/i.test(s.name || '');
+                    const isCommercial = /autodesk|autocad|revit|adobe|photoshop|illustrator|acrobat|coreldraw|winrar|sql server|anydesk|teamviewer|solidworks|jetbrains|matlab/i.test(s.name || '');
+
+                    const categoryBadge = isOffice ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
+                      isAV ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
+                      isCommercial ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' :
+                      'bg-gray-800 text-gray-400';
+
+                    const categoryName = isOffice ? 'Microsoft Office' :
+                      isAV ? 'Segurança / AV' :
+                      isCommercial ? 'Comercial / Produtividade' :
+                      'Geral';
+
+                    return (
+                      <tr key={i} className="hover:bg-white/5">
+                        <td className="px-3 py-2 text-white font-medium">{s.hostname}</td>
+                        <td className="px-3 py-2 text-gray-200 font-medium max-w-[200px] truncate">{s.name}</td>
+                        <td className="px-3 py-2 text-amber-400 font-mono text-[11px]">{s.version || '—'}</td>
+                        <td className="px-3 py-2 text-gray-400 max-w-[150px] truncate">{s.vendor || '—'}</td>
+                        <td className="px-3 py-2">
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${categoryBadge}`}>
+                            {categoryName}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {(!licensesData.software || licensesData.software.length === 0) && (
+                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">Nenhum software catalogado para o escopo.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── LOGINS HISTORY ── */}
+      {!loading && tab === 'logins' && (
+        <div className="space-y-4">
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                  <User size={15} className="text-amber-400"/> Histórico de Logins & Usuários (Máquinas Rotativas e Físicas)
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">Auditoria de sessões interativas, conexões remotas RDP e trocas de operador.</p>
+              </div>
+              <span className="text-xs text-gray-400">{loginsData.length} sessões registradas</span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-gray-800 text-gray-400 uppercase">
+                    <th className="text-left px-3 py-2.5">Máquina</th>
+                    <th className="text-left px-3 py-2.5">Domínio / Host</th>
+                    <th className="text-left px-3 py-2.5">Usuário / Operador</th>
+                    <th className="text-left px-3 py-2.5">Tipo de Sessão</th>
+                    <th className="text-left px-3 py-2.5">Data e Hora</th>
+                    <th className="text-right px-3 py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800/40">
+                  {loginsData.map((log: any, i: number) => {
+                    const uRaw = String(log.user || '');
+                    const parts = uRaw.includes('\\') ? uRaw.split('\\') : ['', uRaw];
+                    const domain = parts[0] || (uRaw.includes('@') ? uRaw.split('@')[1] : 'Local');
+                    const username = parts[1] || uRaw;
+
+                    return (
+                      <tr key={i} className="hover:bg-white/5">
+                        <td className="px-3 py-2.5 text-white font-medium flex items-center gap-1.5">
+                          <Monitor size={12} className="text-gray-500"/>
+                          {log.hostname}
+                        </td>
+                        <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{domain}</td>
+                        <td className="px-3 py-2.5 text-white font-semibold flex items-center gap-1">
+                          <User size={11} className="text-amber-400"/>
+                          {username}
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
+                            log.type === 'interactive' ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
+                            log.type === 'remote' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' :
+                            'bg-gray-700/50 text-gray-400'
+                          }`}>
+                            {log.type === 'interactive' ? '🖥️ Interativo' : log.type === 'remote' ? '🌐 Remoto / RDP' : log.type}
+                          </span>
+                        </td>
+                        <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{fmt(log.time)}</td>
+                        <td className="px-3 py-2.5 text-right">
+                          {log.is_current ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                              ● Conectado Agora
+                            </span>
+                          ) : (
+                            <span className="text-[11px] text-gray-500 font-mono">Encerrado</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {loginsData.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-8 text-center text-gray-500 text-xs">
+                        Nenhum registro de login encontrado para o escopo selecionado.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

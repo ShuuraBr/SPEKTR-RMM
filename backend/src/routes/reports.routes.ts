@@ -38,12 +38,17 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/api/reports/telemetry', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
-    const { machine_id, period } = req.query as any;
+    const { machine_id, group_id, period } = req.query as any;
     const hours = period === '7d' ? 168 : period === '30d' ? 720 : 24;
-    let q = `SELECT t.machine_id,AVG(t.cpu_usage_pct) as cpu,AVG(t.ram_usage_pct) as ram,DATE_FORMAT(t.recorded_at,'%Y-%m-%d %H:00:00') as hour
-           FROM telemetry t ${cid ? 'INNER JOIN machines m ON m.id=t.machine_id' : ''}
-           WHERE t.recorded_at>=NOW()-INTERVAL ${hours} HOUR`;
+    let join = '';
     const p: any[] = [];
+    if (group_id) {
+      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = t.machine_id COLLATE utf8mb4_unicode_ci AND mgm.group_id = ?`;
+      p.push(group_id);
+    }
+    let q = `SELECT t.machine_id,AVG(t.cpu_usage_pct) as cpu,AVG(t.ram_usage_pct) as ram,DATE_FORMAT(t.recorded_at,'%Y-%m-%d %H:00:00') as hour
+           FROM telemetry t ${join} ${cid ? 'INNER JOIN machines m ON m.id=t.machine_id' : ''}
+           WHERE t.recorded_at>=NOW()-INTERVAL ${hours} HOUR`;
     if (cid) {
       q += ' AND m.client_id=?';
       p.push(cid);
@@ -59,16 +64,134 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/api/reports/inventory', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const { scope, group_id, machine_id } = req.query as any;
+    let join = '';
+    const p: any[] = [];
+    if (scope === 'group' && group_id) {
+      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id = ?`;
+      p.push(group_id);
+    }
+    let where = `WHERE m.deleted_at IS NULL AND m.status!='inactive'`;
+    if (cid) {
+      where += ` AND m.client_id=?`;
+      p.push(cid);
+    }
+    if (scope === 'machine' && machine_id) {
+      where += ` AND m.id=?`;
+      p.push(machine_id);
+    }
+
     const [r] = await db.execute(
       `SELECT m.id,m.hostname,m.os_name,m.status,m.last_seen,c.name as cpu_name,c.cores,c.logical_cores,m.ram_total_mb,
               (SELECT ROUND(SUM(size_gb),1) FROM disk_inventory d WHERE d.machine_id=m.id) as total_disk_gb,
               (SELECT COUNT(*) FROM software_inventory s WHERE s.machine_id=m.id) as software_count,m.agent_version
-       FROM machines m LEFT JOIN cpu_inventory c ON c.machine_id=m.id
-       WHERE m.deleted_at IS NULL AND m.status!='inactive' ${cid ? 'AND m.client_id=?' : ''}
+       FROM machines m ${join} LEFT JOIN cpu_inventory c ON c.machine_id=m.id
+       ${where}
        ORDER BY m.hostname`,
-      cid ? [cid] : []
+      p
     ) as any;
     return r;
+  });
+
+  app.get('/api/reports/licenses', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const { scope, group_id, machine_id } = req.query as any;
+
+    let join = '';
+    const params: any[] = [];
+    if (scope === 'group' && group_id) {
+      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id = ?`;
+      params.push(group_id);
+    }
+    let where = `WHERE m.deleted_at IS NULL AND m.status != 'inactive'`;
+    if (cid) {
+      where += ` AND m.client_id = ?`;
+      params.push(cid);
+    }
+    if (scope === 'machine' && machine_id) {
+      where += ` AND m.id = ?`;
+      params.push(machine_id);
+    }
+
+    const [osLicenses] = await db.execute(
+      `SELECT m.id, m.hostname, m.os_name, m.license, m.status, m.last_seen
+       FROM machines m ${join} ${where} ORDER BY m.hostname`,
+      params
+    ) as any;
+
+    const [softwareRows] = await db.execute(
+      `SELECT s.id, s.machine_id, m.hostname, s.name, s.version, s.vendor, s.install_date
+       FROM software_inventory s
+       INNER JOIN machines m ON m.id = s.machine_id
+       ${join} ${where}
+       ORDER BY m.hostname, s.name`,
+      params
+    ) as any;
+
+    return { osLicenses, software: softwareRows };
+  });
+
+  app.get('/api/reports/logins', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const { scope, group_id, machine_id } = req.query as any;
+
+    let join = '';
+    const params: any[] = [];
+    if (scope === 'group' && group_id) {
+      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id = ?`;
+      params.push(group_id);
+    }
+    let where = `WHERE m.deleted_at IS NULL AND m.status != 'inactive'`;
+    if (cid) {
+      where += ` AND m.client_id = ?`;
+      params.push(cid);
+    }
+    if (scope === 'machine' && machine_id) {
+      where += ` AND m.id = ?`;
+      params.push(machine_id);
+    }
+
+    const [machines] = await db.execute(
+      `SELECT m.id, m.hostname, m.current_user, m.last_logins, m.status, m.last_seen
+       FROM machines m ${join} ${where} ORDER BY m.hostname`,
+      params
+    ) as any;
+
+    const loginEntries: any[] = [];
+    for (const m of machines) {
+      let parsed: any[] = [];
+      if (m.last_logins) {
+        try {
+          parsed = typeof m.last_logins === 'string' ? JSON.parse(m.last_logins) : m.last_logins;
+        } catch {}
+      }
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        for (const entry of parsed) {
+          loginEntries.push({
+            machine_id: m.id,
+            hostname: m.hostname,
+            user: entry.user,
+            type: entry.type || 'interactive',
+            time: entry.time,
+            is_current: m.current_user && entry.user && m.current_user.toLowerCase().includes(String(entry.user).toLowerCase()),
+            status: m.status,
+          });
+        }
+      } else if (m.current_user) {
+        loginEntries.push({
+          machine_id: m.id,
+          hostname: m.hostname,
+          user: m.current_user,
+          type: 'interactive',
+          time: m.last_seen,
+          is_current: true,
+          status: m.status,
+        });
+      }
+    }
+
+    loginEntries.sort((a, b) => new Date(b.time || 0).getTime() - new Date(a.time || 0).getTime());
+    return loginEntries;
   });
 
   app.get('/api/reports/rankings', { preHandler: requireAuth }, async (req: any) => {
