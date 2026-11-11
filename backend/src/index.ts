@@ -25,6 +25,7 @@ import {
   setAiWorker,
   n,
   AGENT_EXE_PATH,
+  AGENT_VERSION,
 } from './lib/context';
 
 // Route modules
@@ -56,9 +57,9 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
       ram_total_mb=IF(VALUES(ram_total_mb) IS NOT NULL,VALUES(ram_total_mb),ram_total_mb),
       previous_hash=hardware_hash,
       hardware_hash=IF(VALUES(hardware_hash) IS NOT NULL AND VALUES(hardware_hash)!='',VALUES(hardware_hash),hardware_hash),
-      hash_changed_at=IF(hardware_hash!=VALUES(hardware_hash),NOW(),hash_changed_at),
+      hash_changed_at=IF(hardware_hash COLLATE utf8mb4_unicode_ci != VALUES(hardware_hash) COLLATE utf8mb4_unicode_ci,NOW(),hash_changed_at),
       agent_version=VALUES(agent_version),last_seen=NOW(),status='online',
-      agent_update_target=CASE WHEN agent_update_target=VALUES(agent_version) THEN NULL ELSE agent_update_target END
+      agent_update_target=CASE WHEN agent_update_target COLLATE utf8mb4_unicode_ci = VALUES(agent_version) COLLATE utf8mb4_unicode_ci THEN NULL ELSE agent_update_target END
   `, [
     machineId, clientId, n(inv.hostname) ?? machineId.split('-').slice(0, -1).join('-'), n(inv.os), n(inv.os_version), n(inv.os_arch),
     n(inv.cpu?.name), n(inv.total_ram_mb), n(inv.hardware_hash) ?? '',
@@ -174,9 +175,9 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
   if (inv.geo) {
     await db.execute(`
       UPDATE machines SET public_ip=?,city=?,region=?,country=?,country_code=?,isp=?,
-        latitude=CASE WHEN ?='gps' THEN ? WHEN location_source='gps' THEN latitude WHEN (latitude IS NULL OR latitude=0) THEN ? ELSE latitude END,
-        longitude=CASE WHEN ?='gps' THEN ? WHEN location_source='gps' THEN longitude WHEN (longitude IS NULL OR longitude=0) THEN ? ELSE longitude END,
-        location_source=CASE WHEN ?='gps' THEN 'gps' WHEN location_source='gps' THEN 'gps' ELSE 'ip' END
+        latitude=CASE WHEN ?='gps' THEN ? WHEN location_source COLLATE utf8mb4_unicode_ci = 'gps' THEN latitude WHEN (latitude IS NULL OR latitude=0) THEN ? ELSE latitude END,
+        longitude=CASE WHEN ?='gps' THEN ? WHEN location_source COLLATE utf8mb4_unicode_ci = 'gps' THEN longitude WHEN (longitude IS NULL OR longitude=0) THEN ? ELSE longitude END,
+        location_source=CASE WHEN ?='gps' THEN 'gps' WHEN location_source COLLATE utf8mb4_unicode_ci = 'gps' THEN 'gps' ELSE 'ip' END
       WHERE id=?`,
       [
         n(inv.geo.public_ip), n(inv.geo.city), n(inv.geo.region), n(inv.geo.country), n(inv.geo.country_code), n(inv.geo.isp),
@@ -213,7 +214,7 @@ async function saveTelemetry(machineId: string, tel: any) {
      ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online',
        \`current_user\`=COALESCE(?, \`current_user\`), last_logins=?,
        agent_version=COALESCE(?, agent_version),
-       agent_update_target=CASE WHEN agent_update_target=? THEN NULL ELSE agent_update_target END`,
+       agent_update_target=CASE WHEN agent_update_target COLLATE utf8mb4_unicode_ci = ? COLLATE utf8mb4_unicode_ci THEN NULL ELSE agent_update_target END`,
     [machineId, machineId, av, cu, ll, av, av]
   );
 
@@ -239,6 +240,10 @@ app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, 
 });
 
 async function ensureSchema() {
+  await db.execute("ALTER TABLE machines CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN agent_version VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN location_source VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
   await db.execute("ALTER TABLE audit_log MODIFY COLUMN prev_hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN hardware_hash VARCHAR(64) NULL DEFAULT ''").catch(() => {});
@@ -249,7 +254,6 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines MODIFY COLUMN os_arch VARCHAR(50) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN cpu_model VARCHAR(200) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN ram_total_mb BIGINT NULL").catch(() => {});
-  await db.execute("ALTER TABLE machines MODIFY COLUMN agent_version VARCHAR(20) NULL").catch(() => {});
 
   await db.execute(`CREATE TABLE IF NOT EXISTS resilience_rules (
     id VARCHAR(36) PRIMARY KEY, machine_id VARCHAR(64) NOT NULL,
@@ -283,7 +287,7 @@ async function main() {
   });
 
   // Health check
-  app.get('/health', async () => ({ status: 'ok', version: '2.50.0', time: new Date().toISOString() }));
+  app.get('/health', async () => ({ status: 'ok', version: AGENT_VERSION, time: new Date().toISOString() }));
 
   // Register modular route plugins
   await app.register(authRoutes);

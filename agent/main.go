@@ -52,7 +52,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.42"
+	AgentVersion     = "2.50.43"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -4087,31 +4087,46 @@ func (a *Agent) doUpdate(url string) {
 	// adicionar as nossas — forma correta de lidar com caminho com espaço.
 	batch := "@echo off\r\n" +
 		"set LOG=C:\\Windows\\Temp\\spektr_update_log.txt\r\n" +
-		"echo %date% %time% [BAT] iniciando, origem=%~1 destino=%~2 >> \"%LOG%\"\r\n" +
+		"echo ======================================================== >> \"%LOG%\"\r\n" +
+		"echo %date% %time% [BAT] iniciando auto-update >> \"%LOG%\"\r\n" +
+		"echo [BAT] origem: \"%~1\" >> \"%LOG%\"\r\n" +
+		"echo [BAT] destino: \"%~2\" >> \"%LOG%\"\r\n" +
+		"echo %date% %time% [BAT] parando SpektrWatchdog e SpektrAgent... >> \"%LOG%\"\r\n" +
+		"sc stop SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
 		"sc stop SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
 		"set w=0\r\n" +
 		":waitstop\r\n" +
 		"sc query SpektrAgent | find \"STOPPED\" >nul\r\n" +
-		"if not errorlevel 1 goto stopped\r\n" +
+		"set s1=%errorlevel%\r\n" +
+		"sc query SpektrWatchdog | find \"STOPPED\" >nul\r\n" +
+		"set s2=%errorlevel%\r\n" +
+		"if %s1% equ 0 if %s2% equ 0 goto allstopped\r\n" +
 		"set /a w+=1\r\n" +
-		"if %w% geq 20 goto stopped\r\n" +
+		"if %w% geq 20 goto allstopped\r\n" +
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"goto waitstop\r\n" +
-		":stopped\r\n" +
-		"echo %date% %time% [BAT] parada confirmada apos w=%w% tentativas >> \"%LOG%\"\r\n" +
+		":allstopped\r\n" +
+		"echo %date% %time% [BAT] servicos parados ou timeout (w=%w%) >> \"%LOG%\"\r\n" +
+		"taskkill /F /IM spektr-agent.exe >> \"%LOG%\" 2>&1\r\n" +
+		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"set c=0\r\n" +
-		":trycopy\r\n" +
+		":tryreplace\r\n" +
+		"del /f /q \"%~2.old\" >nul 2>&1\r\n" +
+		"ren \"%~2\" \"spektr-agent.exe.old\" >nul 2>&1\r\n" +
 		"copy /y \"%~1\" \"%~2\" >>\"%LOG%\" 2>&1\r\n" +
-		"if not errorlevel 1 goto copied\r\n" +
+		"if not errorlevel 1 goto replaced\r\n" +
 		"set /a c+=1\r\n" +
 		"echo %date% %time% [BAT] copy falhou tentativa %c% >> \"%LOG%\"\r\n" +
-		"if %c% geq 15 goto copied\r\n" +
+		"if %c% geq 15 goto replaced\r\n" +
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
-		"goto trycopy\r\n" +
-		":copied\r\n" +
-		"echo %date% %time% [BAT] copy encerrado apos c=%c% tentativas >> \"%LOG%\"\r\n" +
+		"goto tryreplace\r\n" +
+		":replaced\r\n" +
+		"echo %date% %time% [BAT] binario substituido (tentativa %c%) >> \"%LOG%\"\r\n" +
+		"del /f /q \"%~1\" >nul 2>&1\r\n" +
+		"del /f /q \"%~2.old\" >nul 2>&1\r\n" +
 		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
-		"echo %date% %time% [BAT] fim >> \"%LOG%\"\r\n" +
+		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
+		"echo %date% %time% [BAT] auto-update concluido com sucesso! >> \"%LOG%\"\r\n" +
 		"del \"%~f0\"\r\n"
 	batchPath := filepath.Join(os.TempDir(), "spektr_update.bat")
 	if err := os.WriteFile(batchPath, []byte(batch), 0755); err != nil {
@@ -4136,16 +4151,8 @@ func (a *Agent) doUpdate(url string) {
 	}
 	cmd.Process.Release()
 
-	// os.Exit(0) aqui parecia certo mas nunca funcionava: do ponto de vista
-	// do SCM, o processo do serviço apenas MORREU sem passar pelo controle
-	// de parada — exatamente o que installService() configura como falha
-	// via "sc failure ... actions=restart/5000/...". O SCM reinicia o
-	// serviço em ~5s, quase sempre ANTES do .bat terminar de copiar o
-	// binário novo, e o que sobe de volta é o binário ANTIGO intacto —
-	// confirmado em produção: LastWriteTime do exe instalado nunca mudava
-	// apesar do agente reconectar poucos segundos depois "atualizado".
-	// "sc stop" formal avisa o SCM que essa parada é intencional, então a
-	// recuperação automática não dispara — o .bat some sem concorrência.
+	// Parar Watchdog primeiro para evitar que ele ressuscite o Agent antes do tempo
+	execTimeoutCombined(10*time.Second, "sc", "stop", watchdogServiceName)
 	log.Printf("[UPDATE] Script de atualização iniciado — solicitando parada formal via SCM")
 	if out, err := execTimeoutCombined(15*time.Second, "sc", "stop", serviceName); err != nil {
 		log.Printf("[UPDATE] sc stop: %v | %s — encerrando mesmo assim", err, out)
@@ -4479,22 +4486,37 @@ func installService(serverURL, apiKey string) {
 	// hadn't released the file yet. Poll "sc query" for the STOPPED state
 	// instead, and retry the copy itself a few times as a second line of
 	// defense for any remaining handle-release delay.
-	log.Printf("[INSTALL] parando serviço existente...")
+	log.Printf("[INSTALL] parando serviços existentes (Watchdog e Agent)...")
+	execTimeoutCombined(10*time.Second, "sc", "stop", watchdogServiceName)
 	execTimeoutCombined(10*time.Second, "sc", "stop", serviceName)
 	for i := 0; i < 20; i++ {
-		out, _ := execTimeoutCombined(5*time.Second, "sc", "query", serviceName)
-		if strings.Contains(string(out), "STOPPED") || !strings.Contains(string(out), "RUNNING") {
+		outW, _ := execTimeoutCombined(3*time.Second, "sc", "query", watchdogServiceName)
+		outA, _ := execTimeoutCombined(3*time.Second, "sc", "query", serviceName)
+		if !strings.Contains(string(outW), "RUNNING") && !strings.Contains(string(outA), "RUNNING") {
 			break
 		}
 		time.Sleep(500 * time.Millisecond)
 	}
 	execTimeoutCombined(10*time.Second, "sc", "delete", serviceName)
+	execTimeoutCombined(10*time.Second, "sc", "delete", watchdogServiceName)
 	time.Sleep(1 * time.Second)
-	log.Printf("[INSTALL] serviço antigo removido")
+
+	// Encerra qualquer processo remanescente do spektr-agent que não seja este instalador
+	myPID := os.Getpid()
+	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-agent.exe", "/FI", fmt.Sprintf("PID ne %d", myPID))
+	time.Sleep(500 * time.Millisecond)
+	log.Printf("[INSTALL] serviços e processos anteriores encerrados")
 
 	if exePath != destPath {
-		input, _ := os.ReadFile(exePath)
+		input, err := os.ReadFile(exePath)
+		if err != nil {
+			log.Fatalf("[INSTALL] leitura do executável: %v", err)
+		}
 		var copyErr error
+		oldDest := destPath + ".old"
+		_ = os.Remove(oldDest)
+		_ = os.Rename(destPath, oldDest)
+
 		for attempt := 0; attempt < 5; attempt++ {
 			// 20s per attempt — generous enough that a legitimate slow AV
 			// scan still finishes, but bounded so a truly stuck syscall
@@ -4503,11 +4525,13 @@ func installService(serverURL, apiKey string) {
 				break
 			}
 			log.Printf("[INSTALL] copiar (tentativa %d): %v", attempt+1, copyErr)
+			_ = os.Rename(destPath, oldDest)
 			time.Sleep(1 * time.Second)
 		}
 		if copyErr != nil {
 			log.Fatalf("[INSTALL] copiar: %v", copyErr)
 		}
+		_ = os.Remove(oldDest)
 		log.Printf("[INSTALL] binário copiado para %s", destPath)
 	}
 	machineID := generateMachineID()
@@ -4536,6 +4560,8 @@ func uninstallService() {
 	exec.Command("sc", "stop", serviceName).Run()
 	time.Sleep(2 * time.Second)
 	exec.Command("sc", "delete", serviceName).Run()
+	myPID := os.Getpid()
+	exec.Command("taskkill", "/F", "/IM", "spektr-agent.exe", "/FI", fmt.Sprintf("PID ne %d", myPID)).Run()
 	os.Remove(configPath)
 	fmt.Println("Spektr Agent desinstalado.")
 }
@@ -4597,10 +4623,14 @@ func main() {
 	// serviço ficava vivo, estável, conectava e atualizava last_seen uma
 	// vez, mas nunca escrevia uma única linha no arquivo, nem a de sucesso
 	// de conexão). Só usa Stderr quando rodando interativo (instalador/CLI).
+	userTemp := os.Getenv("TEMP")
+	if userTemp == "" {
+		userTemp = os.TempDir()
+	}
 	logPath := fmt.Sprintf(`C:\Windows\Temp\spektr_agent_%s.log`, time.Now().Format("2006-01-02"))
 	lf, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
-	if err != nil && !isService {
-		logPath = filepath.Join(os.TempDir(), fmt.Sprintf(`spektr_agent_%s.log`, time.Now().Format("2006-01-02")))
+	if err != nil {
+		logPath = filepath.Join(userTemp, fmt.Sprintf(`spektr_agent_%s.log`, time.Now().Format("2006-01-02")))
 		lf, err = os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	}
 	if err == nil {
@@ -4609,8 +4639,6 @@ func main() {
 		} else {
 			log.SetOutput(io.MultiWriter(os.Stderr, lf))
 		}
-	} else if !isService {
-		log.Printf("[LOG] falha ao abrir %s: %v", logPath, err)
 	}
 
 	// Capture helper mode — verificado ANTES do isService
