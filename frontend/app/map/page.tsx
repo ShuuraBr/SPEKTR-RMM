@@ -130,7 +130,7 @@ export default function MapPage() {
       <div className="flex gap-4" style={{height: '620px'}}>
         {/* Map */}
         <div className="flex-1 rounded-xl overflow-hidden border border-gray-800 relative">
-          <Map center={center} zoom={zoom}>
+          <Map theme="dark" center={center} zoom={zoom}>
             {groups.map(group => {
               const color  = getMarkerColor(group.machines);
               const total  = group.machines.length;
