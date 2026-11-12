@@ -1,51 +1,249 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useParams } from 'next/navigation';
-import { Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity, Terminal, RotateCcw, User, Key, RefreshCw, CheckCircle2, AlertTriangle, ShieldCheck, FileCheck, Search } from 'lucide-react';
+import {
+  Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity,
+  Terminal, RotateCcw, User, Key, RefreshCw, CheckCircle2, AlertTriangle,
+  ShieldCheck, FileCheck, Search, Clock, Power, AlertOctagon, Info
+} from 'lucide-react';
 import Link from 'next/link';
 import ConfirmDialog from '@/components/ConfirmDialog';
-
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+import { useI18n } from '@/lib/i18n';
 import { authFetch } from '@/lib/auth';
+
+function parseWmiDate(rawDate?: string | null): string {
+  if (!rawDate) return 'N/D';
+  const str = String(rawDate).trim();
+  const cimMatch = str.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (cimMatch) {
+    const [_, year, month, day] = cimMatch;
+    return `${day}/${month}/${year}`;
+  }
+  const d = new Date(str);
+  if (!isNaN(d.getTime())) {
+    return d.toLocaleDateString('pt-BR');
+  }
+  return str;
+}
+
+function getCleanBiosSerial(biosSerial?: string | null, boardSerial?: string | null): string {
+  const bSerial = (biosSerial || '').trim();
+  const mbSerial = (boardSerial || '').trim();
+  const isGeneric = (val: string) => !val || /system serial|default string|o\.e\.m|to be filled/i.test(val);
+
+  if (!isGeneric(bSerial)) return bSerial;
+  if (!isGeneric(mbSerial)) return `${mbSerial} (Placa-Mãe)`;
+  return bSerial || mbSerial || 'N/D';
+}
+
+function formatRamSlot(slotItem: any, index: number): string {
+  if (!slotItem) return `Slot ${index + 1}`;
+  const rawSlot = String(slotItem.slot || '').trim();
+  const rawBank = String(slotItem.bank || '').trim();
+
+  if (/Channel\s*B/i.test(rawSlot) || /Bank\s*1/i.test(rawBank) || /DIMM\s*1/i.test(rawSlot)) {
+    return 'Slot 2 (Canal B)';
+  }
+  if (/Channel\s*A/i.test(rawSlot) || /Bank\s*0/i.test(rawBank) || /DIMM\s*0/i.test(rawSlot)) {
+    return 'Slot 1 (Canal A)';
+  }
+  if (/Channel\s*C/i.test(rawSlot) || /Bank\s*2/i.test(rawBank) || /DIMM\s*2/i.test(rawSlot)) {
+    return 'Slot 3 (Canal C)';
+  }
+  if (/Channel\s*D/i.test(rawSlot) || /Bank\s*3/i.test(rawBank) || /DIMM\s*3/i.test(rawSlot)) {
+    return 'Slot 4 (Canal D)';
+  }
+
+  const m = rawSlot.match(/(?:Slot|DIMM)\s*(\d+)/i) || rawBank.match(/(?:Bank|Slot)\s*(\d+)/i);
+  if (m) {
+    const num = parseInt(m[1], 10);
+    return `Slot ${num + (rawBank.includes('0') ? 1 : 0)}`;
+  }
+
+  if (rawSlot) {
+    return rawSlot.replace(/^Controller\d+-Channel/i, 'Canal ').replace(/^Controller\d+-/i, 'Slot: ');
+  }
+
+  return `Slot ${index + 1}`;
+}
+
+interface ClassifiedNic {
+  type: 'wired' | 'wireless' | 'vpn' | 'other';
+  label: string;
+  isPrimary: boolean;
+  name: string;
+  mac: string;
+  ipv4: string;
+  gateway?: string;
+  rawIps: string[];
+}
+
+function classifyNetworkInterfaces(nics: any[] = []): ClassifiedNic[] {
+  return (nics || []).map((nic, idx) => {
+    const desc = (nic.description || '').toLowerCase();
+    let type: ClassifiedNic['type'] = 'wired';
+    let label = '🔌 Rede Cabeada (Ethernet)';
+
+    if (/wi-fi|wireless|802\.11|wlan/i.test(desc)) {
+      type = 'wireless';
+      label = '📶 Rede Sem Fio (Wi-Fi)';
+    } else if (/tap|vpn|hyper-v|virtualbox|vmware|tailscale|wireguard|npcap|loopback/i.test(desc)) {
+      type = 'vpn';
+      label = '🔒 Conexão Virtual / VPN';
+    }
+
+    let ips: string[] = [];
+    try {
+      ips = typeof nic.ip_addresses === 'string' ? JSON.parse(nic.ip_addresses) : (nic.ip_addresses || []);
+    } catch {}
+
+    const ipv4 = ips.find((ip: string) => !ip.includes(':')) || ips[0] || '—';
+    const hasGateway = Boolean(nic.gateway && nic.gateway !== '0.0.0.0');
+    const isPrimary = hasGateway && ipv4 !== '—' && !ipv4.startsWith('127.');
+
+    return {
+      type,
+      label,
+      isPrimary,
+      name: nic.description || `Interface ${idx + 1}`,
+      mac: nic.mac_address || '—',
+      ipv4,
+      gateway: nic.gateway,
+      rawIps: ips,
+    };
+  });
+}
+
+function formatUptimeDetails(hours?: number | null) {
+  if (hours == null || isNaN(hours) || hours <= 0) {
+    return {
+      text: 'Recém-iniciado (< 1h)',
+      status: 'healthy' as const,
+      color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+      badge: 'Excelente (Estável)',
+      recommendation: 'Sistema recém-iniciado e operando com folga de recursos.',
+      details: 'Caches do kernel limpos, pools de memória não-paginável saudáveis e sem fragmentação de memória.',
+    };
+  }
+
+  const days = Math.floor(hours / 24);
+  const remainingHours = Math.floor(hours % 24);
+  let text = '';
+  if (days > 0) {
+    text = `${days} dia${days > 1 ? 's' : ''}${remainingHours > 0 ? `, ${remainingHours}h` : ''}`;
+  } else {
+    text = `${remainingHours} hora${remainingHours > 1 ? 's' : ''}`;
+  }
+
+  if (hours < 72) {
+    return {
+      text,
+      status: 'healthy' as const,
+      color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
+      badge: 'Excelente (Estável)',
+      recommendation: 'Sistema em excelente estado operacional. Nenhuma ação requerida.',
+      details: 'Caches do kernel, subsistema WMI e serviços em segundo plano estão limpos e responsivos.',
+    };
+  } else if (hours < 168) {
+    return {
+      text,
+      status: 'normal' as const,
+      color: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
+      badge: 'Normal / Regular',
+      recommendation: 'Operação contínua regular dentro dos limites aceitáveis.',
+      details: 'Consumo estável de memória RAM. Manter monitoramento regular.',
+    };
+  } else if (hours < 336) {
+    return {
+      text,
+      status: 'warning' as const,
+      color: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
+      badge: 'Atenção (Recomendado Reiniciar)',
+      recommendation: 'Atenção: Recomendado reiniciar a máquina fora do expediente.',
+      details: 'Tempo contínuo elevado gera fragmentação do Non-Paged Pool na RAM, acúmulo de handles de processos e atualizações pendentes do Windows Update.',
+    };
+  } else {
+    return {
+      text,
+      status: 'critical' as const,
+      color: 'text-red-400 bg-red-500/10 border-red-500/20',
+      badge: 'Crítico (Alto Risco de Degradação)',
+      recommendation: 'Crítico: Reinicie a máquina o quanto antes para prevenir travamentos e vazamentos de memória.',
+      details: 'Máquina ativa há mais de 14 dias contínuos. Drivers e processos em segundo plano acumulam vazamentos de memória (RAM memory leaks), causando lentidão progressiva e risco de congelamento repentino do sistema operacional.',
+    };
+  }
+}
 
 export default function InventoryPage() {
   const { id } = useParams();
-  const [data, setData]   = useState<any>(null);
+  const { t } = useI18n();
+  const [data, setData] = useState<any>(null);
   const [restarting, setRestarting] = useState(false);
+  const [rebootingMachine, setRebootingMachine] = useState(false);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
+  const [showRebootMachineConfirm, setShowRebootMachineConfirm] = useState(false);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+
+  const [tab, setTab] = useState<'overview' | 'hardware' | 'network' | 'software' | 'license' | 'logins'>('overview');
+  const [loading, setLoading] = useState(true);
+  const [searchLicensed, setSearchLicensed] = useState('');
+  const [searchInstalled, setSearchInstalled] = useState('');
 
   const restartAgent = async () => {
     setShowRestartConfirm(false);
     setRestarting(true);
     try {
-      await authFetch(`${API}/api/machines/${id}/restart`, { method: 'POST', body: '{}' });
+      const res = await authFetch(`/api/machines/${id}/restart`, { method: 'POST', body: '{}' });
+      if (res.ok) {
+        setActionMessage('Comando de reinicialização do agente enviado! Retomando em ~5s.');
+      }
     } finally {
-      setTimeout(() => setRestarting(false), 5000);
+      setTimeout(() => {
+        setRestarting(false);
+        setActionMessage(null);
+      }, 5000);
     }
   };
-  const [tab, setTab]     = useState<'overview'|'hardware'|'network'|'software'|'license'|'logins'>('overview');
-  const [loading, setLoading] = useState(true);
-  const [searchLicensed, setSearchLicensed] = useState('');
-  const [searchInstalled, setSearchInstalled] = useState('');
+
+  const rebootMachine = async () => {
+    setShowRebootMachineConfirm(false);
+    setRebootingMachine(true);
+    try {
+      const res = await authFetch(`/api/machines/${id}/reboot-system`, { method: 'POST', body: '{}' });
+      if (res.ok) {
+        setActionMessage('Comando de reinicialização do Windows enviado com sucesso (grace period de 10s).');
+      }
+    } finally {
+      setTimeout(() => {
+        setRebootingMachine(false);
+        setActionMessage(null);
+      }, 7000);
+    }
+  };
 
   useEffect(() => {
-    authFetch(`${API}/api/machines/${id}`)
+    authFetch(`/api/machines/${id}`)
       .then(r => r.json())
       .then(d => { setData(d); setLoading(false); })
       .catch(() => setLoading(false));
   }, [id]);
 
-  if (loading) return (
-    <div className="flex items-center justify-center h-64 text-gray-500">
-      <div className="text-center space-y-2">
-        <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto"/>
-        <p className="text-sm">Carregando inventário...</p>
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center h-64 text-gray-500">
+        <div className="text-center space-y-2">
+          <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto"/>
+          <p className="text-sm font-medium">{t('ui.loading', 'Carregando inventário...')}</p>
+        </div>
       </div>
-    </div>
-  );
-  if (!data) return <div className="text-red-400 p-8">Máquina não encontrada.</div>;
+    );
+  }
 
-  const { machine, cpu, bios, baseboard, ram, disks, gpus, network, software, volumes = [] } = data;
+  if (!data || !data.machine) {
+    return <div className="text-red-400 p-8">Máquina não encontrada ou indisponível.</div>;
+  }
+
+  const { machine, cpu, bios, baseboard, ram = [], disks = [], gpus = [], network = [], software = [], volumes = [] } = data;
   const license = (data as any)?.license as any;
 
   // Extrair logins estruturados
@@ -56,7 +254,7 @@ export default function InventoryPage() {
       : (machine.last_logins ?? []);
   } catch {}
 
-  // Fallback garantido: se o histórico estiver vazio mas há um usuário atual reportado pelo agente
+  // Fallback: se o histórico estiver vazio mas há um usuário atual reportado pelo agente
   if (loginsList.length === 0 && machine.current_user) {
     loginsList = [{
       user: machine.current_user,
@@ -65,104 +263,152 @@ export default function InventoryPage() {
     }];
   }
 
-  // Detecção de Softwares Licenciados / Microsoft Office / Antivírus
+  // Softwares
   const installedSoftwares: any[] = Array.isArray(software) ? software : [];
-  
-  const officeSoftware = installedSoftwares.filter(s => 
+  const officeSoftware = installedSoftwares.filter(s =>
     /office|word|excel|powerpoint|microsoft 365|visio|project/i.test(s.name ?? '')
   );
-
-  const securitySoftware = installedSoftwares.filter(s => 
+  const securitySoftware = installedSoftwares.filter(s =>
     /antivirus|defender|kaspersky|eset|avast|avg|bitdefender|symantec|mcafee|sophos|crowdstrike|sentinel|malwarebytes/i.test(s.name ?? '') ||
     /security|proteção/i.test(s.name ?? '')
   );
-
-  const commercialLicensedSoftware = installedSoftwares.filter(s => 
+  const commercialLicensedSoftware = installedSoftwares.filter(s =>
     /autodesk|autocad|revit|adobe|photoshop|illustrator|acrobat|coreldraw|winrar|sql server|anydesk|teamviewer|solidworks|jetbrains|matlab/i.test(s.name ?? '')
   );
 
-  const parseIPs = (raw: any): string => {
-    try {
-      const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
-      return Array.isArray(arr) ? arr.filter(Boolean).join(' · ') : '';
-    } catch { return ''; }
-  };
-
   const gb = (mb: any) => mb ? `${(Number(mb) / 1024).toFixed(0)} GB` : '—';
 
+  // Redes classificadas
+  const classifiedNics = classifyNetworkInterfaces(network);
+  const primaryNic = classifiedNics.find(n => n.isPrimary) || classifiedNics[0];
+
+  // Uptime diagnostics
+  const uptimeDiag = formatUptimeDetails(machine.uptime_hours);
+
   const TABS = [
-    { key: 'overview',  label: 'Visão Geral',  icon: Activity },
-    { key: 'hardware',  label: 'Hardware',      icon: Cpu },
-    { key: 'network',   label: 'Rede',          icon: Wifi },
-    { key: 'software',  label: `Software (${software?.length ?? 0})`, icon: Package },
-    { key: 'license',   label: 'Licenças & Ativações',  icon: Key },
-    { key: 'logins',    label: `Histórico de Logins (${loginsList.length})`, icon: User },
+    { key: 'overview',  label: t('inv.tab_overview', 'Visão Geral'), icon: Activity },
+    { key: 'hardware',  label: t('inv.tab_hardware', 'Hardware'), icon: Cpu },
+    { key: 'network',   label: t('inv.tab_network', 'Rede'), icon: Wifi },
+    { key: 'software',  label: `${t('inv.tab_software', 'Software')} (${installedSoftwares.length})`, icon: Package },
+    { key: 'license',   label: t('inv.tab_license', 'Licenças & Ativações'), icon: Key },
+    { key: 'logins',    label: `${t('inv.tab_logins', 'Histórico de Logins')} (${loginsList.length})`, icon: User },
   ] as const;
 
   return (
     <div className="w-full space-y-5">
+      {/* Top Header */}
       <div className="flex items-start gap-3">
-        <Link href="/" className="mt-1 text-gray-600 hover:text-gray-300 transition-colors shrink-0">
+        <Link href="/" className="mt-1 text-gray-500 hover:text-white transition-colors shrink-0">
           <ChevronLeft size={20}/>
         </Link>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-3 flex-wrap">
-            <h1 className="text-xl font-bold text-white truncate">{machine.hostname}</h1>
-            <Link href={`/terminal/${id}`}
-              className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs transition-colors">
-              <Terminal size={12}/> Terminal
+            <h1 className="text-xl font-bold text-white truncate tracking-tight">{machine.hostname}</h1>
+            <Link
+              href={`/terminal/${id}`}
+              className="flex items-center gap-1.5 px-3 py-1 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-medium transition-colors"
+            >
+              <Terminal size={12}/> {t('inv.terminal', 'Terminal')}
             </Link>
-            <button onClick={() => setShowRestartConfirm(true)} disabled={restarting}
-              className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs transition-colors disabled:opacity-50">
-              <RotateCcw size={12} className={restarting ? 'animate-spin' : ''}/> 
-              {restarting ? 'Reiniciando...' : 'Reiniciar agente'}
+            <button
+              onClick={() => setShowRestartConfirm(true)}
+              disabled={restarting}
+              className="flex items-center gap-1.5 px-3 py-1 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+            >
+              <RotateCcw size={12} className={restarting ? 'animate-spin' : ''}/>
+              {restarting ? 'Reiniciando...' : t('inv.restart_agent', 'Reiniciar agente')}
+            </button>
+            <button
+              onClick={() => setShowRebootMachineConfirm(true)}
+              disabled={rebootingMachine}
+              className="flex items-center gap-1.5 px-3 py-1 bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-400 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+              title="Reiniciar o Sistema Operacional Windows da máquina"
+            >
+              <Power size={12} className={rebootingMachine ? 'animate-pulse' : ''}/>
+              {rebootingMachine ? 'Enviando reboot...' : t('inv.restart_machine', 'Reiniciar Máquina (Windows)')}
             </button>
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium shrink-0 ${
               machine.status === 'online'
-                ? 'bg-emerald-500/20 text-emerald-400'
-                : 'bg-gray-700/50 text-gray-500'
+                ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                : 'bg-gray-800 text-gray-500 border border-gray-700'
             }`}>
               {machine.status === 'online' ? '● Online' : '○ Offline'}
             </span>
           </div>
-          <p className="text-gray-500 text-sm mt-0.5">
+          <p className="text-gray-500 text-xs mt-1">
             {machine.os_name} · {machine.os_version} ·{' '}
             {machine.last_seen ? new Date(machine.last_seen).toLocaleString('pt-BR') : ''}
           </p>
         </div>
       </div>
 
+      {actionMessage && (
+        <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-300 flex items-center gap-2">
+          <Info size={14} className="shrink-0 text-amber-400" />
+          <span>{actionMessage}</span>
+        </div>
+      )}
+
+      {/* Quick Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Stat label="CPU"       value={cpu?.name?.replace(/\(R\)|\(TM\)/gi,'').trim().split(' ').slice(0,3).join(' ')} sub={cpu?.cores ? `${cpu.cores}C / ${cpu.logical_cores}T` : ''} />
-        <Stat label="Memória"   value={gb(machine.ram_total_mb)} sub={ram?.[0]?.memory_type ?? ''} />
-        <Stat label="Armazen."  value={disks?.length ? `${disks.length} disco(s)` : '—'} sub={disks?.[0]?.media_type ?? ''} />
-        <Stat label="Placa-mãe" value={baseboard?.product?.split(' ').slice(0,3).join(' ')} sub={baseboard?.manufacturer?.split(' ')?.[0] ?? ''} />
+        <Stat
+          label="CPU"
+          value={cpu?.name?.replace(/\(R\)|\(TM\)/gi,'').trim().split(' ').slice(0,3).join(' ')}
+          sub={cpu?.cores ? `${cpu.cores}C / ${cpu.logical_cores}T` : ''}
+        />
+        <Stat
+          label={t('inv.ram_memory', 'Memória')}
+          value={gb(machine.ram_total_mb)}
+          sub={ram?.[0]?.memory_type ?? 'DDR4'}
+        />
+        <Stat
+          label="Armazenamento"
+          value={disks?.length ? `${disks.length} disco(s)` : '—'}
+          sub={disks?.[0]?.media_type ?? ''}
+        />
+        <Stat
+          label="Tempo Ativo (Uptime)"
+          value={uptimeDiag.text}
+          sub={uptimeDiag.badge}
+        />
       </div>
 
+      {/* Navigation Tabs */}
       <div className="flex gap-1 border-b border-gray-800 overflow-x-auto">
         {TABS.map(({ key, label, icon: Icon }) => (
-          <button key={key} onClick={() => setTab(key as any)}
-            className={`flex items-center gap-1.5 px-4 py-2.5 text-sm whitespace-nowrap transition-colors border-b-2 -mb-px
-              ${tab === key ? 'border-amber-400 text-amber-400 font-medium' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>
-            <Icon size={13}/>{label}
+          <button
+            key={key}
+            onClick={() => setTab(key as any)}
+            className={`flex items-center gap-1.5 px-4 py-2.5 text-xs sm:text-sm whitespace-nowrap transition-colors border-b-2 -mb-px ${
+              tab === key
+                ? 'border-amber-400 text-amber-400 font-semibold'
+                : 'border-transparent text-gray-500 hover:text-gray-300'
+            }`}
+          >
+            <Icon size={14}/>
+            <span>{label}</span>
           </button>
         ))}
       </div>
 
-      {/* ABA 1: VISÃO GERAL COMPLETA */}
+      {/* ══════════════════════════════════════════════════════════════
+          ABA 1: VISÃO GERAL
+          ══════════════════════════════════════════════════════════════ */}
       {tab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card title="Sistema" icon={<Shield size={14}/>}>
+          {/* Card Sistema */}
+          <Card title={t('inv.system_info', 'Sistema Operacional')} icon={<Shield size={14}/>}>
             <Grid2>
-              <Field label="Hostname"      value={machine.hostname}/>
-              <Field label="Sistema Op."   value={machine.os_name?.replace('Microsoft ','')}/>
-              <Field label="Versão"        value={machine.os_version}/>
-              <Field label="Arquitetura"   value={machine.os_arch}/>
-              <Field label="Placa-mãe"     value={baseboard?.product}/>
+              <Field label="Hostname" value={machine.hostname}/>
+              <Field label="Sistema Op." value={machine.os_name?.replace('Microsoft ','')}/>
+              <Field label="Versão" value={machine.os_version}/>
+              <Field label="Arquitetura" value={machine.os_arch}/>
+              <Field label="Placa-Mãe" value={baseboard?.product}/>
               <Field label="Fabricante MB" value={baseboard?.manufacturer}/>
-              <Field label="BIOS"          value={bios?.version}/>
-              <Field label="Serial BIOS"   value={bios?.serial_number || baseboard?.serial_number || 'N/D'}/>
-              <Field label="Agente"        value={machine.agent_version}/>
+              <Field label="Versão BIOS" value={bios?.version}/>
+              <Field label={t('inv.bios_serial', 'Serial BIOS')} value={getCleanBiosSerial(bios?.serial_number, baseboard?.serial_number)}/>
+              <Field label={t('inv.bios_date', 'Data BIOS')} value={parseWmiDate(bios?.release_date)}/>
+              <Field label="Versão Agente" value={machine.agent_version}/>
               {machine.agent_update_target && (
                 <div className="text-xs py-0.5 col-span-2 text-amber-400 flex items-center gap-1.5">
                   <RefreshCw size={11} className="animate-spin"/>
@@ -173,57 +419,153 @@ export default function InventoryPage() {
             </Grid2>
           </Card>
 
-          <Card title="Processador" icon={<Cpu size={14}/>}>
+          {/* Card Uptime & Diagnóstico DevSecOps (Item 9) */}
+          <Card title={t('inv.uptime_title', 'Tempo de Atividade (Uptime) & Saúde')} icon={<Clock size={14}/>}>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-gray-400 text-xs block">Tempo Ativo Ininterrupto</span>
+                  <span className="text-xl font-bold font-mono text-white">{uptimeDiag.text}</span>
+                </div>
+                <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${uptimeDiag.color}`}>
+                  {uptimeDiag.badge}
+                </span>
+              </div>
+
+              <div className="p-3 bg-gray-950/80 rounded-lg border border-gray-800 text-xs space-y-1.5">
+                <div className="flex items-start gap-1.5 text-gray-300 font-medium">
+                  {uptimeDiag.status === 'healthy' ? (
+                    <CheckCircle2 size={14} className="text-emerald-400 shrink-0 mt-0.5" />
+                  ) : uptimeDiag.status === 'critical' ? (
+                    <AlertOctagon size={14} className="text-red-400 shrink-0 mt-0.5" />
+                  ) : (
+                    <AlertTriangle size={14} className="text-amber-400 shrink-0 mt-0.5" />
+                  )}
+                  <span>{uptimeDiag.recommendation}</span>
+                </div>
+                <p className="text-gray-500 text-[11px] leading-relaxed pl-5">
+                  {uptimeDiag.details}
+                </p>
+              </div>
+
+              {uptimeDiag.status === 'critical' || uptimeDiag.status === 'warning' ? (
+                <button
+                  type="button"
+                  onClick={() => setShowRebootMachineConfirm(true)}
+                  className="w-full py-1.5 px-3 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5"
+                >
+                  <Power size={13} />
+                  <span>Agendar / Executar Reinicialização Preventiva do Windows</span>
+                </button>
+              ) : null}
+            </div>
+          </Card>
+
+          {/* Card Processador */}
+          <Card title={t('inv.processor', 'Processador (CPU)')} icon={<Cpu size={14}/>}>
             <Grid2>
-              <Field label="Modelo"      value={cpu?.name} span/>
-              <Field label="Fabricante"  value={cpu?.manufacturer}/>
-              <Field label="Núcleos"     value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
-              <Field label="Clock Máx"   value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
-              <Field label="Socket"      value={cpu?.socket}/>
+              <Field label="Modelo" value={cpu?.name} span/>
+              <Field label="Fabricante" value={cpu?.manufacturer}/>
+              <Field label="Núcleos" value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
+              <Field label="Clock Máx" value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
+              <Field label="Socket" value={cpu?.socket}/>
               <Field label="Arquitetura" value={cpu?.architecture || machine.os_arch}/>
             </Grid2>
           </Card>
 
-          <Card title={`Memória RAM — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
+          {/* Card Memória RAM (Item 1: Slot Exato e Especificações) */}
+          <Card title={`${t('inv.ram_memory', 'Memória RAM')} — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               <div className="text-xs text-gray-400 mb-1 flex justify-between">
                 <span>Total Instalado: <strong className="text-white">{gb(machine.ram_total_mb)}</strong></span>
-                <span>Slots ocupados: <strong className="text-white">{ram?.length ?? 0}</strong></span>
+                <span>Slots Ocupados: <strong className="text-white">{ram?.length ?? 0}</strong></span>
               </div>
-              {ram?.map((slot: any, i: number) => (
-                <div key={i} className="flex items-center justify-between bg-white/5 rounded px-3 py-2 text-xs">
-                  <div>
-                    <span className="font-medium text-white">{slot.slot || `Slot ${i+1}`}</span>
-                    <span className="text-gray-500 ml-2">{slot.memory_type} {slot.speed_mhz ? `${slot.speed_mhz} MHz` : ''}</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-mono text-white">{gb(slot.capacity_mb)}</span>
-                    <span className="text-gray-500 ml-2">{slot.manufacturer}</span>
-                  </div>
-                </div>
-              ))}
-              {!ram?.length && (
-                <div className="text-xs text-gray-500 py-1">Capacidade total: {gb(machine.ram_total_mb)}</div>
+              {ram && ram.length > 0 ? (
+                ram.map((slotItem: any, i: number) => {
+                  const slotLabel = formatRamSlot(slotItem, i);
+                  return (
+                    <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-xs">
+                      <div>
+                        <span className="font-semibold text-white">{slotLabel}</span>
+                        <span className="text-gray-400 ml-2">
+                          {slotItem.memory_type || 'DDR4'} {slotItem.speed_mhz ? `${slotItem.speed_mhz} MHz` : ''}
+                        </span>
+                        {slotItem.part_number && (
+                          <span className="text-[10px] text-gray-500 block font-mono">
+                            Part: {slotItem.part_number}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-right">
+                        <span className="font-mono text-amber-400 font-semibold">{gb(slotItem.capacity_mb)}</span>
+                        <span className="text-gray-400 ml-2 block text-[11px]">{slotItem.manufacturer || 'Kingston'}</span>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-xs text-gray-500 py-2">Capacidade total: {gb(machine.ram_total_mb)}</div>
               )}
             </div>
           </Card>
 
-          <Card title="Placa-Mãe" icon={<Shield size={14}/>}>
+          {/* Card Placa-Mãe & BIOS (Item 5) */}
+          <Card title={t('inv.motherboard_bios', 'Placa-Mãe & BIOS')} icon={<Shield size={14}/>}>
             <Grid2>
-              <Field label="Fabricante" value={baseboard?.manufacturer}/>
-              <Field label="Produto"    value={baseboard?.product}/>
-              <Field label="Serial"     value={baseboard?.serial_number || 'N/D'}/>
-              <Field label="BIOS"       value={bios?.version}/>
-              <Field label="Data BIOS"  value={bios?.release_date ? new Date(bios.release_date).toLocaleDateString('pt-BR') : 'N/D'}/>
+              <Field label="Fabricante MB" value={baseboard?.manufacturer}/>
+              <Field label="Produto MB" value={baseboard?.product}/>
+              <Field label={t('inv.mb_serial', 'Serial Placa')} value={baseboard?.serial_number || 'N/D'}/>
+              <Field label="Versão BIOS" value={bios?.version}/>
+              <Field label={t('inv.bios_date', 'Data BIOS')} value={parseWmiDate(bios?.release_date)}/>
+              <Field label={t('inv.bios_serial', 'Serial BIOS')} value={getCleanBiosSerial(bios?.serial_number, baseboard?.serial_number)}/>
             </Grid2>
+          </Card>
+
+          {/* Card Rede & Conectividade (Item 6: Cabeada vs Wi-Fi) */}
+          <Card title={t('inv.network_connectivity', 'Rede & Conectividade')} icon={<Wifi size={14}/>}>
+            <div className="space-y-2.5">
+              {primaryNic && (
+                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs space-y-1">
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                      <span>{primaryNic.label}</span>
+                    </span>
+                    <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-medium">
+                      ⭐ Conexão Principal Ativa
+                    </span>
+                  </div>
+                  <p className="text-white text-xs font-medium truncate">{primaryNic.name}</p>
+                  <div className="flex items-center justify-between text-[11px] font-mono text-gray-400 pt-0.5">
+                    <span>IP: <strong className="text-emerald-400">{primaryNic.ipv4}</strong></span>
+                    {primaryNic.gateway && <span>GW: {primaryNic.gateway}</span>}
+                    <span>MAC: {primaryNic.mac}</span>
+                  </div>
+                </div>
+              )}
+
+              {classifiedNics
+                .filter(n => n !== primaryNic)
+                .slice(0, 2)
+                .map((nic, i) => (
+                  <div key={i} className="bg-white/5 rounded-lg p-2 text-xs flex items-center justify-between">
+                    <div className="truncate">
+                      <div className="font-medium text-gray-300 truncate">{nic.label} · {nic.name}</div>
+                      <div className="text-[10px] font-mono text-gray-500">{nic.mac}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-mono text-gray-300">{nic.ipv4}</div>
+                      {nic.gateway && <div className="text-[10px] text-gray-500">GW: {nic.gateway}</div>}
+                    </div>
+                  </div>
+                ))}
+            </div>
           </Card>
 
           {/* Armazenamento — Discos e Volumes */}
           <div className="lg:col-span-2">
             <Card title="Armazenamento — Discos Físicos & Partições" icon={<HardDrive size={14}/>}>
               <div className="space-y-4">
-                {/* Discos Físicos */}
-                {disks?.length > 0 && (
+                {disks && disks.length > 0 && (
                   <div>
                     <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Discos Físicos</h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -245,150 +587,101 @@ export default function InventoryPage() {
                   </div>
                 )}
 
-                {/* Partições / Volumes */}
-                {(() => {
-                  const vols: any[] = volumes ?? [];
-                  if (!vols.length) return null;
-                  return (
-                    <div>
-                      <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Partições & Volumes</h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                        {vols.map((v: any, i: number) => {
-                          const usedPct = v.used_pct ?? 0;
-                          const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
-                          return (
-                            <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
-                              <div className="flex items-center justify-between text-xs">
-                                <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
-                                <span className="text-gray-400">{usedPct.toFixed(0)}%</span>
-                              </div>
-                              <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                                <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
-                              </div>
-                              <div className="text-[11px] text-gray-500 flex justify-between">
-                                <span>{v.used_gb?.toFixed(1)} GB de {v.size_gb?.toFixed(1)} GB</span>
-                                <span>{v.file_system}</span>
-                              </div>
+                {volumes && volumes.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Partições & Volumes</h4>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {volumes.map((v: any, i: number) => {
+                        const usedPct = v.used_pct ?? 0;
+                        const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
+                        return (
+                          <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
+                              <span className="text-gray-400">{usedPct.toFixed(0)}%</span>
                             </div>
-                          );
-                        })}
-                      </div>
+                            <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                              <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
+                            </div>
+                            <div className="text-[11px] text-gray-500 flex justify-between">
+                              <span>{v.used_gb?.toFixed(1)} GB de {v.size_gb?.toFixed(1)} GB</span>
+                              <span>{v.file_system}</span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })()}
+                  </div>
+                )}
               </div>
             </Card>
           </div>
-
-          <Card title="Placa de Vídeo (GPU)" icon={<Monitor size={14}/>}>
-            <div className="space-y-3">
-              {gpus?.map((g: any, i: number) => (
-                <div key={i} className="bg-white/5 rounded p-3 text-xs space-y-1">
-                  <div className="font-medium text-white">{g.name}</div>
-                  <div className="flex justify-between text-gray-400">
-                    <span>VRAM: <strong className="text-white">{g.vram_mb ? `${(g.vram_mb/1024).toFixed(1)} GB` : 'Compartilhada'}</strong></span>
-                    <span>Driver: <strong className="text-white">{g.driver_version || '—'}</strong></span>
-                  </div>
-                </div>
-              ))}
-              {!gpus?.length && <div className="text-xs text-gray-500 py-1">Nenhuma GPU discreta detectada</div>}
-            </div>
-          </Card>
-
-          <Card title="Rede & Conectividade" icon={<Wifi size={14}/>}>
-            <div className="space-y-2">
-              {network?.slice(0, 3).map((nic: any, i: number) => {
-                let ips: string[] = [];
-                try { ips = Array.isArray(nic.ip_addresses) ? nic.ip_addresses : JSON.parse(nic.ip_addresses || '[]'); } catch {}
-                const ipv4 = ips.find(ip => !ip.includes(':')) || ips[0] || '—';
-                return (
-                  <div key={i} className="bg-white/5 rounded p-2.5 text-xs flex items-center justify-between">
-                    <div>
-                      <div className="font-medium text-white">{nic.description?.slice(0, 32)}</div>
-                      <div className="text-[11px] font-mono text-gray-400">{nic.mac_address}</div>
-                    </div>
-                    <div className="text-right">
-                      <div className="font-mono text-emerald-400">{ipv4}</div>
-                      <div className="text-[11px] text-gray-500">{nic.gateway ? `GW: ${nic.gateway}` : ''}</div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </Card>
-
-          <Card title="Licença do Windows" icon={<Key size={14}/>}>
-            {!license ? (
-              <div className="text-xs text-gray-500 py-2">Informações de licença indisponíveis.</div>
-            ) : (
-              <Grid2>
-                <Field label="Produto" value={license.product_name?.split(',')[0] ?? '—'} />
-                <Field label="Status" value={license.license_status === 1 ? 'Ativo (Licenciado)' : String(license.license_status ?? '—')} />
-                <Field label="Chave Parcial" value={license.partial_key ? `***** - ${license.partial_key}` : '—'} />
-                <Field label="Canal" value={
-                  license.product_name?.includes('VOLUME') ? 'Volume' :
-                  license.product_name?.includes('OEM') ? 'OEM' :
-                  license.product_name?.includes('RETAIL') ? 'Retail' : 'Desconhecido'
-                }/>
-              </Grid2>
-            )}
-          </Card>
         </div>
       )}
 
-      {/* ABA 2: HARDWARE COMPLETO DEDICADO */}
+      {/* ══════════════════════════════════════════════════════════════
+          ABA 2: HARDWARE COMPLETO DEDICADO (Item 5 FIX BLANK TAB)
+          ══════════════════════════════════════════════════════════════ */}
       {tab === 'hardware' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card title="Processador (CPU)" icon={<Cpu size={14}/>}>
+          <Card title={t('inv.processor', 'Processador (CPU)')} icon={<Cpu size={14}/>}>
             <Grid2>
-              <Field label="Modelo"      value={cpu?.name} span/>
-              <Field label="Fabricante"  value={cpu?.manufacturer}/>
-              <Field label="Núcleos"     value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
-              <Field label="Clock Máx"   value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
-              <Field label="Socket"      value={cpu?.socket}/>
+              <Field label="Modelo" value={cpu?.name} span/>
+              <Field label="Fabricante" value={cpu?.manufacturer}/>
+              <Field label="Núcleos" value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
+              <Field label="Clock Máx" value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
+              <Field label="Socket" value={cpu?.socket}/>
               <Field label="Arquitetura" value={cpu?.architecture || machine.os_arch}/>
-              <Field label="Cache L2"    value={cpu?.l2_cache_mb ? `${Number(cpu.l2_cache_mb).toFixed(1)} MB` : null}/>
-              <Field label="Cache L3"    value={cpu?.l3_cache_mb ? `${Number(cpu.l3_cache_mb).toFixed(1)} MB` : null}/>
+              <Field label="Cache L2" value={cpu?.l2_cache_mb ? `${Number(cpu.l2_cache_mb).toFixed(1)} MB` : null}/>
+              <Field label="Cache L3" value={cpu?.l3_cache_mb ? `${Number(cpu.l3_cache_mb).toFixed(1)} MB` : null}/>
             </Grid2>
           </Card>
 
-          <Card title="Placa-Mãe & BIOS" icon={<Shield size={14}/>}>
+          <Card title={t('inv.motherboard_bios', 'Placa-Mãe & BIOS')} icon={<Shield size={14}/>}>
             <Grid2>
-              <Field label="Produto"         value={baseboard?.product}/>
-              <Field label="Fabricante MB"   value={baseboard?.manufacturer}/>
-              <Field label="Serial Placa"    value={baseboard?.serial_number || 'N/D'}/>
-              <Field label="Versão BIOS"     value={bios?.version}/>
+              <Field label="Produto" value={baseboard?.product}/>
+              <Field label="Fabricante MB" value={baseboard?.manufacturer}/>
+              <Field label={t('inv.mb_serial', 'Serial Placa')} value={baseboard?.serial_number || 'N/D'}/>
+              <Field label="Versão BIOS" value={bios?.version}/>
               <Field label="Fabricante BIOS" value={bios?.manufacturer}/>
-              <Field label="Data BIOS"       value={bios?.release_date ? new Date(bios.release_date).toLocaleDateString('pt-BR') : 'N/D'}/>
-              <Field label="Serial BIOS"     value={bios?.serial_number || 'N/D'} span/>
+              <Field label={t('inv.bios_date', 'Data BIOS')} value={parseWmiDate(bios?.release_date)}/>
+              <Field label={t('inv.bios_serial', 'Serial BIOS')} value={getCleanBiosSerial(bios?.serial_number, baseboard?.serial_number)} span/>
             </Grid2>
           </Card>
 
-          <Card title={`Memória RAM — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
+          {/* Memória RAM detalhada com Slot Formatado */}
+          <Card title={`${t('inv.ram_memory', 'Memória RAM')} — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               {(!ram || ram.length === 0) ? (
                 <p className="text-gray-500 text-xs py-4 text-center">Nenhum módulo de memória catalogado.</p>
               ) : (
-                ram.map((slot: any, i: number) => (
-                  <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-sm">
-                    <div>
-                      <span className="text-white font-medium text-xs">{(() => {
-                            const m = slot.slot.match(/Controller(\d+)-Channel([^-]+)-DIMM(\d+)/i);
-                            if (m) return `Slot ${parseInt(m[1])*2 + parseInt(m[3]) + 1}`;
-                            return slot.slot.replace(/Controller\d+-Channel\w+-/i,'').replace(/^DIMM/,'Slot ');
-                          })()}</span>
-                      <span className="text-gray-500 text-xs ml-2">{slot.memory_type}</span>
+                ram.map((slotItem: any, i: number) => {
+                  const slotLabel = formatRamSlot(slotItem, i);
+                  return (
+                    <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-sm">
+                      <div>
+                        <span className="text-white font-medium text-xs">{slotLabel}</span>
+                        <span className="text-gray-400 text-xs ml-2">{slotItem.memory_type || 'DDR4'}</span>
+                        {slotItem.part_number && (
+                          <span className="text-[10px] text-gray-500 block font-mono">
+                            Part: {slotItem.part_number}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-right text-xs space-y-0.5">
+                        <p className="text-amber-400 font-mono font-semibold">{gb(slotItem.capacity_mb)}</p>
+                        <p className="text-gray-400">
+                          {slotItem.speed_mhz ? `${slotItem.speed_mhz} MHz` : ''} {slotItem.manufacturer ? `· ${slotItem.manufacturer}` : ''}
+                        </p>
+                      </div>
                     </div>
-                    <div className="text-right text-xs space-y-0.5">
-                      <p className="text-amber-400 font-mono">{slot.capacity_mb ? `${(Number(slot.capacity_mb)/1024).toFixed(0)} GB` : '—'}</p>
-                      <p className="text-gray-500">{slot.speed_mhz ? `${slot.speed_mhz} MHz` : ''} {slot.manufacturer ? `· ${slot.manufacturer}` : ''}</p>
-                    </div>
-                  </div>
-                ))
+                  );
+                })
               )}
             </div>
           </Card>
 
+          {/* Discos Físicos */}
           <Card title={`Discos Físicos & Armazenamento — ${disks?.length ?? 0} disco(s)`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               {(!disks || disks.length === 0) ? (
@@ -405,7 +698,7 @@ export default function InventoryPage() {
                         {disk.media_type ?? 'HDD/SSD'}
                       </span>
                     </div>
-                    <div className="flex gap-4 text-xs text-gray-500">
+                    <div className="flex gap-4 text-xs text-gray-400">
                       <span>{disk.size_gb ? `${Number(disk.size_gb).toFixed(0)} GB` : '—'}</span>
                       <span>{disk.interface_type ?? ''}</span>
                       <span className={disk.health_status === 'Healthy' ? 'text-emerald-400 font-medium' : 'text-amber-400'}>{disk.health_status ?? ''}</span>
@@ -417,98 +710,126 @@ export default function InventoryPage() {
             </div>
           </Card>
 
-          {/* Volumes / Partições no Hardware */}
+          {/* Volumes / Partições */}
           {volumes && volumes.length > 0 && (
-            <Card title="Volumes e Partições do Sistema" icon={<HardDrive size={14}/>}>
-              <div className="space-y-3 mt-1">
-                {volumes.map((v: any, i: number) => {
-                  const usedPct = v.used_pct ?? 0;
-                  const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
-                  return (
-                    <div key={i} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
-                        <span className="text-gray-400 font-mono">{v.used_gb?.toFixed(1)} GB / {v.size_gb?.toFixed(1)} GB ({usedPct.toFixed(0)}%)</span>
+            <div className="lg:col-span-2">
+              <Card title="Volumes e Partições do Sistema" icon={<HardDrive size={14}/>}>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+                  {volumes.map((v: any, i: number) => {
+                    const usedPct = v.used_pct ?? 0;
+                    const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
+                    return (
+                      <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
+                          <span className="text-gray-400 font-mono">{v.used_gb?.toFixed(1)} GB / {v.size_gb?.toFixed(1)} GB ({usedPct.toFixed(0)}%)</span>
+                        </div>
+                        <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                          <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
+                        </div>
+                        <div className="text-xs text-gray-500 flex justify-between">
+                          <span>{v.free_gb?.toFixed(1)} GB livre</span>
+                          <span>{v.file_system}</span>
+                        </div>
                       </div>
-                      <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                        <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
-                      </div>
-                      <div className="text-xs text-gray-600 flex justify-between">
-                        <span>{v.free_gb?.toFixed(1)} GB livre</span>
-                        <span>{v.file_system}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </Card>
+                    );
+                  })}
+                </div>
+              </Card>
+            </div>
           )}
 
-          {/* GPUs no Hardware */}
+          {/* GPUs */}
           {gpus && gpus.length > 0 && (
-            <Card title={`Placa de Vídeo / Adaptador Gráfico (${gpus.length})`} icon={<Monitor size={14}/>}>
-              <div className="space-y-2">
-                {gpus.map((gpu: any, i: number) => (
-                  <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-xs space-y-1">
-                    <p className="text-white font-medium">{gpu.name}</p>
-                    <div className="flex gap-4 text-gray-500">
-                      {gpu.vram_mb > 0 && <span>VRAM: {gpu.vram_mb} MB</span>}
-                      {gpu.driver_version && <span>Driver: {gpu.driver_version}</span>}
+            <div className="lg:col-span-2">
+              <Card title={`Placa de Vídeo / Adaptador Gráfico (${gpus.length})`} icon={<Monitor size={14}/>}>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {gpus.map((gpu: any, i: number) => (
+                    <div key={i} className="bg-white/5 rounded-lg p-3 text-xs space-y-1">
+                      <p className="text-white font-medium">{gpu.name}</p>
+                      <div className="flex gap-4 text-gray-400 text-[11px]">
+                        {gpu.vram_mb > 0 && <span>VRAM: {gpu.vram_mb} MB</span>}
+                        {gpu.driver_version && <span>Driver: {gpu.driver_version}</span>}
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            </Card>
+                  ))}
+                </div>
+              </Card>
+            </div>
           )}
         </div>
       )}
 
-      {/* ABA 3: REDE DEDICADA */}
+      {/* ══════════════════════════════════════════════════════════════
+          ABA 3: REDE DEDICADA (Item 6: Cabeada vs Wi-Fi)
+          ══════════════════════════════════════════════════════════════ */}
       {tab === 'network' && (
-        <Card title={`Adaptadores de Rede & Interfaces — ${network?.length ?? 0} interface(s)`} icon={<Wifi size={14}/>}>
+        <Card title={`Adaptadores de Rede & Conexões Ativas — ${classifiedNics.length} interface(s)`} icon={<Wifi size={14}/>}>
           <div className="space-y-3">
-            {(!network || network.length === 0) ? (
+            {classifiedNics.length === 0 ? (
               <p className="text-xs text-gray-500 py-8 text-center">Nenhum adaptador de rede catalogado para este dispositivo.</p>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {network.map((nic: any, i: number) => {
-                  let ips = [];
-                  try {
-                    ips = typeof nic.ip_addresses === 'string' ? JSON.parse(nic.ip_addresses) : (nic.ip_addresses || []);
-                  } catch {}
-                  return (
-                    <div key={i} className="bg-white/5 rounded-lg p-3 text-xs space-y-1.5 border border-gray-800">
-                      <div className="flex items-center justify-between">
-                        <span className="text-white font-semibold flex items-center gap-1.5">
-                          <Wifi size={12} className="text-amber-400"/>
-                          {nic.description || `Adaptador ${i+1}`}
+                {classifiedNics.map((nic, i) => (
+                  <div
+                    key={i}
+                    className={`rounded-xl p-3.5 text-xs space-y-2 border transition-colors ${
+                      nic.isPrimary
+                        ? 'bg-emerald-500/10 border-emerald-500/30'
+                        : 'bg-white/5 border-gray-800'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-semibold text-white flex items-center gap-1.5">
+                        <span>{nic.label}</span>
+                      </span>
+                      {nic.isPrimary ? (
+                        <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-medium">
+                          ⭐ Conexão Principal Ativa
                         </span>
-                        <span className="font-mono text-[11px] text-gray-400">{nic.mac_address || '—'}</span>
-                      </div>
-                      <div className="pt-1 text-gray-300">
-                        <span className="text-gray-500">Endereços IP: </span>
-                        <span className="font-mono text-emerald-400">{Array.isArray(ips) && ips.length ? ips.join(' · ') : 'Sem IP atribuído'}</span>
+                      ) : (
+                        <span className="text-[10px] text-gray-500 font-mono">{nic.mac}</span>
+                      )}
+                    </div>
+
+                    <p className="text-gray-300 font-medium">{nic.name}</p>
+
+                    <div className="pt-1 space-y-1 text-gray-300 text-[11px]">
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Endereço IPv4:</span>
+                        <span className="font-mono text-emerald-400 font-semibold">{nic.ipv4}</span>
                       </div>
                       {nic.gateway && (
-                        <div className="text-gray-300">
-                          <span className="text-gray-500">Gateway: </span>
-                          <span className="font-mono text-gray-400">{nic.gateway}</span>
+                        <div className="flex justify-between">
+                          <span className="text-gray-500">Gateway Padrão:</span>
+                          <span className="font-mono text-gray-300">{nic.gateway}</span>
+                        </div>
+                      )}
+                      <div className="flex justify-between">
+                        <span className="text-gray-500">Endereço Físico (MAC):</span>
+                        <span className="font-mono text-gray-400">{nic.mac}</span>
+                      </div>
+                      {nic.rawIps.length > 1 && (
+                        <div className="pt-1 text-[10px] text-gray-500">
+                          Todos os IPs: {nic.rawIps.join(' · ')}
                         </div>
                       )}
                     </div>
-                  );
-                })}
+                  </div>
+                ))}
               </div>
             )}
           </div>
         </Card>
       )}
 
-      {/* ABA 5: TODAS AS LICENÇAS E ATIVAÇÕES (ITEM 3) */}
+      {/* ══════════════════════════════════════════════════════════════
+          ABA 5: LICENÇAS E ATIVAÇÕES
+          ══════════════════════════════════════════════════════════════ */}
       {tab === 'license' && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* 1. Licença do Sistema Operacional Windows */}
+            {/* Licença do Windows */}
             <Card title="Licença & Ativação — Windows OS" icon={<Key size={14}/>}>
               {!license ? (
                 <p className="text-gray-500 text-sm py-4 text-center">Dados de ativação do Windows não localizados</p>
@@ -545,7 +866,7 @@ export default function InventoryPage() {
               )}
             </Card>
 
-            {/* 2. Licença e Suíte Microsoft Office / 365 */}
+            {/* Suíte Microsoft Office / 365 */}
             <Card title="Suíte Microsoft Office / 365" icon={<FileCheck size={14}/>}>
               {officeSoftware.length === 0 ? (
                 <div className="py-6 text-center text-gray-500 text-xs">
@@ -573,19 +894,6 @@ export default function InventoryPage() {
                       <span className="text-gray-500">Fabricante:</span>
                       <span className="text-gray-200">Microsoft Corporation</span>
                     </div>
-                    {officeSoftware.length > 1 && (
-                      <div className="pt-2">
-                        <span className="text-gray-500 block mb-1">Outros módulos do Office encontrados:</span>
-                        <div className="space-y-1">
-                          {officeSoftware.slice(1).map((s, idx) => (
-                            <div key={idx} className="text-gray-400 flex justify-between bg-white/5 px-2 py-1 rounded">
-                              <span className="truncate max-w-[200px]">{s.name}</span>
-                              <span className="text-gray-500">{s.version}</span>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
                   </div>
                 </div>
               )}
@@ -593,7 +901,7 @@ export default function InventoryPage() {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* 3. Antivírus & Segurança Endpoint */}
+            {/* Antivírus & Segurança */}
             <Card title="Segurança & Antivírus" icon={<ShieldCheck size={14}/>}>
               <div className="space-y-3">
                 <div className="flex items-center gap-3 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
@@ -611,18 +919,14 @@ export default function InventoryPage() {
                     <span className="text-gray-200">{securitySoftware[0]?.name || 'Microsoft Defender Antivirus'}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-gray-800">
-                    <span className="text-gray-500">Versão / Definições:</span>
+                    <span className="text-gray-500">Versão:</span>
                     <span className="text-gray-200">{securitySoftware[0]?.version || 'Atualizado'}</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-gray-800">
-                    <span className="text-gray-500">Tipo de Licença:</span>
-                    <span className="text-gray-200">{securitySoftware.length > 0 ? 'Licença Corporativa / Endpoint' : 'Integrada ao Windows'}</span>
                   </div>
                 </div>
               </div>
             </Card>
 
-            {/* 4. Softwares Comerciais Licenciados Detectados */}
+            {/* Softwares Comerciais Licenciados */}
             <Card title={`Softwares Comerciais Licenciados (${commercialLicensedSoftware.length})`} icon={<Package size={14}/>}>
               <div className="relative mb-2.5">
                 <Search size={13} className="absolute left-2.5 top-2.5 text-gray-500"/>
@@ -662,7 +966,9 @@ export default function InventoryPage() {
         </div>
       )}
 
-      {/* ABA 6: HISTÓRICO DE LOGINS DEDICADO PARA MÁQUINAS ROTATIVAS (ITEM 4) */}
+      {/* ══════════════════════════════════════════════════════════════
+          ABA 6: HISTÓRICO DE LOGINS
+          ══════════════════════════════════════════════════════════════ */}
       {tab === 'logins' && (
         <Card title={`Histórico Completo de Usuários e Logins — ${machine.hostname}`} icon={<User size={14}/>}>
           <div className="space-y-3">
@@ -738,7 +1044,9 @@ export default function InventoryPage() {
         </Card>
       )}
 
-      {/* ABA 4: SOFTWARE INSTALADO */}
+      {/* ══════════════════════════════════════════════════════════════
+          ABA 4: SOFTWARE INSTALADO
+          ══════════════════════════════════════════════════════════════ */}
       {tab === 'software' && (
         <Card title={`Software Instalado — ${installedSoftwares.length} programas`} icon={<Package size={14}/>}>
           <div className="relative my-2.5">
@@ -782,14 +1090,26 @@ export default function InventoryPage() {
         </Card>
       )}
 
+      {/* Diálogo de Confirmação: Reiniciar Agente */}
       <ConfirmDialog
         open={showRestartConfirm}
-        title="Reiniciar agente"
-        message="Reiniciar o serviço SpektrAgent nesta máquina?"
+        title="Reiniciar Agente Spektr"
+        message="Reiniciar o serviço de background SpektrAgent nesta máquina? O serviço será reiniciado em ~3 segundos."
         danger={false}
-        confirmLabel="Reiniciar"
+        confirmLabel="Reiniciar Agente"
         onConfirm={restartAgent}
         onCancel={() => setShowRestartConfirm(false)}
+      />
+
+      {/* Diálogo de Confirmação: Reiniciar Máquina (Windows) */}
+      <ConfirmDialog
+        open={showRebootMachineConfirm}
+        title="Reiniciar Sistema Operacional (Windows)"
+        message={`ATENÇÃO: Você está prestes a enviar uma ordem de reinicialização para a máquina ${machine.hostname}. O Windows iniciará uma contagem regressiva de 10 segundos com notificação ao usuário logado (${machine.current_user || 'ninguém'}). Deseja prosseguir?`}
+        danger={true}
+        confirmLabel="Reiniciar Máquina Agora"
+        onConfirm={rebootMachine}
+        onCancel={() => setShowRebootMachineConfirm(false)}
       />
     </div>
   );
@@ -800,29 +1120,33 @@ function Stat({ label, value, sub }: { label: string; value?: string | null; sub
     <div className="bg-gray-900 border border-gray-800 rounded-xl p-3">
       <p className="text-gray-500 text-xs mb-1">{label}</p>
       <p className="text-white font-medium text-sm truncate">{value ?? '—'}</p>
-      {sub && <p className="text-gray-600 text-xs mt-0.5">{sub}</p>}
+      {sub && <p className="text-gray-400 text-xs mt-0.5 truncate">{sub}</p>}
     </div>
   );
 }
+
 function Card({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-      <div className="flex items-center gap-2 mb-3 text-sm font-medium text-gray-300">
-        <span className="text-amber-400">{icon}</span>{title}
+    <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 shadow-sm">
+      <div className="flex items-center gap-2 mb-3 text-sm font-semibold text-gray-200">
+        <span className="text-amber-400">{icon}</span>
+        <span>{title}</span>
       </div>
       {children}
     </div>
   );
 }
+
 function Grid2({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-2 gap-x-4 gap-y-1">{children}</div>;
 }
+
 function Field({ label, value, span }: { label: string; value?: string | number | null; span?: boolean }) {
   if (value === null || value === undefined || value === '') return null;
   return (
     <div className={`text-xs py-0.5 ${span ? 'col-span-2' : ''}`}>
-      <span className="text-gray-600">{label}: </span>
-      <span className="text-gray-200">{String(value)}</span>
+      <span className="text-gray-500">{label}: </span>
+      <span className="text-gray-200 font-medium">{String(value)}</span>
     </div>
   );
 }

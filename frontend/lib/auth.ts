@@ -1,5 +1,16 @@
 // frontend/lib/auth.ts
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+
+export function getApiBase(): string {
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname;
+    if (host.includes('objetivaatacadista.com.br')) {
+      return 'https://apispektr.objetivaatacadista.com.br';
+    }
+  }
+  return process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+}
+
+const API = getApiBase();
 
 export function getToken(): string | null {
   if (typeof window === 'undefined') return null;
@@ -31,7 +42,15 @@ export function authHeaders(extra: Record<string, string> = {}, hasBody = false)
 
 export async function authFetch(path: string, opts: RequestInit = {}): Promise<Response> {
   const token = getToken();
-  const url = path.startsWith('http') ? path : `${API}${path}`;
+  const apiBase = getApiBase();
+  let url = path;
+
+  if (!path.startsWith('http')) {
+    url = `${apiBase}${path.startsWith('/') ? '' : '/'}${path}`;
+  } else if (path.includes('localhost:3001') && typeof window !== 'undefined' && window.location.hostname.includes('objetivaatacadista.com.br')) {
+    url = path.replace('http://localhost:3001', 'https://apispektr.objetivaatacadista.com.br');
+  }
+
   const res = await fetch(url, {
     ...opts,
     headers: {

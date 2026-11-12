@@ -78,6 +78,7 @@ var (
 	procGetDiskFreeSpaceExW          = modKernel32.NewProc("GetDiskFreeSpaceExW")
 	procGetVolumeInformationW        = modKernel32.NewProc("GetVolumeInformationW")
 	procCreateToolhelp32Snapshot     = modKernel32.NewProc("CreateToolhelp32Snapshot")
+	procGetTickCount64               = modKernel32.NewProc("GetTickCount64")
 	procProcess32FirstW              = modKernel32.NewProc("Process32FirstW")
 	procProcess32NextW               = modKernel32.NewProc("Process32NextW")
 	procProcessIdToSessionId         = modKernel32.NewProc("ProcessIdToSessionId")
@@ -119,6 +120,14 @@ var (
 	procSetProcessDpiAwarenessCtx    = modUser32.NewProc("SetProcessDpiAwarenessContext")
 	procSetProcessDPIAware           = modUser32.NewProc("SetProcessDPIAware")
 )
+
+func getSystemUptimeHours() float64 {
+	r, _, _ := procGetTickCount64.Call()
+	if r == 0 {
+		return 0
+	}
+	return float64(r) / (1000.0 * 3600.0)
+}
 
 const (
 	CF_UNICODETEXT           = 13
@@ -2458,6 +2467,7 @@ type Telemetry struct {
 	AgentVersion    string             `json:"agent_version"`
 	CurrentUser     string             `json:"current_user"`
 	Timestamp       time.Time          `json:"timestamp"`
+	UptimeHours     float64            `json:"uptime_hours"`
 	CPUUsagePct     float64            `json:"cpu_usage_pct"`
 	RAMUsagePct     float64            `json:"ram_usage_pct"`
 	RAMTotalMB      uint64             `json:"ram_total_mb"`
@@ -3438,7 +3448,13 @@ func wmiQueryTimeout(timeout time.Duration, query string, dst interface{}) error
 }
 
 func collectTelemetry(machineID string) Telemetry {
-	tel := Telemetry{MachineID: machineID, AgentVersion: AgentVersion, Timestamp: time.Now().UTC(), DiskVolumes: make(map[string]float64)}
+	tel := Telemetry{
+		MachineID:    machineID,
+		AgentVersion: AgentVersion,
+		Timestamp:    time.Now().UTC(),
+		UptimeHours:  getSystemUptimeHours(),
+		DiskVolumes:  make(map[string]float64),
+	}
 	var procs []Win32_PerfFormattedData_PerfOS_Processor
 	if wmiQueryTimeout(5*time.Second, `SELECT Name,PercentProcessorTime FROM Win32_PerfFormattedData_PerfOS_Processor WHERE Name='_Total'`, &procs) == nil && len(procs) > 0 {
 		tel.CPUUsagePct = float64(procs[0].PercentProcessorTime)
@@ -3755,7 +3771,7 @@ func isPrivilegedCommand(t string) bool {
 	switch t {
 	case "block_usb", "unblock_usb", "remote_command", "remote_shell_request",
 		"remote_shell_end", "deploy", "run_script", "install_patches",
-		"kill_process", "restart_service", "set_resilience_rules", "apply_policy":
+		"kill_process", "restart_service", "reboot_machine", "set_resilience_rules", "apply_policy":
 		return true
 	default:
 		return false
@@ -4037,6 +4053,12 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 		case "restart_service":
 			// Spawna processo filho detachado — terminal não perde conexão
 			go a.restartServiceDetached()
+
+		case "reboot_machine":
+			go func() {
+				log.Printf("[REBOOT] Reinicialização do sistema solicitada pelo administrador via Spektr RMM")
+				execTimeout(10*time.Second, "shutdown.exe", "/r", "/t", "10", "/c", "Reinicializacao preventiva solicitada pelo administrador via Spektr RMM")
+			}()
 
 		case "apply_policy":
 			var pp struct {

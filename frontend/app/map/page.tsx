@@ -67,18 +67,28 @@ export default function MapPage() {
         }
       } catch {}
 
-      // 2. Fallback Nominatim OSM Brasil
+      // 2. Fallback Nominatim OSM Brasil com tentativas progressivas
       if (foundLat === null) {
-        try {
-          const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&countrycodes=br&limit=1`);
-          if (r2.ok) {
-            const d2 = await r2.json();
-            if (d2 && d2.length > 0) {
-              foundLat = parseFloat(d2[0].lat);
-              foundLon = parseFloat(d2[0].lon);
+        const queryCandidates = [
+          manualAddr.trim(),
+          manualAddr.replace(/lote[s]?\s*[\d\w\/-]+/gi, '').replace(/conjunto\s*[\d\w-]+/gi, '').trim(),
+          manualAddr.split(/[,-]/)[0].trim() + ', Brasília, DF',
+        ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+
+        for (const candidate of queryCandidates) {
+          try {
+            const enc = encodeURIComponent(candidate);
+            const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${enc}&countrycodes=br&limit=1`);
+            if (r2.ok) {
+              const d2 = await r2.json();
+              if (d2 && d2.length > 0) {
+                foundLat = parseFloat(d2[0].lat);
+                foundLon = parseFloat(d2[0].lon);
+                break;
+              }
             }
-          }
-        } catch {}
+          } catch {}
+        }
       }
 
       if (foundLat !== null && foundLon !== null && !isNaN(foundLat) && !isNaN(foundLon)) {
@@ -107,7 +117,7 @@ export default function MapPage() {
     }
     setSavingCoord(true);
     try {
-      const res = await authFetch(`${API}/api/machines/${machineId}/location`, {
+      const res = await authFetch(`/api/machines/${machineId}/location`, {
         method: 'PATCH',
         body: JSON.stringify({ latitude: lat, longitude: lng }),
       });
@@ -118,6 +128,8 @@ export default function MapPage() {
       }
       setShowManualCoord(false);
       await fetchLocations();
+      setCenter([lng, lat]);
+      setZoom(15);
       alert('Coordenadas salvas com sucesso!');
     } catch (err: any) {
       alert(`Erro ao salvar coordenadas: ${err?.message || err}`);
@@ -129,7 +141,7 @@ export default function MapPage() {
   const fetchLocations = useCallback(async () => {
     setLoading(true);
     try {
-      const res  = await authFetch(`${API}/api/machines/locations`);
+      const res  = await authFetch(`/api/machines/locations`);
       const data = await res.json();
       const locs: MachineLocation[] = Array.isArray(data) ? data : [];
       setLocations(locs);
@@ -164,7 +176,7 @@ export default function MapPage() {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          await authFetch(`${API}/api/machines/${machineId}/location`, {
+          await authFetch(`/api/machines/${machineId}/location`, {
             method: 'PATCH',
             body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
           });
