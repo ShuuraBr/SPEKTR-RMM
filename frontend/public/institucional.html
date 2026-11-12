@@ -545,18 +545,185 @@ footer {
 .footer-links a { color: var(--muted); text-decoration: none; transition: color 0.2s; }
 .footer-links a:hover { color: #fff; }
 
-/* ── RESPONSIVE ── */
-@media (max-width: 1024px) {
-  .plans-grid { grid-template-columns: repeat(2, 1fr); }
-  .features-grid { grid-template-columns: repeat(2, 1fr); }
+/* ── HAMBURGER & MOBILE DRAWER ── */
+.nav-toggle {
+  display: none;
+  background: rgba(7, 15, 40, 0.85);
+  border: 1.5px solid rgba(245, 158, 11, 0.4);
+  border-radius: 8px;
+  width: 42px;
+  height: 42px;
+  padding: 10px 8px;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  z-index: 101;
+  transition: all 0.25s ease;
 }
-@media (max-width: 768px) {
-  .hero { padding: 110px 0 60px; }
-  .hero h1 { font-size: 32px; line-height: 1.2; }
-  .plans-grid { grid-template-columns: 1fr; }
-  .features-grid { grid-template-columns: 1fr; }
+.nav-toggle:hover {
+  border-color: var(--amber-light);
+  box-shadow: 0 0 12px var(--amber-glow);
+}
+.nav-toggle span {
+  display: block;
+  width: 22px;
+  height: 2px;
+  background: var(--amber-solid);
+  border-radius: 2px;
+  transition: all 0.3s ease;
+}
+.nav-toggle.open span:nth-child(1) {
+  transform: translateY(7px) rotate(45deg);
+}
+.nav-toggle.open span:nth-child(2) {
+  opacity: 0;
+}
+.nav-toggle.open span:nth-child(3) {
+  transform: translateY(-7px) rotate(-45deg);
+}
+
+.mobile-menu-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 98;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.mobile-menu-overlay.active {
+  display: block;
+  opacity: 1;
+}
+
+.mobile-menu {
+  position: fixed;
+  top: 74px;
+  left: 0;
+  right: 0;
+  background: rgba(2, 6, 20, 0.98);
+  border-bottom: 1.5px solid rgba(245, 158, 11, 0.4);
+  box-shadow: 0 25px 60px rgba(0, 0, 0, 0.9);
+  padding: 24px 20px 30px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  z-index: 99;
+  transform: translateY(-120%);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+  max-height: calc(100vh - 74px);
+  overflow-y: auto;
+}
+.mobile-menu.open {
+  transform: translateY(0);
+}
+.mobile-nav-links {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 16px;
+}
+.mobile-nav-links a {
+  color: #F2F5FF;
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 10px 14px;
+  border-radius: 8px;
+  transition: all 0.2s;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.mobile-nav-links a:hover {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--amber-light);
+}
+.mobile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.mobile-actions .lang-selector-box {
+  width: 100%;
+}
+.mobile-actions .lang-select {
+  width: 100%;
+  padding: 12px 36px 12px 14px;
+}
+.mobile-actions .nav-cta {
+  width: 100%;
+  text-align: center;
+  padding: 13px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+
+/* ── RESPONSIVE ADAPTATIONS (DESKTOP, TABLET, MOBILE) ── */
+@media (max-width: 1024px) {
+  .plans-grid { grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .features-grid { grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .hero-content-wide { max-width: 100%; }
+}
+
+@media (max-width: 900px) {
+  .nav-inner { padding: 0 16px; height: 68px; }
+  .mobile-menu { top: 68px; max-height: calc(100vh - 68px); }
   .nav-links { display: none; }
-  .footer-inner { flex-direction: column; text-align: center; }
+  .nav-actions { display: none; }
+  .nav-toggle { display: flex; }
+}
+
+@media (max-width: 768px) {
+  .hero { padding: 105px 0 50px; min-height: auto; }
+  .hero h1 { font-size: clamp(28px, 6.5vw, 42px); line-height: 1.25; margin-bottom: 16px; }
+  .hero-sub { font-size: 15px; line-height: 1.6; margin-bottom: 24px; padding: 0 4px; }
+  .hero-badge { font-size: 11px; padding: 5px 14px; margin-bottom: 20px; }
+  .btn-download-desktop { width: 100%; max-width: 380px; justify-content: center; font-size: 15px; padding: 14px 20px; }
+  .download-subtext { flex-wrap: wrap; justify-content: center; text-align: center; font-size: 12px; }
+  
+  .dashboard-mock { border-radius: 12px; }
+  .mock-body { padding: 14px; }
+  .mock-stat-val { font-size: 20px; }
+  .mock-stat-lbl { font-size: 10px; }
+  .mock-row { font-size: 11px; gap: 6px; }
+
+  .section { padding: 60px 0; }
+  .section-title { font-size: clamp(24px, 5.5vw, 36px); }
+  .section-sub { font-size: 14px; margin-bottom: 32px; }
+
+  .plans-grid { grid-template-columns: 1fr; max-width: 440px; margin: 0 auto; gap: 20px; }
+  .plan-card { padding: 24px 18px; }
+  .features-grid { grid-template-columns: 1fr; gap: 16px; }
+  .feature-card { padding: 22px 18px; }
+
+  .faq-section { padding: 60px 0; }
+  .faq-item { padding: 16px; margin-bottom: 10px; }
+  .faq-q { font-size: 14px; }
+  .faq-a { font-size: 13px; }
+
+  .cta-section { padding: 60px 0; }
+  .cta-section h2 { font-size: clamp(26px, 6vw, 40px); }
+  .cta-section p { font-size: 15px; margin-bottom: 24px; }
+  .cta-actions { flex-direction: column; align-items: center; width: 100%; }
+  .cta-actions .btn-download-desktop, .cta-actions .plan-cta { width: 100%; max-width: 380px; text-align: center; }
+
+  .footer-inner { flex-direction: column; text-align: center; gap: 20px; }
+  .footer-links { flex-direction: column; gap: 12px; }
+}
+
+@media (max-width: 480px) {
+  .container { padding: 0 16px; }
+  .logo { font-size: 19px; }
+  .logo span { font-size: 9px; padding: 2px 6px; }
+  .mock-stats { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .mock-stat { padding: 8px 4px; }
+  .mock-stat-val { font-size: 18px; }
+  .plan-price .amount { font-size: 28px; }
 }
 </style>
 </head>
@@ -588,8 +755,37 @@ footer {
       <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta ghost" data-i18n="navContact">Falar com especialista</a>
       <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary" data-i18n="navLogin">Acessar Plataforma</a>
     </div>
+
+    <!-- Mobile Hamburger Toggle -->
+    <button class="nav-toggle" id="navToggle" aria-label="Abrir menu de navegação" type="button">
+      <span></span>
+      <span></span>
+      <span></span>
+    </button>
   </div>
 </nav>
+
+<!-- Mobile Navigation Drawer & Overlay -->
+<div class="mobile-menu-overlay" id="mobileOverlay"></div>
+<div class="mobile-menu" id="mobileMenu">
+  <div class="mobile-nav-links">
+    <a href="#features" data-i18n="navFeatures"><span>⚡</span> Funcionalidades</a>
+    <a href="#plans" data-i18n="navPlans"><span>📦</span> Planos e Preços</a>
+    <a href="#faq" data-i18n="navFaq"><span>❓</span> Perguntas Frequentes</a>
+  </div>
+  <div class="mobile-actions">
+    <div class="lang-selector-box">
+      <select id="langSelectMobile" aria-label="Idioma" class="lang-select">
+        <option value="pt">🇧🇷 Português (R$)</option>
+        <option value="en">🇺🇸 English ($)</option>
+        <option value="es">🇪🇸 Español (€)</option>
+      </select>
+      <span class="lang-arrow">▼</span>
+    </div>
+    <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta ghost" data-i18n="navContact">Falar com especialista</a>
+    <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary" data-i18n="navLogin">Acessar Plataforma</a>
+  </div>
+</div>
 
 <!-- HERO REDESENHADO: TEXTOS SOLTOS, FULL-WIDTH E BAIXAR APP DESKTOP -->
 <section class="hero">
@@ -1580,11 +1776,16 @@ function applyLanguage(lang) {
   if (langSelect && langSelect.value !== lang) {
     langSelect.value = lang;
   }
+  const langSelectMobile = document.getElementById('langSelectMobile');
+  if (langSelectMobile && langSelectMobile.value !== lang) {
+    langSelectMobile.value = lang;
+  }
 }
 
 // Detecção inteligente e automática por Localidade / Fuso Horário
 (function autoDetectLocale() {
   const langSelect = document.getElementById('langSelect');
+  const langSelectMobile = document.getElementById('langSelectMobile');
   let chosenLang = localStorage.getItem('spektr_site_lang');
 
   if (!chosenLang) {
@@ -1605,9 +1806,49 @@ function applyLanguage(lang) {
     langSelect.value = chosenLang;
     langSelect.addEventListener('change', (e) => applyLanguage(e.target.value));
   }
+  if (langSelectMobile) {
+    langSelectMobile.value = chosenLang;
+    langSelectMobile.addEventListener('change', (e) => applyLanguage(e.target.value));
+  }
 
   applyLanguage(chosenLang);
 })();
+
+// Mobile navigation drawer toggle
+const navToggle = document.getElementById('navToggle');
+const mobileMenu = document.getElementById('mobileMenu');
+const mobileOverlay = document.getElementById('mobileOverlay');
+
+function closeMobileMenu() {
+  if (navToggle) navToggle.classList.remove('open');
+  if (mobileMenu) mobileMenu.classList.remove('open');
+  if (mobileOverlay) mobileOverlay.classList.remove('active');
+  document.body.style.overflow = '';
+}
+
+function openMobileMenu() {
+  if (navToggle) navToggle.classList.add('open');
+  if (mobileMenu) mobileMenu.classList.add('open');
+  if (mobileOverlay) mobileOverlay.classList.add('active');
+  document.body.style.overflow = 'hidden';
+}
+
+if (navToggle) {
+  navToggle.addEventListener('click', () => {
+    const isOpen = mobileMenu && mobileMenu.classList.contains('open');
+    if (isOpen) closeMobileMenu();
+    else openMobileMenu();
+  });
+}
+
+if (mobileOverlay) {
+  mobileOverlay.addEventListener('click', closeMobileMenu);
+}
+
+// Close drawer when any mobile nav link or CTA is clicked
+document.querySelectorAll('#mobileMenu a').forEach(link => {
+  link.addEventListener('click', closeMobileMenu);
+});
 
 // FAQ accordion
 document.querySelectorAll('.faq-item').forEach(item => {

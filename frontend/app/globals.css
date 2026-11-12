@@ -173,6 +173,8 @@ html.light header {
 
 html.light .bg-gray-900,
 html.light .bg-gray-950,
+html.light [class*="bg-gray-900"],
+html.light [class*="bg-gray-950"],
 html.light [class*="bg-[#0a0f1d]"],
 html.light [class*="bg-[#070d1e]"],
 html.light [class*="bg-[#01040f]"],
@@ -185,20 +187,22 @@ html.light [class*="bg-[#0b1329]"] {
 }
 
 html.light .bg-gray-800,
-html.light .bg-gray-800\/50,
-html.light .bg-gray-800\/40,
-html.light .bg-gray-800\/30,
-html.light .bg-gray-800\/20,
+html.light [class*="bg-gray-800"],
 html.light .bg-white\/5,
 html.light .bg-white\/10 {
   background-color: #F8FAFC !important;
   border-color: #E2E8F0 !important;
+  color: #0F172A !important;
 }
 
 html.light .border-gray-800,
-html.light .border-gray-800\/50,
-html.light .border-gray-800\/40,
-html.light .border-gray-700 {
+html.light .border-gray-700,
+html.light [class*="border-gray-800"],
+html.light [class*="border-gray-700"] {
+  border-color: #E2E8F0 !important;
+}
+
+html.light [class*="divide-gray-800"] > * + * {
   border-color: #E2E8F0 !important;
 }
 
@@ -217,7 +221,39 @@ html.light .text-gray-400 {
 }
 
 html.light .text-gray-500 {
+  color: #475569 !important;
+}
+
+html.light .text-gray-600 {
   color: #64748B !important;
+}
+
+/* Accessible High Contrast for Badges & Accents in Light Mode */
+html.light .text-amber-400 {
+  color: #B45309 !important;
+}
+
+html.light .text-emerald-400 {
+  color: #047857 !important;
+}
+
+html.light .text-blue-400 {
+  color: #1D4ED8 !important;
+}
+
+html.light .text-red-400 {
+  color: #B91C1C !important;
+}
+
+html.light .text-purple-400 {
+  color: #6D28D9 !important;
+}
+
+html.light .border-b-2.border-amber-400,
+html.light .border-b-2.border-amber-500 {
+  border-color: #D97706 !important;
+  color: #B45309 !important;
+  font-weight: 700 !important;
 }
 
 html.light select,
@@ -235,6 +271,7 @@ html.light table thead tr {
 html.light table thead th {
   color: #475569 !important;
   border-color: #E2E8F0 !important;
+  font-weight: 600 !important;
 }
 
 html.light table tbody tr {

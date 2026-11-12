@@ -6,7 +6,8 @@ import PlanModal from './PlanModal';
 import {
   Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code,
   BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText,
-  Menu, X, Sun, Moon, ChevronLeft, ChevronRight, RefreshCw
+  Menu, X, Sun, Moon, ChevronLeft, ChevronRight, RefreshCw,
+  HeartPulse, Sliders
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import UpgradeModal from './UpgradeModal';
@@ -24,10 +25,10 @@ const links = [
   { href: '/reports',   labelKey: 'nav.reports',    defaultLabel: 'Relatórios',    icon: BarChart2,   feature: 'reports'    },
   { href: '/audit',     labelKey: 'nav.audit',      defaultLabel: 'Auditoria',     icon: FileText,    feature: 'audit'      },
   { href: '/scripts',   labelKey: 'nav.scripts',    defaultLabel: 'Scripts',       icon: Code,        feature: 'scripts'    },
-  { href: '/patches',   labelKey: 'nav.patches',    defaultLabel: 'Patches',       icon: Shield,      feature: 'patches'    },
+  { href: '/patches',   labelKey: 'nav.patches',    defaultLabel: 'Patches',       icon: RefreshCw,   feature: 'patches'    },
   { href: '/map',       labelKey: 'nav.map',        defaultLabel: 'Mapa',          icon: Globe,       feature: 'map'        },
-  { href: '/processes',  labelKey: 'nav.processes',  defaultLabel: 'Processos',     icon: Activity,    feature: 'processes'  },
-  { href: '/resilience', labelKey: 'nav.resilience', defaultLabel: 'Resiliência',   icon: Shield,      feature: 'resilience' },
+  { href: '/processes',  labelKey: 'nav.processes',  defaultLabel: 'Processos',     icon: Sliders,     feature: 'processes'  },
+  { href: '/resilience', labelKey: 'nav.resilience', defaultLabel: 'Resiliência',   icon: HeartPulse,  feature: 'resilience' },
   { href: '/rdp',        labelKey: 'nav.rdp',        defaultLabel: 'Acesso Remoto', icon: MonitorPlay, feature: 'rdp'        },
   { href: '/settings',  labelKey: 'nav.settings',   defaultLabel: 'Configurações', icon: Settings,    feature: 'machines'   },
 ];
@@ -168,9 +169,12 @@ export default function Sidebar() {
       {/* Mobile top bar */}
       <div className="md:hidden fixed top-0 inset-x-0 z-40 h-14 bg-gray-900 border-b border-gray-800 flex items-center justify-between px-4">
         <div className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+            <Zap size={15} className="text-amber-400 fill-amber-400/20" />
+          </div>
           <span className="text-lg font-black tracking-wider text-white">SPEKTR</span>
           <span className="text-[9px] font-bold tracking-widest uppercase px-1.5 py-0.5 rounded border border-amber-500/40 text-amber-400 bg-amber-500/10">
-            RMM PLATFORM
+            RMM
           </span>
         </div>
         <button onClick={() => setMobileOpen(true)} aria-label="Abrir menu"
@@ -254,6 +258,7 @@ export default function Sidebar() {
             <Link
               key={href}
               href={href}
+              onClick={() => setMobileOpen(false)}
               title={collapsed ? label : undefined}
               className={`flex items-center rounded-lg text-sm transition-colors ${
                 collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2'
@@ -274,6 +279,7 @@ export default function Sidebar() {
           <div className="pt-2 mt-2 border-t border-gray-800">
             <Link
               href="/admin"
+              onClick={() => setMobileOpen(false)}
               title={collapsed ? t('nav.admin_settings', 'Painel Admin') : undefined}
               className={`flex items-center rounded-lg text-sm transition-colors text-amber-500/70 hover:bg-amber-500/10 hover:text-amber-400 ${
                 collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2'

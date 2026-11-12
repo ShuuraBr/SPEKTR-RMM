@@ -269,13 +269,13 @@ export default function ReportsPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
         <div>
-          <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <BarChart2 size={20} className="text-amber-400"/> {t('reports.title', 'Relatórios & Analytics')}
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+            <BarChart2 size={20} className="text-amber-500 dark:text-amber-400"/> {t('reports.title', 'Relatórios & Analytics')}
           </h1>
-          <p className="text-gray-500 text-sm mt-0.5">{t('reports.subtitle', 'Indicadores dinâmicos, gráficos e exportações do parque')}</p>
+          <p className="text-slate-500 dark:text-gray-400 text-sm mt-0.5">{t('reports.subtitle', 'Indicadores dinâmicos, gráficos e exportações do parque')}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <button onClick={loadTab} className="flex items-center gap-1.5 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-xs font-medium text-gray-300 transition-colors">
+          <button onClick={loadTab} className="flex items-center gap-1.5 px-3 py-2 bg-white dark:bg-gray-800 hover:bg-slate-100 dark:hover:bg-gray-700 border border-slate-300 dark:border-gray-700 rounded-lg text-xs font-semibold text-slate-700 dark:text-gray-300 transition-colors shadow-sm">
             <RefreshCw size={13}/> {t('ui.refresh', 'Atualizar')}
           </button>
           <button onClick={() => {
@@ -285,25 +285,25 @@ export default function ReportsPage() {
             else if (tab === 'logins') exportXLSX(loginsData, 'historico_logins');
             else if (tab === 'history') exportXLSX(history, `historico_${historyType}`);
             else exportXLSX([overview?.machines || {}], 'visao_geral');
-          }} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-950/40 hover:bg-emerald-900/50 border border-emerald-500/30 rounded-lg text-xs font-medium text-emerald-400 transition-colors">
+          }} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 border border-emerald-300 dark:border-emerald-500/30 rounded-lg text-xs font-semibold text-emerald-700 dark:text-emerald-400 transition-colors shadow-sm">
             <FileSpreadsheet size={13}/> {t('ui.export_excel', 'Excel')}
           </button>
-          <button onClick={exportPDF} className="flex items-center gap-1.5 px-3 py-2 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg text-xs font-medium text-amber-400 transition-colors">
+          <button onClick={exportPDF} className="flex items-center gap-1.5 px-3 py-2 bg-amber-50 dark:bg-amber-500/10 hover:bg-amber-100 dark:hover:bg-amber-500/20 border border-amber-300 dark:border-amber-500/30 rounded-lg text-xs font-semibold text-amber-700 dark:text-amber-400 transition-colors shadow-sm">
             <Download size={13}/> {t('ui.export_pdf', 'PDF')}
           </button>
         </div>
       </div>
 
       {/* Scope Selector Bar */}
-      <div className="flex items-center gap-3 p-3 bg-gray-900/90 border border-gray-800 rounded-xl flex-wrap print:hidden">
-        <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-          <Layers size={13} className="text-amber-400"/> {t('ui.scope', 'Escopo')}:
+      <div className="flex items-center gap-3 p-3 bg-white dark:bg-gray-900/90 border border-slate-200 dark:border-gray-800 rounded-xl flex-wrap shadow-sm print:hidden">
+        <span className="text-xs font-semibold text-slate-500 dark:text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
+          <Layers size={13} className="text-amber-500 dark:text-amber-400"/> {t('ui.scope', 'Escopo')}:
         </span>
-        <div className="flex items-center gap-1 bg-gray-950 p-1 rounded-lg border border-gray-800">
+        <div className="flex items-center gap-1 bg-slate-100 dark:bg-gray-950 p-1 rounded-lg border border-slate-200 dark:border-gray-800">
           <button
             onClick={() => { setScope('all'); setSelectedGroup(''); setSelectedMachine(''); }}
             className={`px-3 py-1 text-xs rounded-md font-medium transition-colors ${
-              scope === 'all' ? 'bg-amber-500 text-black font-semibold' : 'text-gray-400 hover:text-white'
+              scope === 'all' ? 'bg-amber-500 text-black font-semibold shadow-sm' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             🌐 {t('ui.all_machines', 'Todas')}
@@ -311,7 +311,7 @@ export default function ReportsPage() {
           <button
             onClick={() => { setScope('group'); setSelectedMachine(''); }}
             className={`px-3 py-1 text-xs rounded-md font-medium transition-colors ${
-              scope === 'group' ? 'bg-amber-500 text-black font-semibold' : 'text-gray-400 hover:text-white'
+              scope === 'group' ? 'bg-amber-500 text-black font-semibold shadow-sm' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             🏢 {t('ui.by_group', 'Por Grupo')}
@@ -319,7 +319,7 @@ export default function ReportsPage() {
           <button
             onClick={() => { setScope('machine'); setSelectedGroup(''); }}
             className={`px-3 py-1 text-xs rounded-md font-medium transition-colors ${
-              scope === 'machine' ? 'bg-amber-500 text-black font-semibold' : 'text-gray-400 hover:text-white'
+              scope === 'machine' ? 'bg-amber-500 text-black font-semibold shadow-sm' : 'text-slate-600 dark:text-gray-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             🖥️ {t('ui.by_machine', 'Máquina Específica')}
@@ -362,10 +362,10 @@ export default function ReportsPage() {
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 border-b border-gray-800 overflow-x-auto print:hidden">
+      <div className="flex gap-1 border-b border-slate-200 dark:border-gray-800 overflow-x-auto print:hidden">
         {tabs.map(([k,l]) => (
           <button key={k} onClick={() => setTab(k)}
-            className={`px-4 py-2 text-sm whitespace-nowrap transition-colors border-b-2 -mb-px ${tab===k?'border-amber-400 text-amber-400 font-medium':'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
+            className={`px-4 py-2 text-sm whitespace-nowrap transition-colors border-b-2 -mb-px ${tab===k?'border-amber-500 text-amber-600 dark:text-amber-400 font-bold':'border-transparent text-slate-500 dark:text-gray-400 hover:text-slate-900 dark:hover:text-gray-200 font-medium'}`}>{l}</button>
         ))}
       </div>
 
@@ -603,10 +603,10 @@ export default function ReportsPage() {
                           <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
                             isLicensed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
                           }`}>
-                            {licInfo.status || 'Ativo (Digital)'}
+                            {licInfo.status || t('license.digital_active', 'Ativo (Digital)')}
                           </span>
                         </td>
-                        <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{licInfo.partial_key ? `*****-${licInfo.partial_key}` : 'Licença Digital OEM'}</td>
+                        <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{licInfo.partial_key ? `*****-${licInfo.partial_key}` : t('license.digital_oem', 'Licença Digital OEM')}</td>
                         <td className="px-3 py-2.5 text-right text-gray-500 text-[11px]">{fmt(m.last_seen)}</td>
                       </tr>
                     );
@@ -675,10 +675,10 @@ export default function ReportsPage() {
                       isCommercial ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' :
                       'bg-gray-800 text-gray-400';
 
-                    const categoryName = isOffice ? 'Microsoft Office' :
-                      isAV ? 'Segurança / AV' :
-                      isCommercial ? 'Comercial / Produtividade' :
-                      'Geral';
+                    const categoryName = isOffice ? t('software.cat_office', 'Microsoft Office') :
+                      isAV ? t('software.cat_av', 'Segurança / AV') :
+                      isCommercial ? t('software.cat_comm', 'Comercial / Produtividade') :
+                      t('software.cat_general', 'Geral');
 
                     return (
                       <tr key={i} className="hover:bg-white/5">
@@ -756,7 +756,7 @@ export default function ReportsPage() {
                             log.type === 'remote' ? 'bg-blue-500/20 text-blue-400 border border-blue-500/30' :
                             'bg-gray-700/50 text-gray-400'
                           }`}>
-                            {log.type === 'interactive' ? '🖥️ Interativo' : log.type === 'remote' ? '🌐 Remoto / RDP' : log.type}
+                            {log.type === 'interactive' ? t('session.interactive', '🖥️ Interativo') : log.type === 'remote' ? t('session.remote', '🌐 Remoto / RDP') : log.type}
                           </span>
                         </td>
                         <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{fmt(log.time)}</td>
@@ -822,7 +822,7 @@ export default function ReportsPage() {
 
           {/* Mais tempo offline */}
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 lg:col-span-2">
-            <h3 className="text-white font-medium text-sm mb-3">⏱️ Máquinas mais tempo offline</h3>
+            <h3 className="text-white font-medium text-sm mb-3">{t('reports.offline_longest_title', '⏱️ Máquinas mais tempo offline')}</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {(rankings.offline??[]).slice(0,6).map((m: any, i: number) => (
                 <div key={i} className="bg-gray-800 rounded-lg px-3 py-2.5 flex items-center justify-between">
@@ -833,7 +833,7 @@ export default function ReportsPage() {
                   <span className="text-red-400 text-xs font-bold">{m.hours_offline}h</span>
                 </div>
               ))}
-              {(!rankings.offline || rankings.offline.length === 0) && <div className="text-gray-600 text-xs">Nenhuma máquina offline.</div>}
+              {(!rankings.offline || rankings.offline.length === 0) && <div className="text-gray-600 text-xs">{t('reports.no_offline_machines', 'Nenhuma máquina offline.')}</div>}
             </div>
           </div>
         </div>
@@ -843,7 +843,7 @@ export default function ReportsPage() {
       {!loading && tab === 'compare' && (
         <div className="space-y-4">
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-            <h3 className="text-white font-medium text-sm mb-3">Selecione 2 ou mais máquinas para comparar</h3>
+            <h3 className="text-white font-medium text-sm mb-3">{t('reports.compare_select_title', 'Selecione 2 ou mais máquinas para comparar')}</h3>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
               {machines.map(m => (
                 <button key={m.id} onClick={() => setCompareIds(ids => ids.includes(m.id) ? ids.filter(x=>x!==m.id) : [...ids,m.id])}
@@ -860,13 +860,13 @@ export default function ReportsPage() {
             <div className="space-y-4">
               <div className="flex justify-end">
                 <button onClick={() => exportXLSX(compare, 'comparativo')} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors">
-                  <Download size={12}/> Exportar XLSX
+                  <Download size={12}/> {t('ui.export_excel', 'Exportar XLSX')}
                 </button>
               </div>
 
               {/* Bar chart comparativo */}
               <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-                <h3 className="text-white font-medium text-sm mb-4">CPU vs RAM — Média 24h (%)</h3>
+                <h3 className="text-white font-medium text-sm mb-4">{t('reports.compare_cpu_ram', 'CPU vs RAM — Média 24h (%)')}</h3>
                 <ResponsiveContainer width="100%" height={220}>
                   <BarChart data={compare}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#1E293B"/>
@@ -885,14 +885,14 @@ export default function ReportsPage() {
                 <table className="w-full text-xs">
                   <thead>
                     <tr className="border-b border-gray-800 text-gray-500 uppercase">
-                      <th className="text-left px-4 py-3">Máquina</th>
-                      <th className="text-left px-4 py-3">CPU</th>
-                      <th className="text-left px-4 py-3">Núcleos</th>
-                      <th className="text-left px-4 py-3">RAM</th>
-                      <th className="text-left px-4 py-3">Disco</th>
-                      <th className="text-left px-4 py-3">CPU 24h</th>
-                      <th className="text-left px-4 py-3">RAM 24h</th>
-                      <th className="text-left px-4 py-3">Softwares</th>
+                      <th className="text-left px-4 py-3">{t('col.machine', 'Máquina')}</th>
+                      <th className="text-left px-4 py-3">{t('col.cpu', 'CPU')}</th>
+                      <th className="text-left px-4 py-3">{t('col.cores', 'Núcleos')}</th>
+                      <th className="text-left px-4 py-3">{t('col.ram', 'RAM')}</th>
+                      <th className="text-left px-4 py-3">{t('col.disk', 'Disco')}</th>
+                      <th className="text-left px-4 py-3">{t('col.cpu_24h', 'CPU 24h')}</th>
+                      <th className="text-left px-4 py-3">{t('col.ram_24h', 'RAM 24h')}</th>
+                      <th className="text-left px-4 py-3">{t('col.software', 'Softwares')}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -914,10 +914,10 @@ export default function ReportsPage() {
             </div>
           )}
           {compare.length < 2 && compareIds.length >= 2 && (
-            <div className="text-center text-gray-600 py-8">Carregando comparativo...</div>
+            <div className="text-center text-gray-600 py-8">{t('reports.loading_compare', 'Carregando comparativo...')}</div>
           )}
           {compareIds.length < 2 && (
-            <div className="text-center text-gray-600 py-8">Selecione pelo menos 2 máquinas para comparar.</div>
+            <div className="text-center text-gray-600 py-8">{t('reports.select_min_2', 'Selecione pelo menos 2 máquinas para comparar.')}</div>
           )}
         </div>
       )}
@@ -927,19 +927,19 @@ export default function ReportsPage() {
         <div className="space-y-4">
           <div className="flex items-center gap-3 flex-wrap">
             <div className="flex gap-1">
-              {[['deploys','Deploys'],['scripts','Scripts']].map(([v,l]) => (
+              {[['deploys', t('reports.history_deploys', 'Deploys')], ['scripts', t('reports.history_scripts', 'Scripts')]].map(([v,l]) => (
                 <button key={v} onClick={() => setHistoryType(v)}
                   className={`px-3 py-1.5 rounded-lg text-xs transition-colors ${historyType===v?'bg-amber-500/20 text-amber-400 border border-amber-500/30':'bg-gray-800 text-gray-400 hover:text-gray-200'}`}>{l}</button>
               ))}
             </div>
             <select value={historyDays} onChange={e => setHistoryDays(e.target.value)}
               className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-amber-500">
-              <option value="7">Últimos 7 dias</option>
-              <option value="14">Últimos 14 dias</option>
-              <option value="30">Últimos 30 dias</option>
+              <option value="7">{t('reports.days_7', 'Últimos 7 dias')}</option>
+              <option value="14">{t('reports.days_14', 'Últimos 14 dias')}</option>
+              <option value="30">{t('reports.days_30', 'Últimos 30 dias')}</option>
             </select>
             <button onClick={() => exportXLSX(history, `historico_${historyType}`)} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors ml-auto">
-              <Download size={12}/> Exportar XLSX
+              <Download size={12}/> {t('ui.export_excel', 'Exportar XLSX')}
             </button>
           </div>
 
@@ -996,7 +996,7 @@ export default function ReportsPage() {
                     </>}
                   </tr>
                 ))}
-                {history.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-600">Sem registros no período.</td></tr>}
+                {history.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-600">{t('reports.no_history', 'Sem registros no período.')}</td></tr>}
               </tbody>
             </table>
           </div>
