@@ -158,6 +158,8 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     ) as any;
 
     const loginEntries: any[] = [];
+    const cleanUser = (u: any) => String(u ?? '').toLowerCase().replace(/^.*[\\\/]/, '').trim();
+
     for (const m of machines) {
       let parsed: any[] = [];
       if (m.last_logins) {
@@ -167,13 +169,18 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
       }
       if (Array.isArray(parsed) && parsed.length > 0) {
         for (const entry of parsed) {
+          const entryU = cleanUser(entry.user);
+          const currentU = cleanUser(m.current_user);
+          const isCurrent = (currentU !== '' && entryU !== '' && currentU === entryU) ||
+            (m.current_user && entry.user && String(entry.user).toLowerCase().includes(currentU));
+
           loginEntries.push({
             machine_id: m.id,
             hostname: m.hostname,
             user: entry.user,
             type: entry.type || 'interactive',
             time: entry.time,
-            is_current: m.current_user && entry.user && m.current_user.toLowerCase().includes(String(entry.user).toLowerCase()),
+            is_current: Boolean(isCurrent),
             status: m.status,
           });
         }

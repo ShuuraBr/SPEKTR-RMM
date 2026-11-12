@@ -50,24 +50,55 @@ export default function MapPage() {
     if (!manualAddr.trim()) return;
     setGeocoding(true);
     try {
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(manualAddr)}&limit=1`);
-      if (res.ok) {
-        const results = await res.json();
-        if (results && results.length > 0) {
-          setManualLat(results[0].lat);
-          setManualLng(results[0].lon);
-        } else {
-          alert('Endereço não localizado pelo serviço de mapas. Tente inserir as coordenadas diretamente.');
+      const q = encodeURIComponent(manualAddr.trim());
+      let foundLat: number | null = null;
+      let foundLon: number | null = null;
+
+      // 1. Photon by Komoot (rápido e excelente para nomes de ruas e bairros no Brasil)
+      try {
+        const r1 = await fetch(`https://photon.komoot.io/api/?q=${q}&limit=1`);
+        if (r1.ok) {
+          const d1 = await r1.json();
+          if (d1.features && d1.features.length > 0) {
+            const coords = d1.features[0].geometry.coordinates;
+            foundLon = coords[0];
+            foundLat = coords[1];
+          }
         }
+      } catch {}
+
+      // 2. Fallback Nominatim OSM Brasil
+      if (foundLat === null) {
+        try {
+          const r2 = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${q}&countrycodes=br&limit=1`);
+          if (r2.ok) {
+            const d2 = await r2.json();
+            if (d2 && d2.length > 0) {
+              foundLat = parseFloat(d2[0].lat);
+              foundLon = parseFloat(d2[0].lon);
+            }
+          }
+        } catch {}
+      }
+
+      if (foundLat !== null && foundLon !== null && !isNaN(foundLat) && !isNaN(foundLon)) {
+        setManualLat(String(foundLat));
+        setManualLng(String(foundLon));
+      } else {
+        alert('Endereço não localizado pelo serviço de mapas. Tente simplificar para (Ex: Cidade, Bairro) ou insira as coordenadas diretamente.');
       }
     } catch {
-      alert('Erro ao consultar endereço.');
+      alert('Erro ao consultar serviço de mapas.');
     } finally {
       setGeocoding(false);
     }
   };
 
   const saveManualCoord = async (machineId: string) => {
+    if (!machineId) {
+      alert('Selecione uma máquina primeiro.');
+      return;
+    }
     const lat = parseFloat(manualLat);
     const lng = parseFloat(manualLng);
     if (isNaN(lat) || isNaN(lng)) {
@@ -76,14 +107,20 @@ export default function MapPage() {
     }
     setSavingCoord(true);
     try {
-      await authFetch(`${API}/api/machines/${machineId}/location`, {
+      const res = await authFetch(`${API}/api/machines/${machineId}/location`, {
         method: 'PATCH',
         body: JSON.stringify({ latitude: lat, longitude: lng }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        alert(`Erro ao salvar coordenadas: ${data.error || res.statusText || res.status}`);
+        return;
+      }
       setShowManualCoord(false);
       await fetchLocations();
-    } catch {
-      alert('Erro ao salvar coordenadas.');
+      alert('Coordenadas salvas com sucesso!');
+    } catch (err: any) {
+      alert(`Erro ao salvar coordenadas: ${err?.message || err}`);
     } finally {
       setSavingCoord(false);
     }
