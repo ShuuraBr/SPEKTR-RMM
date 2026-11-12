@@ -116,9 +116,16 @@ export default function RDPPage() {
     machineRef.current = selectedId;
 
     try {
+      let operatorName = 'Administrador';
+      try {
+        const u = JSON.parse(localStorage.getItem('spektr_user') || '{}');
+        if (u.name) operatorName = u.name;
+        else if (u.email) operatorName = u.email.split('@')[0];
+      } catch {}
+
       const res = await authFetch(`${API}/api/machines/${selectedId}/rdp/start`, {
         method: 'POST',
-        body: JSON.stringify({ mode, operator_name: 'Administrador', monitor_idx: activeMonitor, scale }),
+        body: JSON.stringify({ mode, operator_name: operatorName, monitor_idx: activeMonitor, scale }),
       });
       const data = await res.json();
       if (data.error) throw new Error(data.error);

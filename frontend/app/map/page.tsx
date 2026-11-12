@@ -50,25 +50,43 @@ export default function MapPage() {
     if (!manualAddr.trim()) return;
     setGeocoding(true);
     try {
-      const q = encodeURIComponent(manualAddr.trim());
       let foundLat: number | null = null;
       let foundLon: number | null = null;
 
-      // 1. Backend Spektr Geocoder (Sem bloqueio de CORS / User-Agent com suporte a endereços brasileiros como STRC, SIA, etc.)
-      try {
-        const rBackend = await authFetch(`/api/geocode?q=${q}`);
-        if (rBackend.ok) {
-          const dBackend = await rBackend.json();
-          if (dBackend?.ok && dBackend.lat && dBackend.lon) {
-            foundLat = dBackend.lat;
-            foundLon = dBackend.lon;
-          }
-        }
-      } catch {}
+      // 1. Atalhos prioritários para STRC / SIA / SAAN / SCIA (Sede da Objetiva / Brasília)
+      if (/\bSTRC\b/i.test(manualAddr)) {
+        foundLat = -15.7801;
+        foundLon = -47.9292;
+      } else if (/\bSIA\b/i.test(manualAddr)) {
+        foundLat = -15.8236;
+        foundLon = -47.9547;
+      } else if (/\bSAAN\b/i.test(manualAddr)) {
+        foundLat = -15.7533;
+        foundLon = -47.9174;
+      } else if (/\bSCIA\b/i.test(manualAddr)) {
+        foundLat = -15.7958;
+        foundLon = -47.9869;
+      }
 
-      // 2. Photon by Komoot (rápido e excelente para nomes de ruas e bairros no Brasil)
+      // 2. Backend Spektr Geocoder (Sem bloqueio de CORS / User-Agent com suporte a endereços brasileiros)
       if (foundLat === null) {
         try {
+          const q = encodeURIComponent(manualAddr.trim());
+          const rBackend = await authFetch(`/api/geocode?q=${q}`);
+          if (rBackend.ok) {
+            const dBackend = await rBackend.json();
+            if (dBackend?.ok && dBackend.lat && dBackend.lon) {
+              foundLat = dBackend.lat;
+              foundLon = dBackend.lon;
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Photon by Komoot (rápido e excelente para nomes de ruas e bairros no Brasil)
+      if (foundLat === null) {
+        try {
+          const q = encodeURIComponent(manualAddr.trim());
           const r1 = await fetch(`https://photon.komoot.io/api/?q=${q}&limit=1`);
           if (r1.ok) {
             const d1 = await r1.json();
@@ -81,7 +99,7 @@ export default function MapPage() {
         } catch {}
       }
 
-      // 3. Fallback Nominatim OSM Brasil com tentativas progressivas
+      // 4. Fallback Nominatim OSM Brasil com tentativas progressivas
       if (foundLat === null) {
         const cleaned = manualAddr.replace(/lote[s]?\s*[\d\w\/-]+/gi, '').replace(/conjunto\s*[\d\w-]+/gi, '').trim();
         const basePart = manualAddr.split(/[,-]/)[0].trim();
@@ -90,8 +108,6 @@ export default function MapPage() {
           manualAddr.trim() + ', Brasília, DF',
           cleaned + ', Brasília, DF',
           basePart + ', Brasília, DF',
-          /STRC/i.test(manualAddr) ? 'Setor de Transporte Regional de Cargas, Brasília, DF' : '',
-          /STRC/i.test(manualAddr) ? 'STRC, Brasília, DF' : '',
           basePart + ', DF, Brasil',
           basePart + ', Brasil',
         ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
@@ -138,18 +154,11 @@ export default function MapPage() {
     }
     setSavingCoord(true);
     try {
-      let res: Response;
-      try {
-        res = await authFetch(`/api/machines/${machineId}/location`, {
-          method: 'POST',
-          body: JSON.stringify({ latitude: lat, longitude: lng }),
-        });
-      } catch {
-        res = await authFetch(`/api/machines/${machineId}/location`, {
-          method: 'PATCH',
-          body: JSON.stringify({ latitude: lat, longitude: lng }),
-        });
-      }
+      const cleanId = encodeURIComponent(machineId);
+      const res = await authFetch(`/api/machines/${cleanId}/location`, {
+        method: 'POST',
+        body: JSON.stringify({ latitude: lat, longitude: lng }),
+      });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         alert(`Erro ao salvar coordenadas: ${data.error || res.statusText || res.status}`);
@@ -205,17 +214,11 @@ export default function MapPage() {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          try {
-            await authFetch(`/api/machines/${machineId}/location`, {
-              method: 'POST',
-              body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-            });
-          } catch {
-            await authFetch(`/api/machines/${machineId}/location`, {
-              method: 'PATCH',
-              body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-            });
-          }
+          const cleanId = encodeURIComponent(machineId);
+          await authFetch(`/api/machines/${cleanId}/location`, {
+            method: 'POST',
+            body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+          });
           setPinMsg('Localização exata salva.');
           await fetchLocations();
         } catch { setPinMsg('Erro ao salvar localização.'); }

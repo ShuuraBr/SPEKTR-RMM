@@ -158,10 +158,10 @@
   }
 }
 
-/* ── Light Mode Overrides (Corporate Light Design System) ── */
+/* ── Light Mode Overrides (Corporate Light Design System — Objetiva Atacadista) ── */
 html.light body {
   background-color: #F2F5FF !important;
-  color: #0F172A !important;
+  color: #000928 !important;
 }
 
 html.light aside,
@@ -175,14 +175,11 @@ html.light .bg-gray-900,
 html.light .bg-gray-950,
 html.light [class*="bg-gray-900"],
 html.light [class*="bg-gray-950"],
-html.light [class*="bg-[#0a0f1d]"],
-html.light [class*="bg-[#070d1e]"],
-html.light [class*="bg-[#01040f]"],
-html.light [class*="bg-[#080e1a]"],
-html.light [class*="bg-[#0b1329]"] {
+html.light [class*="bg-[#0" i],
+html.light [class*="bg-[#1" i] {
   background-color: #FFFFFF !important;
   border-color: #E2E8F0 !important;
-  color: #0F172A !important;
+  color: #000928 !important;
   box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05) !important;
 }
 
@@ -192,7 +189,7 @@ html.light .bg-white\/5,
 html.light .bg-white\/10 {
   background-color: #F8FAFC !important;
   border-color: #E2E8F0 !important;
-  color: #0F172A !important;
+  color: #000928 !important;
 }
 
 html.light .border-gray-800,
@@ -207,17 +204,17 @@ html.light [class*="divide-gray-800"] > * + * {
 }
 
 html.light .text-white {
-  color: #0F172A !important;
+  color: #000928 !important;
 }
 
 html.light .text-gray-100,
 html.light .text-gray-200,
 html.light .text-gray-300 {
-  color: #1E293B !important;
+  color: #0F172A !important;
 }
 
 html.light .text-gray-400 {
-  color: #475569 !important;
+  color: #334155 !important;
 }
 
 html.light .text-gray-500 {
@@ -228,17 +225,19 @@ html.light .text-gray-600 {
   color: #64748B !important;
 }
 
-/* Accessible High Contrast for Badges & Accents in Light Mode */
+/* Accessible High Contrast for Badges & Accents in Light Mode (Brand Guidelines) */
 html.light .text-amber-400 {
   color: #B45309 !important;
 }
 
-html.light .text-emerald-400 {
-  color: #047857 !important;
+html.light .text-emerald-400,
+html.light .text-emerald-500 {
+  color: #00965E !important;
 }
 
-html.light .text-blue-400 {
-  color: #1D4ED8 !important;
+html.light .text-blue-400,
+html.light .text-blue-500 {
+  color: #0E2E9B !important;
 }
 
 html.light .text-red-400 {
@@ -251,8 +250,8 @@ html.light .text-purple-400 {
 
 html.light .border-b-2.border-amber-400,
 html.light .border-b-2.border-amber-500 {
-  border-color: #D97706 !important;
-  color: #B45309 !important;
+  border-color: #0E2E9B !important;
+  color: #0E2E9B !important;
   font-weight: 700 !important;
 }
 
@@ -261,7 +260,7 @@ html.light input,
 html.light textarea {
   background-color: #FFFFFF !important;
   border-color: #CBD5E1 !important;
-  color: #0F172A !important;
+  color: #000928 !important;
 }
 
 html.light table thead tr {

@@ -2775,6 +2775,50 @@ func getActiveNetworkProfiles() (map[string]string, string) {
 	return aliasMap, wifiSSID
 }
 
+func normalizeMAC(mac string) string {
+	m := strings.ToLower(mac)
+	m = strings.ReplaceAll(m, ":", "")
+	m = strings.ReplaceAll(m, "-", "")
+	return strings.TrimSpace(m)
+}
+
+func getWindowsDomain() string {
+	if dom := os.Getenv("USERDNSDOMAIN"); dom != "" {
+		return strings.ToLower(dom)
+	}
+	out, err := exec.Command("reg", "query", `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters`, "/v", "Domain").CombinedOutput()
+	if err == nil {
+		lines := strings.Split(string(out), "\n")
+		for _, l := range lines {
+			if strings.Contains(l, "Domain") && strings.Contains(l, "REG_SZ") {
+				parts := strings.Fields(l)
+				if len(parts) >= 3 {
+					val := strings.TrimSpace(parts[len(parts)-1])
+					if val != "" {
+						return strings.ToLower(val)
+					}
+				}
+			}
+		}
+	}
+	out2, err2 := exec.Command("reg", "query", `HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters`, "/v", "NV Domain").CombinedOutput()
+	if err2 == nil {
+		lines := strings.Split(string(out2), "\n")
+		for _, l := range lines {
+			if strings.Contains(l, "NV Domain") && strings.Contains(l, "REG_SZ") {
+				parts := strings.Fields(l)
+				if len(parts) >= 3 {
+					val := strings.TrimSpace(parts[len(parts)-1])
+					if val != "" {
+						return strings.ToLower(val)
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func queryNetwork() []NetworkAdapterInfo {
 	aliasMap, wifiSSID := getActiveNetworkProfiles()
 
@@ -2785,7 +2829,7 @@ func queryNetwork() []NetworkAdapterInfo {
 	cfgMap := make(map[string]Win32_NetworkAdapterConfiguration)
 	for _, c := range configs {
 		if c.MACAddress != "" {
-			cfgMap[c.MACAddress] = c
+			cfgMap[normalizeMAC(c.MACAddress)] = c
 		}
 	}
 	result := make([]NetworkAdapterInfo, 0)
@@ -2839,21 +2883,40 @@ func queryNetwork() []NetworkAdapterInfo {
 		}
 
 		if netName == "" && a.NetEnabled {
-			if dom := os.Getenv("USERDNSDOMAIN"); dom != "" {
-				netName = strings.ToLower(dom)
+			if dom := getWindowsDomain(); dom != "" {
+				netName = dom
 			} else if dom := os.Getenv("USERDOMAIN"); dom != "" {
 				netName = dom
 			}
 		}
 		ni.NetworkName = netName
 
-		if cfg, ok := cfgMap[a.MACAddress]; ok {
+		if cfg, ok := cfgMap[normalizeMAC(a.MACAddress)]; ok {
 			ni.IPs = cfg.IPAddress
 			ni.Subnets = cfg.IPSubnet
 			ni.DHCPEnabled = cfg.DHCPEnabled
 			ni.DNSServers = cfg.DNSServerSearchOrder
 			if len(cfg.DefaultIPGateway) > 0 {
 				ni.Gateway = cfg.DefaultIPGateway[0]
+			}
+		}
+		if len(ni.IPs) == 0 {
+			if ifaces, err := net.Interfaces(); err == nil {
+				targetNorm := normalizeMAC(a.MACAddress)
+				for _, ifi := range ifaces {
+					if normalizeMAC(ifi.HardwareAddr.String()) == targetNorm {
+						if addrs, err := ifi.Addrs(); err == nil {
+							for _, addr := range addrs {
+								if ipnet, ok := addr.(*net.IPNet); ok && !ipnet.IP.IsLoopback() {
+									if ip4 := ipnet.IP.To4(); ip4 != nil {
+										ni.IPs = append(ni.IPs, ip4.String())
+									}
+								}
+							}
+						}
+						break
+					}
+				}
 			}
 		}
 		result = append(result, ni)
@@ -4170,8 +4233,8 @@ func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
 
 		case "reboot_machine":
 			go func() {
-				log.Printf("[REBOOT] Reinicialização do sistema solicitada pelo administrador via Spektr RMM")
-				execTimeout(10*time.Second, "shutdown.exe", "/r", "/t", "10", "/c", "Reinicializacao preventiva solicitada pelo administrador via Spektr RMM")
+				log.Printf("[REBOOT] Reinicialização forçada do sistema solicitada pelo administrador via Spektr RMM")
+				execTimeout(15*time.Second, "shutdown.exe", "/r", "/f", "/t", "10", "/c", "Reinicializacao preventiva solicitada pelo administrador via Spektr RMM")
 			}()
 
 		case "apply_policy":

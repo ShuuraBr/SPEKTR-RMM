@@ -54,19 +54,19 @@ function formatDetailsSummary(action: string, rawDetails: any): string {
   }
 
   if (action === 'rdp_start' || action === 'rdp_stop') {
-    const op = details.operator || details.user || 'Operador';
+    const op = details.operator_name || details.operator || details.user || 'Administrador';
     const status = action === 'rdp_start' ? 'iniciado' : 'encerrado';
     return `Acesso visual ${status} por ${op}`;
   }
 
   if (action === 'terminal_start' || action === 'terminal_stop') {
     const shell = details.shell || 'cmd.exe';
-    const op = details.operator || details.user || 'Operador';
+    const op = details.operator_name || details.operator || details.user || 'Administrador';
     return `Terminal (${shell}) ${action === 'terminal_start' ? 'iniciado' : 'encerrado'} por ${op}`;
   }
 
   if (action === 'login') {
-    const u = details.user || details.username || details.operator || 'Usuário';
+    const u = details.operator_name || details.operator || details.user || details.username || 'Usuário';
     return `Sessão iniciada por ${u}`;
   }
 
