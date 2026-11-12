@@ -463,11 +463,14 @@ export default function ReportsPage() {
                   className={`px-3 py-1.5 rounded-lg text-xs transition-colors ${period===v?'bg-amber-500/20 text-amber-400 border border-amber-500/30':'bg-gray-800 text-gray-400 hover:text-gray-200'}`}>{l}</button>
               ))}
             </div>
-            <select value={selectedMachine} onChange={e => setSelectedMachine(e.target.value)}
-              className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-gray-300 focus:outline-none focus:border-amber-500">
-              <option value="">Todas as máquinas</option>
-              {machines.map(m => <option key={m.id} value={m.id}>{m.hostname}</option>)}
-            </select>
+            <MachineSelect
+              machines={machines}
+              value={selectedMachine}
+              onChange={val => setSelectedMachine(val === 'all' ? '' : val)}
+              placeholder={t('ui.all_machines', 'Todas as máquinas')}
+              showAllOption={true}
+              allLabel={t('ui.all_machines', 'Todas as máquinas')}
+            />
             <button onClick={() => exportXLSX(telemetry, 'telemetria')} className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-800 border border-gray-700 rounded-lg text-xs text-gray-300 hover:text-gray-100 transition-colors ml-auto">
               <Download size={12}/> Exportar XLSX
             </button>

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Zap, RefreshCw, CheckCircle, AlertTriangle, AlertOctagon, Clock, Cpu, HardDrive, Thermometer, Wifi } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -25,6 +26,7 @@ const COMPONENT_ICON: Record<string, any> = {
 };
 
 export default function AIPage() {
+  const { t } = useI18n();
   const [predictions, setPredictions] = useState<any[]>([]);
   const [loading, setLoading]         = useState(true);
   const [triggering, setTriggering]   = useState(false);
@@ -71,21 +73,21 @@ export default function AIPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Zap size={22} className="text-amber-400"/> IA Preditiva
+            <Zap size={22} className="text-amber-400"/> {t('ai.title', 'IA Preditiva & Heurística')}
           </h1>
           <p className="text-gray-400 text-sm mt-1">
-            Spektr Antigravity Engine — Inteligência Preditiva Autônoma (Sem necessidade de API Key externa)
-            {lastRun && <span className="ml-2 text-gray-600">· última análise: {lastRun}</span>}
+            {t('ai.subtitle', 'Spektr Antigravity Engine — Inteligência Preditiva Autônoma (Sem necessidade de API Key externa)')}
+            {lastRun && <span className="ml-2 text-gray-600">· {t('ai.last_analysis', 'última análise')}: {lastRun}</span>}
           </p>
         </div>
         <div className="flex gap-2">
           <button onClick={fetchPredictions}
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-            <RefreshCw size={13}/> Atualizar
+            <RefreshCw size={13}/> {t('ui.refresh', 'Atualizar')}
           </button>
           <button onClick={triggerAnalysis} disabled={triggering}
             className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 rounded-lg text-sm text-amber-400 transition-colors disabled:opacity-50">
-            <Zap size={13}/> {triggering ? 'Analisando...' : 'Analisar agora'}
+            <Zap size={13}/> {triggering ? t('ai.analyzing', 'Analisando...') : t('ai.analyze_now', 'Analisar agora')}
           </button>
         </div>
       </div>
@@ -95,11 +97,14 @@ export default function AIPage() {
         {(['critical','high','medium','low'] as const).map(p => {
           const cfg = PRIORITY_CONFIG[p];
           const Icon = cfg.icon;
+          const pLabel = p === 'critical' ? t('ai.priority_critical', 'Crítico') :
+                        p === 'high' ? t('ai.priority_high', 'Alto') :
+                        p === 'medium' ? t('ai.priority_medium', 'Médio') : t('ai.priority_low', 'Baixo');
           return (
             <button key={p} onClick={() => setFilter(filter === p ? 'all' : p)}
               className={`rounded-xl p-3 border text-left transition-all ${cfg.bg} ${cfg.border} ${filter === p ? 'ring-1 ring-amber-400' : ''}`}>
               <div className={`flex items-center gap-1.5 text-xs mb-1 ${cfg.color}`}>
-                <Icon size={12}/>{cfg.label}
+                <Icon size={12}/>{pLabel}
               </div>
               <p className={`text-2xl font-bold ${cfg.color}`}>{counts[p]}</p>
             </button>

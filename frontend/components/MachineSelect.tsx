@@ -1,6 +1,7 @@
 'use client';
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { Search, ChevronDown, Check, Monitor, X, Wifi, WifiOff } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 export interface MachineItem {
   id: string;
@@ -24,11 +25,14 @@ export default function MachineSelect({
   machines,
   value,
   onChange,
-  placeholder = 'Selecione uma máquina...',
-  allLabel = 'Todas as Máquinas',
+  placeholder,
+  allLabel,
   showAllOption = true,
   className = '',
 }: MachineSelectProps) {
+  const { t } = useI18n();
+  const activePlaceholder = placeholder ?? t('ui.select_machine_ph', 'Selecione uma máquina...');
+  const activeAllLabel = allLabel ?? t('ui.all_machines', 'Todas as Máquinas');
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'online' | 'offline'>('all');
@@ -99,7 +103,7 @@ export default function MachineSelect({
           <Monitor size={14} className="text-amber-400 shrink-0" />
           {value === 'all' || !value ? (
             <span className="truncate text-gray-300 font-medium">
-              {value === 'all' ? allLabel : placeholder}
+              {value === 'all' ? activeAllLabel : activePlaceholder}
             </span>
           ) : (
             <div className="flex items-center gap-1.5 truncate">
@@ -208,7 +212,7 @@ export default function MachineSelect({
               >
                 <div className="flex items-center gap-2">
                   <Monitor size={13} className="text-amber-400/80" />
-                  <span>{allLabel}</span>
+                  <span>{activeAllLabel}</span>
                 </div>
                 {value === 'all' && <Check size={13} className="text-amber-400" />}
               </button>
@@ -216,7 +220,7 @@ export default function MachineSelect({
 
             {filtered.length === 0 ? (
               <div className="py-4 text-center text-xs text-gray-500">
-                Nenhuma máquina encontrada
+                {t('ui.no_machines_found', 'Nenhuma máquina encontrada')}
               </div>
             ) : (
               filtered.map((item) => {

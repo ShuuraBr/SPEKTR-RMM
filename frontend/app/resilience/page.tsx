@@ -2,11 +2,14 @@
 import { useEffect, useState } from 'react';
 import { Shield, Plus, Trash2, RefreshCw, Activity } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useI18n } from '@/lib/i18n';
+import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
 
 export default function ResiliencePage() {
+  const { t } = useI18n();
   const [machines, setMachines] = useState<any[]>([]);
   const [sel, setSel] = useState('');
   const [rules, setRules] = useState<any[]>([]);
@@ -45,28 +48,30 @@ export default function ResiliencePage() {
     <div className="space-y-5">
       <div className="flex items-center gap-3">
         <Activity size={20} className="text-amber-400"/>
-        <div><h1 className="text-xl font-bold text-white">Mecanismo de Resiliência</h1>
-          <p className="text-xs text-gray-500">Monitoramento e reinício automático de serviços críticos</p></div>
+        <div><h1 className="text-xl font-bold text-white">{t('resil.title', 'Mecanismo de Resiliência')}</h1>
+          <p className="text-xs text-gray-500">{t('resil.subtitle', 'Monitoramento e reinício automático de serviços críticos')}</p></div>
       </div>
-      <select value={sel} onChange={e=>setSel(e.target.value)}
-        className="bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-amber-500 w-64">
-        <option value="">Selecionar máquina...</option>
-        {machines.map(m=><option key={m.id} value={m.id}>{m.hostname}</option>)}
-      </select>
+      <MachineSelect
+        machines={machines}
+        value={sel}
+        onChange={val => setSel(val === 'all' ? '' : val)}
+        placeholder={t('tel.select_ph', 'Selecionar máquina...')}
+        showAllOption={false}
+      />
       {sel&&<>
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
-          <h2 className="text-sm font-semibold text-gray-300 mb-3">Adicionar regra de monitoramento</h2>
+          <h2 className="text-sm font-semibold text-gray-300 mb-3">{t('resil.add_rule', 'Adicionar regra de monitoramento')}</h2>
           <div className="flex items-end gap-3 flex-wrap">
-            <div><label className="text-xs text-gray-500 block mb-1">Nome da regra</label>
+            <div><label className="text-xs text-gray-500 block mb-1">{t('resil.rule_name', 'Nome da regra')}</label>
               <input value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))} placeholder="Ex: SQL Server"
                 className="bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-amber-500 w-48"/></div>
-            <div><label className="text-xs text-gray-500 block mb-1">Nome do serviço Windows</label>
+            <div><label className="text-xs text-gray-500 block mb-1">{t('resil.service_name', 'Nome do serviço Windows')}</label>
               <input value={form.service_name} onChange={e=>setForm(f=>({...f,service_name:e.target.value}))} placeholder="Ex: MSSQLSERVER"
                 className="bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-amber-500 w-48"/></div>
             <div className="flex items-center gap-2 pb-2">
               <input type="checkbox" checked={form.auto_restart} onChange={e=>setForm(f=>({...f,auto_restart:e.target.checked}))}
                 className="accent-amber-500" id="ar"/>
-              <label htmlFor="ar" className="text-sm text-gray-400 cursor-pointer">Reiniciar automaticamente</label></div>
+              <label htmlFor="ar" className="text-sm text-gray-400 cursor-pointer">{t('resil.auto_restart', 'Reiniciar automaticamente')}</label></div>
             <button onClick={addRule} disabled={adding||!form.name||!form.service_name}
               className="flex items-center gap-2 px-4 py-2 bg-amber-500 text-black font-semibold text-sm rounded-lg disabled:opacity-50 hover:bg-amber-400">
               {adding?<RefreshCw size={13} className="animate-spin"/>:<Plus size={13}/>}Adicionar</button>

@@ -2,6 +2,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import { Monitor, Cpu, HardDrive, Search, Layers, List } from 'lucide-react';
 import Link from 'next/link';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -11,6 +12,7 @@ interface Machine { id: string; hostname: string; status: string; os_name: strin
 interface Group   { id: string; name: string; }
 
 function MachineCard({ m }: { m: Machine }) {
+  const { t } = useI18n();
   return (
     <Link href={`/inventory/${m.id}`}
       className="bg-gray-900 border border-gray-800 hover:border-amber-500/50 rounded-xl p-4 transition-all group block">
@@ -22,7 +24,7 @@ function MachineCard({ m }: { m: Machine }) {
         <span className={`text-xs px-2 py-0.5 rounded-full shrink-0 ${
           m.status === 'online' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-700/50 text-gray-500'
         }`}>
-          {m.status === 'online' ? '● Online' : '○ Offline'}
+          {m.status === 'online' ? `● ${t('status.online', 'Online')}` : `○ ${t('status.offline', 'Offline')}`}
         </span>
       </div>
       <div className="space-y-1.5 text-xs">
@@ -37,13 +39,14 @@ function MachineCard({ m }: { m: Machine }) {
         <div className="text-gray-600 text-xs">{m.os_name?.replace('Microsoft ','') ?? '—'}</div>
       </div>
       <div className="mt-3 text-xs text-amber-400/70 group-hover:text-amber-400 transition-colors">
-        Ver inventário completo →
+        {t('inv.view_full', 'Ver inventário completo →')}
       </div>
     </Link>
   );
 }
 
 export default function InventoryListPage() {
+  const { t } = useI18n();
   const [machines, setMachines]     = useState<Machine[]>([]);
   const [groups, setGroups]         = useState<Group[]>([]);
   const [groupMachines, setGroupMachines] = useState<Record<string, string[]>>({});
@@ -119,9 +122,9 @@ export default function InventoryListPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Inventário</h1>
+          <h1 className="text-2xl font-bold text-white">{t('inv.list_title', 'Inventário')}</h1>
           <p className="text-gray-400 text-sm mt-1">
-            {machines.length} máquinas · <span className="text-emerald-400">{onlineCount} online</span>
+            {machines.length} {t('dash.col_hostname', 'máquinas')} · <span className="text-emerald-400">{onlineCount} {t('status.online', 'online')}</span>
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -133,7 +136,7 @@ export default function InventoryListPage() {
                 : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
             }`}>
             {groupBy ? <Layers size={14}/> : <List size={14}/>}
-            {groupBy ? 'Por grupo' : 'Lista plana'}
+            {groupBy ? t('inv.view_by_group', 'Por grupo') : t('inv.view_flat', 'Lista plana')}
           </button>
           {/* Search */}
           <div className="relative">
@@ -141,7 +144,7 @@ export default function InventoryListPage() {
             <input
               value={search}
               onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar hostname, CPU, SO..."
+              placeholder={t('inv.search_ph', 'Buscar hostname, CPU, SO...')}
               className="pl-8 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-72"
             />
           </div>
@@ -156,7 +159,7 @@ export default function InventoryListPage() {
           ))}
           {!loading && filtered.map(m => <MachineCard key={m.id} m={m}/>)}
           {!loading && filtered.length === 0 && (
-            <div className="col-span-3 text-center py-12 text-gray-500">Nenhuma máquina encontrada.</div>
+            <div className="col-span-3 text-center py-12 text-gray-500">{t('inv.empty', 'Nenhuma máquina encontrada.')}</div>
           )}
         </div>
       )}

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
 import { Eye, EyeOff, Zap } from 'lucide-react';
+import { useI18n, Language } from '@/lib/i18n';
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
@@ -28,6 +29,7 @@ function authFetch(url: string, opts: RequestInit = {}) {
 
 export default function LoginPage() {
   const router = useRouter();
+  const { t, locale, setLocale } = useI18n();
   const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -166,12 +168,29 @@ export default function LoginPage() {
         <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer onLoad={renderTurnstile}/>
       )}
       <div className="w-full max-w-sm">
+        {/* Language switcher */}
+        <div className="flex justify-end mb-4">
+          <div className="inline-flex items-center gap-0.5 bg-gray-900 border border-gray-800 p-1 rounded-lg">
+            {(['pt', 'en', 'es'] as Language[]).map(l => (
+              <button
+                key={l}
+                onClick={() => setLocale(l)}
+                className={`px-2 py-0.5 text-xs rounded font-medium transition-colors ${
+                  locale === l ? 'bg-amber-500 text-black font-bold' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {l === 'pt' ? '🇧🇷 PT' : l === 'en' ? '🇺🇸 EN' : '🇪🇸 ES'}
+              </button>
+            ))}
+          </div>
+        </div>
+
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 bg-amber-500/20 border border-amber-500/30 rounded-2xl mb-4">
-            <Zap size={28} className="text-amber-400"/>
+            <Zap size={28} className="text-amber-400 fill-amber-400/20"/>
           </div>
           <h1 className="text-2xl font-bold tracking-widest text-amber-400">SPEKTR</h1>
-          <p className="text-gray-500 text-sm mt-1">Remote Monitoring & Management</p>
+          <p className="text-gray-500 text-sm mt-1">{t('login.title', 'Remote Monitoring & Management')}</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
           {needsConsent ? (
@@ -220,16 +239,16 @@ export default function LoginPage() {
             </>
           ) : !pendingToken ? (
             <>
-              <h2 className="text-white font-semibold text-lg mb-5">Entrar na plataforma</h2>
+              <h2 className="text-white font-semibold text-lg mb-5">{t('login.submit', 'Entrar na plataforma')}</h2>
               <form onSubmit={handleLogin} className="space-y-4">
                 <div>
-                  <label className="text-xs text-gray-500 mb-1.5 block">E-mail</label>
+                  <label className="text-xs text-gray-500 mb-1.5 block">{t('login.email', 'E-mail')}</label>
                   <input type="email" value={email} onChange={e => setEmail(e.target.value)}
                     placeholder="seu@email.com" required
                     className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-gray-200 placeholder-gray-600 focus:outline-none focus:border-amber-500 transition-colors"/>
                 </div>
                 <div>
-                  <label className="text-xs text-gray-500 mb-1.5 block">Senha</label>
+                  <label className="text-xs text-gray-500 mb-1.5 block">{t('login.password', 'Senha')}</label>
                   <div className="relative">
                     <input type={showPass ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)}
                       placeholder="••••••••" required
@@ -244,7 +263,7 @@ export default function LoginPage() {
                 {error && <div className="bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2 text-xs text-red-400">{error}</div>}
                 <button type="submit" disabled={loading || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
                   className="w-full bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-gray-950 font-semibold rounded-lg py-2.5 text-sm transition-colors mt-2">
-                  {loading ? 'Entrando...' : 'Entrar'}
+                  {loading ? 'Entrando...' : t('login.submit', 'Entrar')}
                 </button>
               </form>
             </>

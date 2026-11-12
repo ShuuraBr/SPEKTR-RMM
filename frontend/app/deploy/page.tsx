@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Package, Plus, X, Upload, Link, CheckCircle, XCircle, Clock, Loader, ChevronDown, ChevronUp, Monitor } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -16,6 +17,7 @@ interface Job {
 interface Target { id: number; machine_id: string; hostname: string; status: string; exit_code: number; error_msg: string; started_at: string; finished_at: string; }
 
 export default function DeployPage() {
+  const { t } = useI18n();
   const [machines, setMachines]   = useState<Machine[]>([]);
   const [jobs, setJobs]           = useState<Job[]>([]);
   const [showForm, setShowForm]   = useState(false);
@@ -102,14 +104,14 @@ export default function DeployPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Package size={20} className="text-amber-400"/> Deploy de Software
+            <Package size={20} className="text-amber-400"/> {t('deploy.title', 'Deploys & Instalações')}
           </h1>
-          <p className="text-gray-500 text-sm mt-0.5">Instale softwares remotamente em múltiplas máquinas</p>
+          <p className="text-gray-500 text-sm mt-0.5">{t('deploy.subtitle', 'Distribuição remota silenciosa de pacotes (.msi / .exe)')}</p>
         </div>
         <button onClick={() => setShowForm(v => !v)}
           className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-sm font-medium transition-colors">
           {showForm ? <X size={14}/> : <Plus size={14}/>}
-          {showForm ? 'Cancelar' : 'Novo deploy'}
+          {showForm ? t('ui.cancel', 'Cancelar') : t('deploy.new_job', 'Novo Deploy')}
         </button>
       </div>
 

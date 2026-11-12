@@ -125,10 +125,19 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
   if (inv.network?.length) {
     for (const nic of inv.network) {
       if (!nic.mac) continue;
-      await db.execute(
-        `INSERT INTO network_inventory (machine_id,mac_address,description,ip_addresses,gateway,collected_at) VALUES (?,?,?,?,?,?)`,
-        [machineId, n(nic.mac), n(nic.description), JSON.stringify(nic.ips ?? []), n(nic.gateway), now]
-      );
+      const netName = nic.network_name || nic.ssid || null;
+      const adapterType = nic.adapter_type || null;
+      try {
+        await db.execute(
+          `INSERT INTO network_inventory (machine_id,mac_address,description,network_name,adapter_type,ip_addresses,gateway,collected_at) VALUES (?,?,?,?,?,?,?,?)`,
+          [machineId, n(nic.mac), n(nic.description), n(netName), n(adapterType), JSON.stringify(nic.ips ?? []), n(nic.gateway), now]
+        );
+      } catch {
+        await db.execute(
+          `INSERT INTO network_inventory (machine_id,mac_address,description,ip_addresses,gateway,collected_at) VALUES (?,?,?,?,?,?)`,
+          [machineId, n(nic.mac), n(nic.description), JSON.stringify(nic.ips ?? []), n(nic.gateway), now]
+        ).catch(() => {});
+      }
     }
   }
 
@@ -272,6 +281,8 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines ADD COLUMN current_user VARCHAR(120) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN uptime_hours DECIMAL(10,2) NULL").catch(() => {});
   await db.execute("ALTER TABLE telemetry ADD COLUMN uptime_hours DECIMAL(10,2) NULL").catch(() => {});
+  await db.execute("ALTER TABLE network_inventory ADD COLUMN network_name VARCHAR(150) NULL").catch(() => {});
+  await db.execute("ALTER TABLE network_inventory ADD COLUMN adapter_type VARCHAR(50) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN address VARCHAR(255) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN latitude DECIMAL(10,6) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN longitude DECIMAL(10,6) NULL").catch(() => {});

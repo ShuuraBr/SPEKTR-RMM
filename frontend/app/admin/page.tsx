@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useI18n, Language } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -831,6 +832,7 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
 // â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 export default function AdminPage() {
   const router = useRouter();
+  const { t, locale, setLocale } = useI18n();
   const [tab, setTab] = useState<'dashboard'|'clients'|'plans'|'financial'>('dashboard');
   const [dash, setDash] = useState<any>(null);
   const [clients, setClients] = useState<any[]>([]);
@@ -893,10 +895,10 @@ const filtered = clients.filter((c: any) => {
   });
 
   const tabs = [
-    { id: 'dashboard', label: 'Dashboard',  icon: LayoutDashboard },
-    { id: 'clients',   label: 'Clientes',   icon: Building2 },
-    { id: 'plans',     label: 'Planos',     icon: Package },
-    { id: 'financial', label: 'Financeiro', icon: CreditCard },
+    { id: 'dashboard', label: t('admin.dashboard', 'Dashboard'),  icon: LayoutDashboard },
+    { id: 'clients',   label: t('admin.clients', 'Clientes'),   icon: Building2 },
+    { id: 'plans',     label: t('admin.plans', 'Planos'),     icon: Package },
+    { id: 'financial', label: t('admin.financial', 'Financeiro'), icon: CreditCard },
   ] as const;
 
   // Matches the feature keys actually stored in plans.features (a JSON
@@ -920,13 +922,26 @@ const filtered = clients.filter((c: any) => {
           <span className="text-xs text-gray-600">|</span>
           <div className="flex items-center gap-1.5 text-xs text-amber-500/80">
             <ShieldCheck size={13}/>
-            <span>Painel Superadmin</span>
+            <span>{t('admin.title', 'Painel Superadmin')}</span>
           </div>
         </div>
         <div className="flex items-center gap-4">
+          <div className="flex items-center gap-0.5 bg-gray-900 border border-gray-800 p-0.5 rounded-lg">
+            {(['pt', 'en', 'es'] as Language[]).map(l => (
+              <button
+                key={l}
+                onClick={() => setLocale(l)}
+                className={`px-1.5 py-0.5 text-[10px] rounded font-medium transition-colors ${
+                  locale === l ? 'bg-amber-500 text-black font-bold' : 'text-gray-400 hover:text-white'
+                }`}
+              >
+                {l === 'pt' ? '🇧🇷 PT' : l === 'en' ? '🇺🇸 EN' : '🇪🇸 ES'}
+              </button>
+            ))}
+          </div>
           <button onClick={() => router.push('/')}
             className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-300">
-            <ArrowLeft size={13}/> Painel RMM
+            <ArrowLeft size={13}/> {t('admin.back_to_rmm', 'Painel RMM')}
           </button>
           <button onClick={() => loadAll()} className="text-gray-600 hover:text-amber-400">
             <RefreshCw size={14}/>

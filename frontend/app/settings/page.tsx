@@ -1,11 +1,13 @@
 'use client';
 import { useState, useEffect } from 'react';
 import { Settings, Server, Key, Bell, Shield, ShieldCheck, Database, Save, Eye, EyeOff, CheckCircle, Loader2, Download, FileLock2 } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
 
 export default function SettingsPage() {
+  const { t } = useI18n();
   const [saved, setSaved]       = useState<string>('');
   const [showKey, setShowKey]   = useState(false);
 
@@ -163,9 +165,9 @@ export default function SettingsPage() {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Settings size={22} className="text-amber-400"/> Configurações
+            <Settings size={22} className="text-amber-400"/> {t('settings.title', 'Configurações')}
           </h1>
-          <p className="text-gray-400 text-sm mt-1">Gerenciamento de preferências, políticas de acesso e infraestrutura</p>
+          <p className="text-gray-400 text-sm mt-1">{t('settings.subtitle', 'Gerenciamento de preferências, políticas de acesso e infraestrutura')}</p>
         </div>
 
         {/* Abas de Navegação: Cliente vs Super Admin */}
@@ -178,7 +180,7 @@ export default function SettingsPage() {
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            🏢 Preferências da Empresa
+            🏢 {t('nav.client_settings', 'Preferências da Empresa')}
           </button>
           <button
             onClick={() => setSettingsTab('admin')}
@@ -188,7 +190,7 @@ export default function SettingsPage() {
                 : 'text-gray-400 hover:text-white'
             }`}
           >
-            🔒 Infraestrutura (Super Admin)
+            🔒 {t('nav.admin_settings', 'Infraestrutura (Super Admin)')}
           </button>
         </div>
       </div>

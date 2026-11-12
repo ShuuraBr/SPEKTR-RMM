@@ -73,12 +73,12 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     }
     let where = `WHERE m.deleted_at IS NULL AND m.status!='inactive'`;
     if (cid) {
-      where += ` AND m.client_id=?`;
+      where += ` AND (m.client_id=? OR m.client_id IS NULL)`;
       p.push(cid);
     }
     if (scope === 'machine' && machine_id) {
-      where += ` AND m.id=?`;
-      p.push(machine_id);
+      where += ` AND (m.id=? OR m.hostname=?)`;
+      p.push(machine_id, machine_id);
     }
 
     const [r] = await db.execute(
@@ -100,17 +100,17 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     let join = '';
     const params: any[] = [];
     if (scope === 'group' && group_id) {
-      join = `INNER JOIN machine_group_members mgm ON mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci AND mgm.group_id COLLATE utf8mb4_unicode_ci = ?`;
+      join = `INNER JOIN machine_group_members mgm ON (mgm.machine_id COLLATE utf8mb4_unicode_ci = m.id COLLATE utf8mb4_unicode_ci OR mgm.machine_id COLLATE utf8mb4_unicode_ci = m.hostname COLLATE utf8mb4_unicode_ci) AND mgm.group_id COLLATE utf8mb4_unicode_ci = ?`;
       params.push(group_id);
     }
     let where = `WHERE m.deleted_at IS NULL AND m.status != 'inactive'`;
     if (cid) {
-      where += ` AND m.client_id COLLATE utf8mb4_unicode_ci = ?`;
+      where += ` AND (m.client_id COLLATE utf8mb4_unicode_ci = ? OR m.client_id IS NULL)`;
       params.push(cid);
     }
     if (scope === 'machine' && machine_id) {
-      where += ` AND m.id COLLATE utf8mb4_unicode_ci = ?`;
-      params.push(machine_id);
+      where += ` AND (m.id COLLATE utf8mb4_unicode_ci = ? OR m.hostname COLLATE utf8mb4_unicode_ci = ?)`;
+      params.push(machine_id, machine_id);
     }
 
     const [osLicenses] = await db.execute(
@@ -122,7 +122,7 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     const [softwareRows] = await db.execute(
       `SELECT s.id, s.machine_id, m.hostname, s.name, s.version, s.publisher AS vendor, s.install_date
        FROM software_inventory s
-       INNER JOIN machines m ON m.id COLLATE utf8mb4_unicode_ci = s.machine_id COLLATE utf8mb4_unicode_ci
+       INNER JOIN machines m ON (m.id COLLATE utf8mb4_unicode_ci = s.machine_id COLLATE utf8mb4_unicode_ci OR m.hostname COLLATE utf8mb4_unicode_ci = s.machine_id COLLATE utf8mb4_unicode_ci)
        ${join} ${where}
        ORDER BY m.hostname, s.name`,
       [...params]
@@ -143,12 +143,12 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     }
     let where = `WHERE m.deleted_at IS NULL AND m.status != 'inactive'`;
     if (cid) {
-      where += ` AND m.client_id COLLATE utf8mb4_unicode_ci = ?`;
+      where += ` AND (m.client_id COLLATE utf8mb4_unicode_ci = ? OR m.client_id IS NULL)`;
       params.push(cid);
     }
     if (scope === 'machine' && machine_id) {
-      where += ` AND m.id COLLATE utf8mb4_unicode_ci = ?`;
-      params.push(machine_id);
+      where += ` AND (m.id COLLATE utf8mb4_unicode_ci = ? OR m.hostname COLLATE utf8mb4_unicode_ci = ?)`;
+      params.push(machine_id, machine_id);
     }
 
     const [machines] = await db.execute(

@@ -2151,10 +2151,11 @@ type Win32_VideoController struct {
 	CurrentHorizontalResolution, CurrentVerticalResolution, CurrentRefreshRate uint32
 }
 type Win32_NetworkAdapter struct {
-	Name, Description, Manufacturer, MACAddress, AdapterType string
-	AdapterTypeID                                            uint16
-	Speed                                                    uint64
-	NetEnabled                                               bool
+	Name, Description, Manufacturer, MACAddress, AdapterType, NetConnectionID string
+	AdapterTypeID                                                            uint16
+	InterfaceIndex                                                           uint32
+	Speed                                                                    uint64
+	NetEnabled                                                               bool
 }
 type Win32_NetworkAdapterConfiguration struct {
 	MACAddress, DHCPServer, Description    string
@@ -2269,18 +2270,20 @@ type GPUInfo struct {
 	VRAM_GB            float64 `json:"vram_gb"`
 }
 type NetworkAdapterInfo struct {
-	Name        string   `json:"name"`
-	Description string   `json:"description"`
-	Manufacturer string  `json:"manufacturer"`
-	MAC         string   `json:"mac"`
-	AdapterType string   `json:"adapter_type"`
-	Gateway     string   `json:"gateway"`
-	IPs         []string `json:"ips"`
-	Subnets     []string `json:"subnets"`
-	DNSServers  []string `json:"dns_servers"`
-	SpeedMbps   float64  `json:"speed_mbps"`
-	Enabled     bool     `json:"enabled"`
-	DHCPEnabled bool     `json:"dhcp_enabled"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Manufacturer string   `json:"manufacturer"`
+	MAC          string   `json:"mac"`
+	AdapterType  string   `json:"adapter_type"`
+	Gateway      string   `json:"gateway"`
+	IPs          []string `json:"ips"`
+	Subnets      []string `json:"subnets"`
+	DNSServers   []string `json:"dns_servers"`
+	SpeedMbps    float64  `json:"speed_mbps"`
+	Enabled      bool     `json:"enabled"`
+	DHCPEnabled  bool     `json:"dhcp_enabled"`
+	NetworkName  string   `json:"network_name,omitempty"`
+	SSID         string   `json:"ssid,omitempty"`
 }
 type AudioDevice struct {
 	Name         string `json:"name"`
@@ -2718,7 +2721,63 @@ func queryGPUs() []GPUInfo {
 	}
 	return gpus
 }
+type netProfileEntry struct {
+	InterfaceAlias string `json:"InterfaceAlias"`
+	InterfaceIndex uint32 `json:"InterfaceIndex"`
+	Name           string `json:"Name"`
+}
+
+func getActiveNetworkProfiles() (map[string]string, string) {
+	aliasMap := make(map[string]string)
+	var wifiSSID string
+
+	// 1. Wi-Fi SSID via netsh wlan show interfaces
+	if out, err := execTimeout(3*time.Second, "netsh", "wlan", "show", "interfaces"); err == nil {
+		lines := strings.Split(string(out), "\n")
+		for _, l := range lines {
+			l = strings.TrimSpace(l)
+			if strings.HasPrefix(l, "SSID") && strings.Contains(l, ":") {
+				parts := strings.SplitN(l, ":", 2)
+				if len(parts) == 2 {
+					val := strings.TrimSpace(parts[1])
+					if val != "" && !strings.Contains(strings.ToLower(l), "bssid") {
+						wifiSSID = val
+						break
+					}
+				}
+			}
+		}
+	}
+
+	// 2. PowerShell Get-NetConnectionProfile
+	psCmd := "Get-NetConnectionProfile | Select-Object -Property InterfaceAlias,InterfaceIndex,Name | ConvertTo-Json -Compress"
+	if out, err := execTimeout(3*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", psCmd); err == nil {
+		raw := strings.TrimSpace(string(out))
+		if strings.HasPrefix(raw, "[") {
+			var list []netProfileEntry
+			if err := json.Unmarshal([]byte(raw), &list); err == nil {
+				for _, p := range list {
+					if p.Name != "" {
+						aliasMap[strings.ToLower(clean(p.InterfaceAlias))] = p.Name
+						aliasMap[fmt.Sprint(p.InterfaceIndex)] = p.Name
+					}
+				}
+			}
+		} else if strings.HasPrefix(raw, "{") {
+			var single netProfileEntry
+			if err := json.Unmarshal([]byte(raw), &single); err == nil && single.Name != "" {
+				aliasMap[strings.ToLower(clean(single.InterfaceAlias))] = single.Name
+				aliasMap[fmt.Sprint(single.InterfaceIndex)] = single.Name
+			}
+		}
+	}
+
+	return aliasMap, wifiSSID
+}
+
 func queryNetwork() []NetworkAdapterInfo {
+	aliasMap, wifiSSID := getActiveNetworkProfiles()
+
 	var adapters []Win32_NetworkAdapter
 	wmi.Query("SELECT * FROM Win32_NetworkAdapter WHERE PhysicalAdapter=TRUE", &adapters)
 	var configs []Win32_NetworkAdapterConfiguration
@@ -2735,14 +2794,59 @@ func queryNetwork() []NetworkAdapterInfo {
 			continue
 		}
 		at := map[uint16]string{0: "Ethernet", 71: "Wi-Fi"}[a.AdapterTypeID]
+		isWifi := false
 		if at == "" {
-			if strings.Contains(strings.ToLower(a.Description), "wireless") {
+			if strings.Contains(strings.ToLower(a.Description), "wireless") || strings.Contains(strings.ToLower(a.Name), "wi-fi") {
 				at = "Wi-Fi"
+				isWifi = true
 			} else {
 				at = clean(a.AdapterType)
 			}
+		} else if at == "Wi-Fi" {
+			isWifi = true
 		}
-		ni := NetworkAdapterInfo{Name: clean(a.Name), Description: clean(a.Description), Manufacturer: clean(a.Manufacturer), MAC: a.MACAddress, AdapterType: at, SpeedMbps: float64(a.Speed) / 1_000_000, Enabled: a.NetEnabled}
+
+		ni := NetworkAdapterInfo{
+			Name:         clean(a.Name),
+			Description:  clean(a.Description),
+			Manufacturer: clean(a.Manufacturer),
+			MAC:          a.MACAddress,
+			AdapterType:  at,
+			SpeedMbps:    float64(a.Speed) / 1_000_000,
+			Enabled:      a.NetEnabled,
+		}
+
+		// Detect real connected network profile / SSID
+		netName := ""
+		if clean(a.NetConnectionID) != "" {
+			if val, ok := aliasMap[strings.ToLower(clean(a.NetConnectionID))]; ok {
+				netName = val
+			}
+		}
+		if netName == "" && a.InterfaceIndex > 0 {
+			if val, ok := aliasMap[fmt.Sprint(a.InterfaceIndex)]; ok {
+				netName = val
+			}
+		}
+
+		if isWifi {
+			if wifiSSID != "" {
+				ni.SSID = wifiSSID
+				if netName == "" {
+					netName = wifiSSID
+				}
+			}
+		}
+
+		if netName == "" && a.NetEnabled {
+			if dom := os.Getenv("USERDNSDOMAIN"); dom != "" {
+				netName = strings.ToLower(dom)
+			} else if dom := os.Getenv("USERDOMAIN"); dom != "" {
+				netName = dom
+			}
+		}
+		ni.NetworkName = netName
+
 		if cfg, ok := cfgMap[a.MACAddress]; ok {
 			ni.IPs = cfg.IPAddress
 			ni.Subnets = cfg.IPSubnet
@@ -3186,14 +3290,9 @@ func wtsActiveConsoleUserName() string {
 	return wtsUserNameForSession(sessID)
 }
 
-// wtsAnyActiveSessionUserName enumerates every Terminal Services session
-// (covers RDP, not just the physical console) and returns the user of the
-// first one that actually resolves to a name. Deliberately not filtering by
-// WTSActive state — on some machines (VM console sessions in particular)
-// a genuinely logged-in session was observed not reporting that state, so
-// trying every session and letting an empty username naturally skip
-// non-user sessions (services, listeners) is more robust than guessing
-// which state values count as "logged in" on a given setup.
+// wtsAnyActiveSessionUserName enumerates Terminal Services sessions, prioritizing
+// WTSActive (state == 0) interactive users (console or RDP) so that an active operator
+// (e.g. fabricio.everto) is never shadowed by an earlier disconnected session (e.g. breno.vilela).
 func wtsAnyActiveSessionUserName() string {
 	var sessionInfo uintptr
 	var count uint32
@@ -3206,12 +3305,27 @@ func wtsAnyActiveSessionUserName() string {
 	defer procWTSFreeMemory.Call(sessionInfo)
 	entries := (*[1 << 10]wtsSessionInfoW)(unsafe.Pointer(sessionInfo))[:count:count]
 	log.Printf("[USER] WTSEnumerateSessions: %d sessão(ões)", count)
+
+	var fallbackName string
+	// Pass 1: Procura explicitamente sessões ativas (WTSActive = 0)
 	for _, e := range entries {
-		name := wtsUserNameForSession(uintptr(e.SessionID))
+		name := strings.TrimSpace(wtsUserNameForSession(uintptr(e.SessionID)))
+		if name == "" || strings.EqualFold(name, "SYSTEM") || strings.EqualFold(name, "LOCAL SERVICE") || strings.EqualFold(name, "NETWORK SERVICE") || strings.HasPrefix(strings.ToUpper(name), "DWM-") || strings.HasPrefix(strings.ToUpper(name), "UMFD-") {
+			continue
+		}
 		log.Printf("[USER]   session=%d state=%d user=%q", e.SessionID, e.State, name)
-		if name != "" {
+		if e.State == 0 { // WTSActive
+			log.Printf("[USER] Sessão WTSActive encontrada: %s (session %d)", name, e.SessionID)
 			return name
 		}
+		if fallbackName == "" {
+			fallbackName = name
+		}
+	}
+
+	if fallbackName != "" {
+		log.Printf("[USER] Nenhuma sessão WTSActive com usuário, utilizando fallback: %s", fallbackName)
+		return fallbackName
 	}
 	return ""
 }

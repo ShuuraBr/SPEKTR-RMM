@@ -174,7 +174,10 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(MachineLocationSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { latitude, longitude } = v.data;
-    await db.execute("UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=?", [latitude, longitude, req.params.id]);
+    await db.execute(
+      "UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=? OR hostname=?",
+      [latitude, longitude, req.params.id, req.params.id]
+    );
     return { ok: true };
   });
 

@@ -187,17 +187,24 @@ export default function Sidebar() {
         fixed md:static inset-y-0 left-0 z-50 flex transition-all duration-200
         ${!mobileOpen ? 'max-md:hidden' : ''}`}>
 
-      {/* Logo — Idêntico ao Site Institucional */}
+      {/* Logo — Padronizado com Raio em Âmbar */}
       <div className={`p-4 border-b border-gray-800 flex items-center ${collapsed ? 'justify-center' : 'justify-between'}`}>
         {!collapsed ? (
-          <div className="flex items-center gap-2">
-            <span className="text-xl font-black tracking-wider text-white">SPEKTR</span>
-            <span className="text-[10px] font-bold tracking-widest uppercase px-2 py-0.5 rounded-md border border-amber-500/40 text-amber-400 bg-amber-500/10">
-              RMM PLATFORM
-            </span>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
+              <Zap size={18} className="text-amber-400 fill-amber-400/20" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xl font-black tracking-wider text-white">SPEKTR</span>
+              <span className="text-[10px] font-bold tracking-widest uppercase px-1.5 py-0.5 rounded-md border border-amber-500/40 text-amber-400 bg-amber-500/10">
+                RMM
+              </span>
+            </div>
           </div>
         ) : (
-          <span className="text-xl font-black text-amber-400" title="Spektr RMM Platform">⚡</span>
+          <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center" title="Spektr RMM Platform">
+            <Zap size={20} className="text-amber-400 fill-amber-400/20" />
+          </div>
         )}
         <div className="flex items-center gap-1">
           <button

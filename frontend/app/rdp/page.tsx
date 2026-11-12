@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2, Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
+import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -10,6 +12,7 @@ interface Machine { id: string; hostname: string; status: string; os_name: strin
 interface RDPMonitor { index: number; x: number; y: number; width: number; height: number; name: string; }
 
 export default function RDPPage() {
+  const { t } = useI18n();
   const canvasRef    = useRef<HTMLCanvasElement>(null);
   const wrapRef      = useRef<HTMLDivElement>(null);
   const esRef        = useRef<EventSource|null>(null);
@@ -363,7 +366,7 @@ export default function RDPPage() {
       <div className="flex items-center justify-between flex-wrap gap-3 flex-shrink-0">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <MonitorPlay size={18} className="text-amber-400"/> Acesso Visual Remoto
+            <MonitorPlay size={18} className="text-amber-400"/> {t('rdp.title', 'Acesso Remoto RDP')}
           </h1>
         </div>
         <div className="flex items-center gap-3">
@@ -371,7 +374,7 @@ export default function RDPPage() {
             <div className="flex items-center gap-3 text-xs">
               <span className="text-emerald-400 font-medium flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block animate-pulse"/>
-                Conectado
+                {t('rdp.connected', 'Conectado')}
               </span>
               <span className="text-gray-500">{fps} fps · {frameKB} KB/frame</span>
               {frameW > 0 && <span className="text-gray-600">{frameW}×{frameH}</span>}
@@ -386,11 +389,13 @@ export default function RDPPage() {
 
       {/* Controls bar */}
       <div className="bg-gray-900 border border-gray-800 rounded-xl px-4 py-3 flex flex-wrap items-center gap-3 flex-shrink-0">
-        <select value={selectedId} onChange={e => setSelectedId(e.target.value)} disabled={connected || pending}
-          className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-sm text-gray-200 focus:outline-none focus:border-amber-500 disabled:opacity-50 min-w-56">
-          <option value="">Selecione uma máquina...</option>
-          {machines.map(m => <option key={m.id} value={m.id}>{m.hostname}</option>)}
-        </select>
+        <MachineSelect
+          machines={machines}
+          value={selectedId}
+          onChange={val => setSelectedId(val === 'all' ? '' : val)}
+          placeholder={t('rdp.select_ph', 'Selecione uma máquina...')}
+          showAllOption={false}
+        />
 
         <div className="flex items-center gap-2 px-2.5 py-1.5 bg-amber-500/10 border border-amber-500/20 rounded-lg">
           <Lock size={11} className="text-amber-400"/>

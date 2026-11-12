@@ -7,6 +7,7 @@ import {
   Tooltip, ResponsiveContainer, AreaChart, Area
 } from 'recharts';
 import MachineSelect from '@/components/MachineSelect';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -24,6 +25,7 @@ const CHART_COLORS = {
 };
 
 export default function TelemetryPage() {
+  const { t } = useI18n();
   const [machines, setMachines]   = useState<any[]>([]);
   const [selected, setSelected]   = useState<string>('');
   const [telemetry, setTelemetry] = useState<any[]>([]);
@@ -83,20 +85,20 @@ export default function TelemetryPage() {
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Telemetria</h1>
-          <p className="text-gray-400 text-sm mt-1">Performance em tempo real</p>
+          <h1 className="text-2xl font-bold text-white">{t('tel.title', 'Telemetria')}</h1>
+          <p className="text-gray-400 text-sm mt-1">{t('tel.subtitle', 'Performance em tempo real')}</p>
         </div>
         <div className="flex items-center gap-3">
           <MachineSelect
             machines={machines}
             value={selected}
             onChange={val => setSelected(val)}
-            placeholder="Selecione uma máquina..."
+            placeholder={t('tel.select_ph', 'Selecione uma máquina...')}
             showAllOption={false}
           />
           <button onClick={() => loadTelemetry(selected)}
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-            <RefreshCw size={13}/> Atualizar
+            <RefreshCw size={13}/> {t('ui.refresh', 'Atualizar')}
           </button>
         </div>
       </div>
@@ -108,12 +110,12 @@ export default function TelemetryPage() {
             sub={latest.cpu > 80 ? 'Alta' : latest.cpu > 50 ? 'Moderada' : 'Normal'}/>
           <StatCard label="RAM"       value={`${latest.ram}%`}       color="text-blue-400"   icon={<HardDrive size={14}/>}
             sub={`${latest.ram_used}/${latest.ram_total} GB`}/>
-          <StatCard label="Env. Rede" value={`${latest.net_sent >= 1024 ? (latest.net_sent/1024).toFixed(1)+' MB/s' : latest.net_sent.toFixed(0)+' KB/s'}`}
-            color="text-emerald-400" icon={<ArrowUp size={14}/>} sub="Upload"/>
-          <StatCard label="Rec. Rede" value={`${latest.net_recv >= 1024 ? (latest.net_recv/1024).toFixed(1)+' MB/s' : latest.net_recv.toFixed(0)+' KB/s'}`}
-            color="text-violet-400" icon={<ArrowDown size={14}/>} sub="Download"/>
-          <StatCard label="Disco Leit." value={`${latest.disk_read} MB/s`}  color="text-rose-400"   icon={<Activity size={14}/>} sub="Read"/>
-          <StatCard label="Disco Escr." value={`${latest.disk_write} MB/s`} color="text-orange-400" icon={<Activity size={14}/>} sub="Write"/>
+          <StatCard label={t('tel.net_sent', 'Env. Rede')} value={`${latest.net_sent >= 1024 ? (latest.net_sent/1024).toFixed(1)+' MB/s' : latest.net_sent.toFixed(0)+' KB/s'}`}
+            color="text-emerald-400" icon={<ArrowUp size={14}/>} sub={t('tel.upload', 'Upload')}/>
+          <StatCard label={t('tel.net_recv', 'Rec. Rede')} value={`${latest.net_recv >= 1024 ? (latest.net_recv/1024).toFixed(1)+' MB/s' : latest.net_recv.toFixed(0)+' KB/s'}`}
+            color="text-violet-400" icon={<ArrowDown size={14}/>} sub={t('tel.download', 'Download')}/>
+          <StatCard label={t('tel.disk_read', 'Disco Leit.')} value={`${latest.disk_read} MB/s`}  color="text-rose-400"   icon={<Activity size={14}/>} sub="Read"/>
+          <StatCard label={t('tel.disk_write', 'Disco Escr.')} value={`${latest.disk_write} MB/s`} color="text-orange-400" icon={<Activity size={14}/>} sub="Write"/>
         </div>
       )}
 
@@ -121,15 +123,15 @@ export default function TelemetryPage() {
         <div className="flex items-center justify-center h-48 text-gray-500 text-sm">
           <div className="text-center space-y-2">
             <div className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto"/>
-            <p>Carregando...</p>
+            <p>{t('ui.loading', 'Carregando...')}</p>
           </div>
         </div>
       )}
 
       {!loading && telemetry.length === 0 && (
         <div className="flex flex-col items-center justify-center h-48 text-gray-500 space-y-2">
-          <Activity size={32} className="text-gray-700"/>
-          <p className="text-sm">Nenhum dado ainda. O agente envia a cada 60 segundos.</p>
+          <Activity size={32} className="opacity-30"/>
+          <p className="text-sm">{t('tel.no_data', 'Nenhum dado de telemetria encontrado para esta máquina.')}</p>
           {machine && <Link href={`/inventory/${machine.id}`} className="text-xs text-amber-400 hover:underline">Ver inventário de {machine.hostname}</Link>}
         </div>
       )}

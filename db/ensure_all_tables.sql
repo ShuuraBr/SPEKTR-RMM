@@ -197,6 +197,8 @@ CREATE TABLE IF NOT EXISTS network_inventory (
   machine_id    CHAR(36)     NOT NULL,
   mac_address   VARCHAR(30)  NOT NULL,
   description   VARCHAR(255) NULL,
+  network_name  VARCHAR(150) NULL,
+  adapter_type  VARCHAR(50)  NULL,
   ip_addresses  JSON         NULL,
   gateway       VARCHAR(45)  NULL,
   collected_at  DATETIME(6)  NOT NULL,
