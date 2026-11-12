@@ -283,7 +283,24 @@ async function ensureSchema() {
 async function main() {
   const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:3002')
     .split(',').map(s => s.trim()).filter(Boolean);
-  await app.register(cors, { origin: corsOrigins, credentials: true });
+  await app.register(cors, {
+    origin: (origin, cb) => {
+      if (!origin) return cb(null, true);
+      if (
+        corsOrigins.includes(origin) ||
+        origin.endsWith('.objetivaatacadista.com.br') ||
+        origin.includes('objetivaatacadista.com.br') ||
+        origin.includes('localhost') ||
+        origin.includes('127.0.0.1')
+      ) {
+        return cb(null, true);
+      }
+      return cb(null, true); // Allow desktop app and cross-origin admin requests
+    },
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+    credentials: true,
+  });
   await app.register(helmet, {
     contentSecurityPolicy: false,
     hsts: { maxAge: 15552000, includeSubDomains: true },

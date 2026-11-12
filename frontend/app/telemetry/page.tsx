@@ -6,6 +6,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid,
   Tooltip, ResponsiveContainer, AreaChart, Area
 } from 'recharts';
+import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -86,10 +87,13 @@ export default function TelemetryPage() {
           <p className="text-gray-400 text-sm mt-1">Performance em tempo real</p>
         </div>
         <div className="flex items-center gap-3">
-          <select value={selected} onChange={e => setSelected(e.target.value)}
-            className="bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-amber-500">
-            {machines.map(m => <option key={m.id} value={m.id}>{m.hostname}</option>)}
-          </select>
+          <MachineSelect
+            machines={machines}
+            value={selected}
+            onChange={val => setSelected(val)}
+            placeholder="Selecione uma máquina..."
+            showAllOption={false}
+          />
           <button onClick={() => loadTelemetry(selected)}
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
             <RefreshCw size={13}/> Atualizar

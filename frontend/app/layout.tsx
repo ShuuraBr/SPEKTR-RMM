@@ -27,8 +27,11 @@ export const metadata: Metadata = {
   // forced Turbopack off for the production build. A pre-made static
   // PNG needs no server-side conversion at all.
   icons: {
-    icon: [{ url: '/favicon.png', type: 'image/png' }],
-    apple: [{ url: '/icon-180.png', sizes: '180x180', type: 'image/png' }],
+    icon: [
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon.png', type: 'image/png' },
+    ],
+    apple: [{ url: '/favicon.svg' }],
   },
 };
 

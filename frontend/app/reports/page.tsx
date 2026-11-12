@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useI18n } from '@/lib/i18n';
+import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -339,16 +340,13 @@ export default function ReportsPage() {
         )}
 
         {scope === 'machine' && (
-          <select
+          <MachineSelect
+            machines={machines}
             value={selectedMachine}
-            onChange={e => setSelectedMachine(e.target.value)}
-            className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
-          >
-            <option value="">Selecione uma máquina...</option>
-            {machines.map(m => (
-              <option key={m.id} value={m.id}>{m.hostname} ({m.status})</option>
-            ))}
-          </select>
+            onChange={val => setSelectedMachine(val)}
+            placeholder={t('ui.by_machine', 'Selecione uma máquina...')}
+            showAllOption={false}
+          />
         )}
       </div>
 

@@ -119,6 +119,17 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const [software] = await db.execute('SELECT * FROM software_inventory WHERE machine_id=? ORDER BY name', [id]) as any;
     const m = machines[0];
 
+    // Buscar telemetria mais recente para uptime_hours
+    try {
+      const [latestTel] = await db.execute(
+        'SELECT uptime_hours, recorded_at FROM telemetry WHERE machine_id=? AND uptime_hours IS NOT NULL ORDER BY recorded_at DESC LIMIT 1',
+        [id]
+      ) as any;
+      if (latestTel && latestTel.length && latestTel[0].uptime_hours != null) {
+        m.uptime_hours = latestTel[0].uptime_hours;
+      }
+    } catch {}
+
     let volumes: any[] = [];
     if (m.volumes) {
       if (Array.isArray(m.volumes)) {
@@ -137,7 +148,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/machines/:id/telemetry', { preHandler: requireAuth }, async (req: any) => {
     const { id } = req.params;
     const [rows] = await db.execute(
-      `SELECT cpu_usage_pct,cpu_temp_c,ram_used_mb,ram_total_mb,ram_usage_pct,disk_usage,net_sent_kbps,net_recv_kbps,disk_read_mbps,disk_write_mbps,recorded_at
+      `SELECT cpu_usage_pct,cpu_temp_c,ram_used_mb,ram_total_mb,ram_usage_pct,disk_usage,net_sent_kbps,net_recv_kbps,disk_read_mbps,disk_write_mbps,uptime_hours,recorded_at
        FROM telemetry WHERE machine_id=? ORDER BY recorded_at DESC LIMIT 60`,
       [id]
     );
@@ -174,6 +185,15 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const signed = signCommand('restart_service', {});
     socket.send(JSON.stringify(signed));
     return { ok: true, message: 'Reinicialização agendada — o serviço será reiniciado em ~3s' };
+  });
+
+  // Reinicialização segura da máquina (Windows) com assinatura Zero Trust HMAC
+  app.post('/api/machines/:id/reboot-system', { preHandler: requireAuth }, async (req: any, reply) => {
+    const socket = agentSockets.get(req.params.id);
+    if (!socket) return reply.code(404).send({ error: 'Agente offline' });
+    const signed = signCommand('reboot_machine', { reason: 'Reboot preventivo solicitado pelo administrador via Spektr RMM' });
+    socket.send(JSON.stringify(signed));
+    return { ok: true, message: 'Comando de reinicialização do Windows enviado com sucesso' };
   });
 
   // ══════════════════════════════════════════════════════════════
