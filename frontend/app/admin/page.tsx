@@ -953,13 +953,13 @@ const filtered = clients.filter((c: any) => {
         </div>
       </header>
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         {/* Sidebar */}
-        <aside className="w-48 border-r border-gray-800 flex flex-col py-4 flex-shrink-0">
+        <aside className="w-full md:w-48 border-b md:border-b-0 md:border-r border-gray-800 flex md:flex-col py-2 md:py-4 flex-shrink-0 overflow-x-auto md:overflow-y-auto">
           {tabs.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
-              className={`flex items-center gap-3 px-4 py-2.5 text-sm transition-colors text-left
-                ${tab === t.id ? 'bg-amber-500/10 text-amber-400 border-r-2 border-amber-400' : 'text-gray-500 hover:text-gray-300 hover:bg-gray-900'}`}>
+              className={`flex items-center gap-2.5 md:gap-3 px-3.5 md:px-4 py-2 md:py-2.5 text-xs sm:text-sm transition-colors text-left whitespace-nowrap
+                ${tab === t.id ? 'bg-amber-500/10 text-amber-400 border-b-2 md:border-b-0 md:border-r-2 border-amber-400 font-semibold' : 'text-gray-500 hover:text-gray-300 hover:bg-gray-900'}`}>
               <t.icon size={15}/>
               {t.label}
             </button>

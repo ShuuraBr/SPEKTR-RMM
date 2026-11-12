@@ -213,7 +213,7 @@ export default function MachinesPage() {
         </div>
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {[{label: t('dash.total', 'TOTAL'), value:machines.length,color:'text-white'},{label: t('dash.online', 'ONLINE'), value:online,color:'text-emerald-400'},{label: t('dash.offline', 'OFFLINE'), value:offline,color:'text-gray-500'}].map(s => (
           <div key={s.label} className="bg-gray-900 border border-gray-800 rounded-xl p-4">
             <p className="text-xs text-gray-500 font-medium tracking-wider">{s.label}</p>
@@ -222,10 +222,10 @@ export default function MachinesPage() {
         ))}
       </div>
 
-      <div className="flex gap-1 border-b border-gray-800">
+      <div className="flex gap-1 border-b border-gray-800 overflow-x-auto">
         {([['active',`${t('dash.tab_active', 'Ativas')} (${machines.length})`],['inactive',`${t('dash.tab_inactive', 'Inativas / Removidas')} (${inactive.length})`],['groups',`${t('dash.tab_groups', 'Grupos')} (${groups.length})`]] as [Tab,string][]).map(([k,l]) => (
           <button key={k} onClick={() => setTab(k)}
-            className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px ${tab===k?'border-amber-400 text-amber-400 font-medium':'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
+            className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px whitespace-nowrap ${tab===k?'border-amber-400 text-amber-400 font-medium':'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
         ))}
       </div>
 
@@ -246,7 +246,7 @@ export default function MachinesPage() {
               ))}
             </div>
           )}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-x-auto w-full">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-800 text-gray-500 text-xs uppercase">
@@ -323,7 +323,7 @@ export default function MachinesPage() {
       )}
 
       {tab === 'inactive' && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+        <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-x-auto w-full">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-800 text-gray-500 text-xs uppercase">

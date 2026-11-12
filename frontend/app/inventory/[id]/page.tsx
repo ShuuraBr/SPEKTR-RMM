@@ -11,20 +11,37 @@ import ConfirmDialog from '@/components/ConfirmDialog';
 import { useI18n } from '@/lib/i18n';
 import { authFetch } from '@/lib/auth';
 
+function safeNum(val: any, decimals: number = 0): string {
+  if (val == null || val === '') return '—';
+  const n = Number(val);
+  if (isNaN(n)) return String(val);
+  return n.toFixed(decimals);
+}
+
 function parseWmiDate(rawDate?: string | null): string {
   if (!rawDate) return 'N/D';
   const str = String(rawDate).trim();
   if (!str || /invalid|null|undefined/i.test(str)) return 'N/D';
+
+  // CIM format: 20210816000000.000000+000
   const cimMatch = str.match(/^(\d{4})(\d{2})(\d{2})/);
   if (cimMatch) {
     const [_, year, month, day] = cimMatch;
     return `${day}/${month}/${year}`;
   }
+
+  // DD/MM/YYYY or MM/DD/YYYY
+  const brMatch = str.match(/^(\d{1,2})[\/\.-](\d{1,2})[\/\.-](\d{4})/);
+  if (brMatch) {
+    const [_, p1, p2, year] = brMatch;
+    return `${p1.padStart(2, '0')}/${p2.padStart(2, '0')}/${year}`;
+  }
+
   const d = new Date(str);
   if (!isNaN(d.getTime())) {
     return d.toLocaleDateString('pt-BR');
   }
-  return str.length > 25 ? 'N/D' : str;
+  return str.length > 25 ? str.slice(0, 25) : str;
 }
 
 function getCleanBiosSerial(biosSerial?: string | null, boardSerial?: string | null): string {
@@ -42,27 +59,29 @@ function formatRamSlot(slotItem: any, index: number): string {
   const rawSlot = String(slotItem.slot || '').trim();
   const rawBank = String(slotItem.bank || '').trim();
 
-  if (/Channel\s*B/i.test(rawSlot) || /Bank\s*1/i.test(rawBank) || /DIMM\s*1/i.test(rawSlot)) {
-    return 'Slot 2 (Canal B)';
+  if (/Channel[\s_-]*B/i.test(rawSlot) || /Bank[\s_-]*1/i.test(rawBank) || /DIMM[\s_-]*1\b/i.test(rawSlot) || /DIMM[\s_-]*B\b/i.test(rawSlot)) {
+    return 'Slot 2 (Canal B / DIMM 2)';
   }
-  if (/Channel\s*A/i.test(rawSlot) || /Bank\s*0/i.test(rawBank) || /DIMM\s*0/i.test(rawSlot)) {
-    return 'Slot 1 (Canal A)';
+  if (/Channel[\s_-]*A/i.test(rawSlot) || /Bank[\s_-]*0/i.test(rawBank) || /DIMM[\s_-]*0\b/i.test(rawSlot) || /DIMM[\s_-]*A\b/i.test(rawSlot)) {
+    return 'Slot 1 (Canal A / DIMM 1)';
   }
-  if (/Channel\s*C/i.test(rawSlot) || /Bank\s*2/i.test(rawBank) || /DIMM\s*2/i.test(rawSlot)) {
-    return 'Slot 3 (Canal C)';
+  if (/Channel[\s_-]*C/i.test(rawSlot) || /Bank[\s_-]*2/i.test(rawBank) || /DIMM[\s_-]*2\b/i.test(rawSlot) || /DIMM[\s_-]*C\b/i.test(rawSlot)) {
+    return 'Slot 3 (Canal C / DIMM 3)';
   }
-  if (/Channel\s*D/i.test(rawSlot) || /Bank\s*3/i.test(rawBank) || /DIMM\s*3/i.test(rawSlot)) {
-    return 'Slot 4 (Canal D)';
+  if (/Channel[\s_-]*D/i.test(rawSlot) || /Bank[\s_-]*3/i.test(rawBank) || /DIMM[\s_-]*3\b/i.test(rawSlot) || /DIMM[\s_-]*D\b/i.test(rawSlot)) {
+    return 'Slot 4 (Canal D / DIMM 4)';
   }
 
-  const m = rawSlot.match(/(?:Slot|DIMM)\s*(\d+)/i) || rawBank.match(/(?:Bank|Slot)\s*(\d+)/i);
+  const m = rawSlot.match(/(?:Slot|DIMM)[\s_-]*(\d+)/i) || rawBank.match(/(?:Bank|Slot)[\s_-]*(\d+)/i);
   if (m) {
     const num = parseInt(m[1], 10);
     return `Slot ${num + (rawBank.includes('0') ? 1 : 0)}`;
   }
 
   if (rawSlot) {
-    return rawSlot.replace(/^Controller\d+-Channel/i, 'Canal ').replace(/^Controller\d+-/i, 'Slot: ');
+    return rawSlot
+      .replace(/^Controller\d+-Channel/i, 'Canal ')
+      .replace(/^Controller\d+-/i, 'Slot: ');
   }
 
   return `Slot ${index + 1}`;
@@ -344,8 +363,15 @@ export default function InventoryPage() {
                 ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                 : 'bg-gray-800 text-gray-500 border border-gray-700'
             }`}>
-              {machine.status === 'online' ? '● Online' : '○ Offline'}
+              {machine.status === 'online' ? `● ${t('col.status_online', 'Online')}` : `○ ${t('col.status_offline', 'Offline')}`}
             </span>
+            {primaryNic && (
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-500/15 text-blue-300 border border-blue-500/30 shrink-0 flex items-center gap-1.5" title={`${primaryNic.label} - ${primaryNic.ipv4}`}>
+                <span>{primaryNic.type === 'wireless' ? '📶' : '🔌'}</span>
+                <span className="font-semibold">{primaryNic.networkName || primaryNic.label}</span>
+                <span className="font-mono text-gray-400 text-[10px]">({primaryNic.ipv4})</span>
+              </span>
+            )}
           </div>
           <p className="text-gray-500 text-xs mt-1">
             {machine.os_name} · {machine.os_version} ·{' '}
@@ -374,12 +400,12 @@ export default function InventoryPage() {
           sub={ram?.[0]?.memory_type ?? 'DDR4'}
         />
         <Stat
-          label="Armazenamento"
-          value={disks?.length ? `${disks.length} disco(s)` : '—'}
+          label={t('inv.storage_disks', 'Armazenamento')}
+          value={disks?.length ? `${disks.length} ${t('col.disk', 'disco(s)')}` : '—'}
           sub={disks?.[0]?.media_type ?? ''}
         />
         <Stat
-          label="Tempo Ativo (Uptime)"
+          label={t('inv.uptime_title', 'Tempo Ativo (Uptime)')}
           value={uptimeDiag.text}
           sub={uptimeDiag.badge}
         />
@@ -411,23 +437,24 @@ export default function InventoryPage() {
           {/* Card Sistema */}
           <Card title={t('inv.system_info', 'Sistema Operacional')} icon={<Shield size={14}/>}>
             <Grid2>
-              <Field label="Hostname" value={machine.hostname}/>
-              <Field label="Sistema Op." value={machine.os_name?.replace('Microsoft ','')}/>
-              <Field label="Versão" value={machine.os_version}/>
-              <Field label="Arquitetura" value={machine.os_arch}/>
-              <Field label="Placa-Mãe" value={baseboard?.product}/>
-              <Field label="Fabricante MB" value={baseboard?.manufacturer}/>
-              <Field label="Versão BIOS" value={bios?.version}/>
+              <Field label={t('inv.field_hostname', 'Hostname')} value={machine.hostname}/>
+              <Field label={t('inv.field_os', 'Sistema Op.')} value={machine.os_name?.replace('Microsoft ','')}/>
+              <Field label={t('inv.field_version', 'Versão')} value={machine.os_version}/>
+              <Field label={t('inv.field_arch', 'Arquitetura')} value={machine.os_arch}/>
+              <Field label={t('inv.field_mb', 'Placa-Mãe')} value={baseboard?.product}/>
+              <Field label={t('inv.field_mb_mfg', 'Fabricante MB')} value={baseboard?.manufacturer}/>
+              <Field label={t('inv.field_bios_ver', 'Versão BIOS')} value={bios?.version}/>
               <Field label={t('inv.bios_serial', 'Serial BIOS')} value={getCleanBiosSerial(bios?.serial_number, baseboard?.serial_number)}/>
               <Field label={t('inv.bios_date', 'Data BIOS')} value={parseWmiDate(bios?.release_date)}/>
-              <Field label="Versão Agente" value={machine.agent_version}/>
+              <Field label={t('inv.field_agent_ver', 'Versão Agente')} value={machine.agent_version}/>
               {machine.agent_update_target && (
                 <div className="text-xs py-0.5 col-span-2 text-amber-400 flex items-center gap-1.5">
                   <RefreshCw size={11} className="animate-spin"/>
                   Atualizando para {machine.agent_update_target}…
                 </div>
               )}
-              <Field label="Usuário atual" value={machine.current_user || '— ninguém logado'} span/>
+              <Field label={t('inv.connected_network', 'Rede Conectada')} value={primaryNic ? `${primaryNic.type === 'wireless' ? '📶 Wi-Fi' : '🔌 Cabo'}: ${primaryNic.networkName || primaryNic.label}` : null}/>
+              <Field label={t('inv.field_current_user', 'Usuário atual')} value={machine.current_user || `— ${t('inv.nobody_logged', 'ninguém logado')}`} span/>
             </Grid2>
           </Card>
 
@@ -436,7 +463,7 @@ export default function InventoryPage() {
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <span className="text-gray-400 text-xs block">Tempo Ativo Ininterrupto</span>
+                  <span className="text-gray-400 text-xs block">{t('inv.uptime_uninterrupted', 'Tempo Ativo Ininterrupto')}</span>
                   <span className="text-xl font-bold font-mono text-white">{uptimeDiag.text}</span>
                 </div>
                 <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${uptimeDiag.color}`}>
@@ -467,7 +494,7 @@ export default function InventoryPage() {
                   className="w-full py-1.5 px-3 bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-400 rounded-lg text-xs font-medium transition-colors flex items-center justify-center gap-1.5"
                 >
                   <Power size={13} />
-                  <span>Agendar / Executar Reinicialização Preventiva do Windows</span>
+                  <span>{t('inv.reboot_preventive_btn', 'Agendar / Executar Reinicialização Preventiva do Windows')}</span>
                 </button>
               ) : null}
             </div>
@@ -476,12 +503,12 @@ export default function InventoryPage() {
           {/* Card Processador */}
           <Card title={t('inv.processor', 'Processador (CPU)')} icon={<Cpu size={14}/>}>
             <Grid2>
-              <Field label="Modelo" value={cpu?.name} span/>
-              <Field label="Fabricante" value={cpu?.manufacturer}/>
-              <Field label="Núcleos" value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
-              <Field label="Clock Máx" value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
-              <Field label="Socket" value={cpu?.socket}/>
-              <Field label="Arquitetura" value={cpu?.architecture || machine.os_arch}/>
+              <Field label={t('inv.model', 'Modelo')} value={cpu?.name} span/>
+              <Field label={t('inv.manufacturer', 'Fabricante')} value={cpu?.manufacturer}/>
+              <Field label={t('inv.cores', 'Núcleos')} value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
+              <Field label={t('inv.max_clock', 'Clock Máx')} value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
+              <Field label={t('inv.socket', 'Socket')} value={cpu?.socket}/>
+              <Field label={t('inv.architecture', 'Arquitetura')} value={cpu?.architecture || machine.os_arch}/>
             </Grid2>
           </Card>
 
@@ -489,34 +516,49 @@ export default function InventoryPage() {
           <Card title={`${t('inv.ram_memory', 'Memória RAM')} — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               <div className="text-xs text-gray-400 mb-1 flex justify-between">
-                <span>Total Instalado: <strong className="text-white">{gb(machine.ram_total_mb)}</strong></span>
-                <span>Slots Ocupados: <strong className="text-white">{ram?.length ?? 0}</strong></span>
+                <span>{t('inv.ram_installed', 'Total Instalado')}: <strong className="text-white">{gb(machine.ram_total_mb)}</strong></span>
+                <span>{t('inv.ram_occupied_slots', 'Slots Ocupados')}: <strong className="text-white">{ram?.length ?? 0}</strong></span>
               </div>
               {ram && ram.length > 0 ? (
-                ram.map((slotItem: any, i: number) => {
-                  const slotLabel = formatRamSlot(slotItem, i);
-                  return (
-                    <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-xs">
-                      <div>
-                        <span className="font-semibold text-white">{slotLabel}</span>
-                        <span className="text-gray-400 ml-2">
-                          {slotItem.memory_type || 'DDR4'} {slotItem.speed_mhz ? `${slotItem.speed_mhz} MHz` : ''}
-                        </span>
-                        {slotItem.part_number && (
-                          <span className="text-[10px] text-gray-500 block font-mono">
-                            Part: {slotItem.part_number}
+                <>
+                  {ram.map((slotItem: any, i: number) => {
+                    const slotLabel = formatRamSlot(slotItem, i);
+                    return (
+                      <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-xs">
+                        <div>
+                          <span className="font-semibold text-white">{slotLabel}</span>
+                          <span className="text-gray-400 ml-2">
+                            {slotItem.memory_type || 'DDR4'} {slotItem.speed_mhz ? `${slotItem.speed_mhz} MHz` : ''}
                           </span>
-                        )}
+                          {slotItem.part_number && (
+                            <span className="text-[10px] text-gray-500 block font-mono">
+                              Part: {slotItem.part_number}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-right">
+                          <span className="font-mono text-amber-400 font-semibold">{gb(slotItem.capacity_mb)}</span>
+                          <span className="text-gray-400 ml-2 block text-[11px]">{slotItem.manufacturer || 'Kingston'}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {ram.length === 1 && (
+                    <div className="flex items-center justify-between bg-white/5 border border-dashed border-gray-700/60 rounded-lg px-3 py-2 text-xs opacity-75">
+                      <div>
+                        <span className="font-semibold text-gray-400">
+                          {formatRamSlot(ram[0], 0).includes('Slot 2') ? 'Slot 1 (Canal A / DIMM 1)' : 'Slot 2 (Canal B / DIMM 2)'}
+                        </span>
+                        <span className="text-gray-500 ml-2 italic">{t('inv.slot_empty', 'Vazio [Disponível para Upgrade]')}</span>
                       </div>
                       <div className="text-right">
-                        <span className="font-mono text-amber-400 font-semibold">{gb(slotItem.capacity_mb)}</span>
-                        <span className="text-gray-400 ml-2 block text-[11px]">{slotItem.manufacturer || 'Kingston'}</span>
+                        <span className="font-mono text-gray-500 font-semibold">— {t('inv.slot_free', 'livre')}</span>
                       </div>
                     </div>
-                  );
-                })
+                  )}
+                </>
               ) : (
-                <div className="text-xs text-gray-500 py-2">Capacidade total: {gb(machine.ram_total_mb)}</div>
+                <div className="text-xs text-gray-500 py-2">{t('inv.no_ram_modules', 'Nenhum módulo de memória catalogado.')}</div>
               )}
             </div>
           </Card>
@@ -524,10 +566,10 @@ export default function InventoryPage() {
           {/* Card Placa-Mãe & BIOS (Item 5) */}
           <Card title={t('inv.motherboard_bios', 'Placa-Mãe & BIOS')} icon={<Shield size={14}/>}>
             <Grid2>
-              <Field label="Fabricante MB" value={baseboard?.manufacturer}/>
-              <Field label="Produto MB" value={baseboard?.product}/>
+              <Field label={t('inv.field_mb_mfg', 'Fabricante MB')} value={baseboard?.manufacturer}/>
+              <Field label={t('inv.field_mb_prod', 'Produto MB')} value={baseboard?.product}/>
               <Field label={t('inv.mb_serial', 'Serial Placa')} value={baseboard?.serial_number || 'N/D'}/>
-              <Field label="Versão BIOS" value={bios?.version}/>
+              <Field label={t('inv.field_bios_ver', 'Versão BIOS')} value={bios?.version}/>
               <Field label={t('inv.bios_date', 'Data BIOS')} value={parseWmiDate(bios?.release_date)}/>
               <Field label={t('inv.bios_serial', 'Serial BIOS')} value={getCleanBiosSerial(bios?.serial_number, baseboard?.serial_number)}/>
             </Grid2>
@@ -581,11 +623,11 @@ export default function InventoryPage() {
 
           {/* Armazenamento — Discos e Volumes */}
           <div className="lg:col-span-2">
-            <Card title="Armazenamento — Discos Físicos & Partições" icon={<HardDrive size={14}/>}>
+            <Card title={t('inv.storage_primary_partitions', 'Armazenamento — Discos Físicos & Partições')} icon={<HardDrive size={14}/>}>
               <div className="space-y-4">
                 {disks && disks.length > 0 && (
                   <div>
-                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Discos Físicos</h4>
+                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('inv.storage_physical_disks', 'Discos Físicos')}</h4>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                       {disks.map((d: any, i: number) => (
                         <div key={i} className="bg-white/5 rounded-lg p-3 text-xs space-y-1">
@@ -610,19 +652,19 @@ export default function InventoryPage() {
                     <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Partições & Volumes</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {volumes.map((v: any, i: number) => {
-                        const usedPct = v.used_pct ?? 0;
+                        const usedPct = Number(v.used_pct ?? 0);
                         const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
                         return (
                           <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
                             <div className="flex items-center justify-between text-xs">
                               <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
-                              <span className="text-gray-400">{usedPct.toFixed(0)}%</span>
+                              <span className="text-gray-400">{safeNum(usedPct, 0)}%</span>
                             </div>
                             <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
                               <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
                             </div>
                             <div className="text-[11px] text-gray-500 flex justify-between">
-                              <span>{v.used_gb?.toFixed(1)} GB de {v.size_gb?.toFixed(1)} GB</span>
+                              <span>{safeNum(v.used_gb, 1)} GB de {safeNum(v.size_gb, 1)} GB</span>
                               <span>{v.file_system}</span>
                             </div>
                           </div>
@@ -644,12 +686,12 @@ export default function InventoryPage() {
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card title={t('inv.processor', 'Processador (CPU)')} icon={<Cpu size={14}/>}>
             <Grid2>
-              <Field label="Modelo" value={cpu?.name} span/>
-              <Field label="Fabricante" value={cpu?.manufacturer}/>
-              <Field label="Núcleos" value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
-              <Field label="Clock Máx" value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
-              <Field label="Socket" value={cpu?.socket}/>
-              <Field label="Arquitetura" value={cpu?.architecture || machine.os_arch}/>
+              <Field label={t('inv.model', 'Modelo')} value={cpu?.name} span/>
+              <Field label={t('inv.manufacturer', 'Fabricante')} value={cpu?.manufacturer}/>
+              <Field label={t('inv.cores', 'Núcleos')} value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
+              <Field label={t('inv.max_clock', 'Clock Máx')} value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
+              <Field label={t('inv.socket', 'Socket')} value={cpu?.socket}/>
+              <Field label={t('inv.architecture', 'Arquitetura')} value={cpu?.architecture || machine.os_arch}/>
               <Field label="Cache L2" value={cpu?.l2_cache_mb ? `${Number(cpu.l2_cache_mb).toFixed(1)} MB` : null}/>
               <Field label="Cache L3" value={cpu?.l3_cache_mb ? `${Number(cpu.l3_cache_mb).toFixed(1)} MB` : null}/>
             </Grid2>
@@ -657,11 +699,11 @@ export default function InventoryPage() {
 
           <Card title={t('inv.motherboard_bios', 'Placa-Mãe & BIOS')} icon={<Shield size={14}/>}>
             <Grid2>
-              <Field label="Produto" value={baseboard?.product}/>
-              <Field label="Fabricante MB" value={baseboard?.manufacturer}/>
+              <Field label={t('inv.field_mb_prod', 'Produto')} value={baseboard?.product}/>
+              <Field label={t('inv.field_mb_mfg', 'Fabricante MB')} value={baseboard?.manufacturer}/>
               <Field label={t('inv.mb_serial', 'Serial Placa')} value={baseboard?.serial_number || 'N/D'}/>
-              <Field label="Versão BIOS" value={bios?.version}/>
-              <Field label="Fabricante BIOS" value={bios?.manufacturer}/>
+              <Field label={t('inv.field_bios_ver', 'Versão BIOS')} value={bios?.version}/>
+              <Field label={t('inv.field_bios_mfg', 'Fabricante BIOS')} value={bios?.manufacturer}/>
               <Field label={t('inv.bios_date', 'Data BIOS')} value={parseWmiDate(bios?.release_date)}/>
               <Field label={t('inv.bios_serial', 'Serial BIOS')} value={getCleanBiosSerial(bios?.serial_number, baseboard?.serial_number)} span/>
             </Grid2>
@@ -671,39 +713,54 @@ export default function InventoryPage() {
           <Card title={`${t('inv.ram_memory', 'Memória RAM')} — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               {(!ram || ram.length === 0) ? (
-                <p className="text-gray-500 text-xs py-4 text-center">Nenhum módulo de memória catalogado.</p>
+                <p className="text-gray-500 text-xs py-4 text-center">{t('inv.no_ram_modules', 'Nenhum módulo de memória catalogado.')}</p>
               ) : (
-                ram.map((slotItem: any, i: number) => {
-                  const slotLabel = formatRamSlot(slotItem, i);
-                  return (
-                    <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-sm">
-                      <div>
-                        <span className="text-white font-medium text-xs">{slotLabel}</span>
-                        <span className="text-gray-400 text-xs ml-2">{slotItem.memory_type || 'DDR4'}</span>
-                        {slotItem.part_number && (
-                          <span className="text-[10px] text-gray-500 block font-mono">
-                            Part: {slotItem.part_number}
-                          </span>
-                        )}
+                <>
+                  {ram.map((slotItem: any, i: number) => {
+                    const slotLabel = formatRamSlot(slotItem, i);
+                    return (
+                      <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-sm">
+                        <div>
+                          <span className="text-white font-medium text-xs">{slotLabel}</span>
+                          <span className="text-gray-400 text-xs ml-2">{slotItem.memory_type || 'DDR4'}</span>
+                          {slotItem.part_number && (
+                            <span className="text-[10px] text-gray-500 block font-mono">
+                              Part: {slotItem.part_number}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-right text-xs space-y-0.5">
+                          <p className="text-amber-400 font-mono font-semibold">{gb(slotItem.capacity_mb)}</p>
+                          <p className="text-gray-400">
+                            {slotItem.speed_mhz ? `${slotItem.speed_mhz} MHz` : ''} {slotItem.manufacturer ? `· ${slotItem.manufacturer}` : ''}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-right text-xs space-y-0.5">
-                        <p className="text-amber-400 font-mono font-semibold">{gb(slotItem.capacity_mb)}</p>
-                        <p className="text-gray-400">
-                          {slotItem.speed_mhz ? `${slotItem.speed_mhz} MHz` : ''} {slotItem.manufacturer ? `· ${slotItem.manufacturer}` : ''}
-                        </p>
+                    );
+                  })}
+                  {ram.length === 1 && (
+                    <div className="flex items-center justify-between bg-white/5 border border-dashed border-gray-700/60 rounded-lg px-3 py-2 text-xs opacity-75">
+                      <div>
+                        <span className="font-semibold text-gray-400">
+                          {formatRamSlot(ram[0], 0).includes('Slot 2') ? 'Slot 1 (Canal A / DIMM 1)' : 'Slot 2 (Canal B / DIMM 2)'}
+                        </span>
+                        <span className="text-gray-500 ml-2 italic">{t('inv.slot_empty', 'Vazio [Disponível para Upgrade]')}</span>
+                      </div>
+                      <div className="text-right text-xs">
+                        <span className="font-mono text-gray-500 font-semibold">— {t('inv.slot_free', 'livre')}</span>
                       </div>
                     </div>
-                  );
-                })
+                  )}
+                </>
               )}
             </div>
           </Card>
 
           {/* Discos Físicos */}
-          <Card title={`Discos Físicos & Armazenamento — ${disks?.length ?? 0} disco(s)`} icon={<HardDrive size={14}/>}>
+          <Card title={`${t('inv.storage_physical_disks', 'Discos Físicos & Armazenamento')} — ${disks?.length ?? 0} ${t('col.disk', 'disco(s)')}`} icon={<HardDrive size={14}/>}>
             <div className="space-y-2">
               {(!disks || disks.length === 0) ? (
-                <p className="text-gray-500 text-xs py-4 text-center">Nenhum disco físico catalogado.</p>
+                <p className="text-gray-500 text-xs py-4 text-center">{t('inv.no_disks', 'Nenhum disco físico catalogado.')}</p>
               ) : (
                 disks.map((disk: any, i: number) => (
                   <div key={i} className="bg-white/5 rounded-lg px-3 py-2 text-sm">
@@ -717,7 +774,7 @@ export default function InventoryPage() {
                       </span>
                     </div>
                     <div className="flex gap-4 text-xs text-gray-400">
-                      <span>{disk.size_gb ? `${Number(disk.size_gb).toFixed(0)} GB` : '—'}</span>
+                      <span>{safeNum(disk.size_gb, 0)} GB</span>
                       <span>{disk.interface_type ?? ''}</span>
                       <span className={disk.health_status === 'Healthy' ? 'text-emerald-400 font-medium' : 'text-amber-400'}>{disk.health_status ?? ''}</span>
                       {disk.temperature_c > 0 && <span>{disk.temperature_c}°C</span>}
@@ -731,22 +788,22 @@ export default function InventoryPage() {
           {/* Volumes / Partições */}
           {volumes && volumes.length > 0 && (
             <div className="lg:col-span-2">
-              <Card title="Volumes e Partições do Sistema" icon={<HardDrive size={14}/>}>
+              <Card title={t('inv.storage_system_volumes', 'Volumes e Partições do Sistema')} icon={<HardDrive size={14}/>}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
                   {volumes.map((v: any, i: number) => {
-                    const usedPct = v.used_pct ?? 0;
+                    const usedPct = Number(v.used_pct ?? 0);
                     const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
                     return (
                       <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
                         <div className="flex items-center justify-between text-xs">
                           <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
-                          <span className="text-gray-400 font-mono">{v.used_gb?.toFixed(1)} GB / {v.size_gb?.toFixed(1)} GB ({usedPct.toFixed(0)}%)</span>
+                          <span className="text-gray-400 font-mono">{safeNum(v.used_gb, 1)} GB / {safeNum(v.size_gb, 1)} GB ({safeNum(usedPct, 0)}%)</span>
                         </div>
                         <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
                         </div>
                         <div className="text-xs text-gray-500 flex justify-between">
-                          <span>{v.free_gb?.toFixed(1)} GB livre</span>
+                          <span>{safeNum(v.free_gb, 1)} GB {t('inv.free', 'livre')}</span>
                           <span>{v.file_system}</span>
                         </div>
                       </div>
@@ -760,7 +817,7 @@ export default function InventoryPage() {
           {/* GPUs */}
           {gpus && gpus.length > 0 && (
             <div className="lg:col-span-2">
-              <Card title={`Placa de Vídeo / Adaptador Gráfico (${gpus.length})`} icon={<Monitor size={14}/>}>
+              <Card title={`${t('inv.gpus_title', 'Placa de Vídeo / Adaptador Gráfico')} (${gpus.length})`} icon={<Monitor size={14}/>}>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   {gpus.map((gpu: any, i: number) => (
                     <div key={i} className="bg-white/5 rounded-lg p-3 text-xs space-y-1">
@@ -782,10 +839,10 @@ export default function InventoryPage() {
           ABA 3: REDE DEDICADA (Item 6: Cabeada vs Wi-Fi)
           ══════════════════════════════════════════════════════════════ */}
       {tab === 'network' && (
-        <Card title={`Adaptadores de Rede & Conexões Ativas — ${classifiedNics.length} interface(s)`} icon={<Wifi size={14}/>}>
+        <Card title={`${t('inv.network_adapters_title', 'Adaptadores de Rede & Conexões Ativas')} — ${classifiedNics.length} interface(s)`} icon={<Wifi size={14}/>}>
           <div className="space-y-3">
             {classifiedNics.length === 0 ? (
-              <p className="text-xs text-gray-500 py-8 text-center">Nenhum adaptador de rede catalogado para este dispositivo.</p>
+              <p className="text-xs text-gray-500 py-8 text-center">{t('inv.no_network_adapters', 'Nenhum adaptador de rede catalogado para este dispositivo.')}</p>
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
                 {classifiedNics.map((nic, i) => (
@@ -803,7 +860,7 @@ export default function InventoryPage() {
                       </span>
                       {nic.isPrimary ? (
                         <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-medium">
-                          ⭐ Conexão Principal Ativa
+                          ⭐ {t('inv.active_primary_conn', 'Conexão Principal Ativa')}
                         </span>
                       ) : (
                         <span className="text-[10px] text-gray-500 font-mono">{nic.mac}</span>
@@ -821,22 +878,22 @@ export default function InventoryPage() {
 
                     <div className="pt-1 space-y-1 text-gray-300 text-[11px]">
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Endereço IPv4:</span>
+                        <span className="text-gray-500">{t('inv.ipv4_addr', 'Endereço IPv4')}:</span>
                         <span className="font-mono text-emerald-400 font-semibold">{nic.ipv4}</span>
                       </div>
                       {nic.gateway && (
                         <div className="flex justify-between">
-                          <span className="text-gray-500">Gateway Padrão:</span>
+                          <span className="text-gray-500">{t('inv.default_gw', 'Gateway Padrão')}:</span>
                           <span className="font-mono text-gray-300">{nic.gateway}</span>
                         </div>
                       )}
                       <div className="flex justify-between">
-                        <span className="text-gray-500">Endereço Físico (MAC):</span>
+                        <span className="text-gray-500">{t('inv.mac_addr', 'Endereço Físico (MAC)')}:</span>
                         <span className="font-mono text-gray-400">{nic.mac}</span>
                       </div>
                       {nic.rawIps.length > 1 && (
                         <div className="pt-1 text-[10px] text-gray-500">
-                          Todos os IPs: {nic.rawIps.join(' · ')}
+                          {t('inv.all_ips', 'Todos os IPs')}: {nic.rawIps.join(' · ')}
                         </div>
                       )}
                     </div>
@@ -855,9 +912,9 @@ export default function InventoryPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Licença do Windows */}
-            <Card title="Licença & Ativação — Windows OS" icon={<Key size={14}/>}>
+            <Card title={t('inv.license_windows_title', 'Licença & Ativação — Windows OS')} icon={<Key size={14}/>}>
               {!license ? (
-                <p className="text-gray-500 text-sm py-4 text-center">Dados de ativação do Windows não localizados</p>
+                <p className="text-gray-500 text-sm py-4 text-center">{t('inv.license_not_found', 'Dados de ativação do Windows não localizados')}</p>
               ) : (
                 <div className="space-y-3">
                   <div className="flex items-center gap-3 p-3 bg-gray-800/50 rounded-lg">
@@ -871,13 +928,13 @@ export default function InventoryPage() {
                         license.status_color === 'green' ? 'text-emerald-400' :
                         license.status_color === 'yellow' ? 'text-yellow-400' :
                         license.status_color === 'orange' ? 'text-amber-400' : 'text-red-400'
-                      }`}>{license.status_label ?? 'Ativado'}</p>
-                      <p className="text-xs text-gray-500">Status de Ativação do Sistema</p>
+                      }`}>{license.status_label ?? t('license.active_digital', 'Ativo (Digital)')}</p>
+                      <p className="text-xs text-gray-500">{t('inv.col_status', 'Status de Ativação')}</p>
                     </div>
                   </div>
                   <Grid2>
-                    <Field label="Produto" value={license.product_name?.split(',')[0] ?? machine.os_name} />
-                    <Field label="Tipo de Ativação" value={license.activation_type ?? 'Digital / OEM'}/>
+                    <Field label={t('inv.field_mb_prod', 'Produto')} value={license.product_name?.split(',')[0] ?? machine.os_name} />
+                    <Field label={t('inv.license_type', 'Tipo de Ativação')} value={license.activation_type ?? 'Digital / OEM'}/>
                     <Field label="Família" value={license.license_family || 'Windows Professional'}/>
                     <Field label="Canal" value={
                       license.product_name?.includes('VOLUME') ? 'Volume (KMS/MAK)' :
@@ -905,18 +962,18 @@ export default function InventoryPage() {
                       <p className="text-sm font-semibold text-blue-300">
                         {officeSoftware[0]?.name}
                       </p>
-                      <p className="text-xs text-gray-400">Versão: {officeSoftware[0]?.version || 'Instalado / Ativo'}</p>
+                      <p className="text-xs text-gray-400">{t('inv.col_version', 'Versão')}: {officeSoftware[0]?.version || 'Instalado / Ativo'}</p>
                     </div>
                   </div>
                   <div className="space-y-1.5 text-xs">
                     <div className="flex justify-between py-1 border-b border-gray-800">
-                      <span className="text-gray-500">Tipo de Licenciamento:</span>
+                      <span className="text-gray-500">{t('inv.license_type', 'Tipo de Licenciamento')}:</span>
                       <span className="text-gray-200">
                         {officeSoftware[0]?.name?.includes('365') ? 'Assinatura Microsoft 365 Apps' : 'Licença Perpétua / Volume'}
                       </span>
                     </div>
                     <div className="flex justify-between py-1 border-b border-gray-800">
-                      <span className="text-gray-500">Fabricante:</span>
+                      <span className="text-gray-500">{t('inv.col_publisher', 'Fabricante')}:</span>
                       <span className="text-gray-200">Microsoft Corporation</span>
                     </div>
                   </div>
@@ -927,7 +984,7 @@ export default function InventoryPage() {
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Antivírus & Segurança */}
-            <Card title="Segurança & Antivírus" icon={<ShieldCheck size={14}/>}>
+            <Card title={t('inv.security_av_title', 'Segurança & Antivírus')} icon={<ShieldCheck size={14}/>}>
               <div className="space-y-3">
                 <div className="flex items-center gap-3 p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-lg">
                   <ShieldCheck size={16} className="text-emerald-400 flex-shrink-0"/>
@@ -944,7 +1001,7 @@ export default function InventoryPage() {
                     <span className="text-gray-200">{securitySoftware[0]?.name || 'Microsoft Defender Antivirus'}</span>
                   </div>
                   <div className="flex justify-between py-1 border-b border-gray-800">
-                    <span className="text-gray-500">Versão:</span>
+                    <span className="text-gray-500">{t('inv.col_version', 'Versão')}:</span>
                     <span className="text-gray-200">{securitySoftware[0]?.version || 'Atualizado'}</span>
                   </div>
                 </div>
@@ -952,12 +1009,12 @@ export default function InventoryPage() {
             </Card>
 
             {/* Softwares Comerciais Licenciados */}
-            <Card title={`Softwares Comerciais Licenciados (${commercialLicensedSoftware.length})`} icon={<Package size={14}/>}>
+            <Card title={`${t('inv.commercial_sw_title', 'Softwares Comerciais Licenciados')} (${commercialLicensedSoftware.length})`} icon={<Package size={14}/>}>
               <div className="relative mb-2.5">
                 <Search size={13} className="absolute left-2.5 top-2.5 text-gray-500"/>
                 <input
                   type="text"
-                  placeholder="Buscar software comercial por nome ou fabricante..."
+                  placeholder={t('inv.search_commercial_ph', 'Buscar software comercial por nome ou fabricante...')}
                   value={searchLicensed}
                   onChange={e => setSearchLicensed(e.target.value)}
                   className="w-full pl-8 pr-3 py-1.5 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500"
@@ -965,7 +1022,7 @@ export default function InventoryPage() {
               </div>
               {commercialLicensedSoftware.length === 0 ? (
                 <div className="py-6 text-center text-gray-500 text-xs">
-                  Nenhum software proprietário adicional (Adobe, Autodesk, etc.) detectado nesta máquina.
+                  {t('inv.no_commercial_found', 'Nenhum software proprietário adicional (Adobe, Autodesk, etc.) detectado nesta máquina.')}
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-56 overflow-y-auto">
@@ -995,25 +1052,25 @@ export default function InventoryPage() {
           ABA 6: HISTÓRICO DE LOGINS
           ══════════════════════════════════════════════════════════════ */}
       {tab === 'logins' && (
-        <Card title={`Histórico Completo de Usuários e Logins — ${machine.hostname}`} icon={<User size={14}/>}>
+        <Card title={`${t('inv.logins_title', 'Histórico Completo de Usuários e Logins')} — ${machine.hostname}`} icon={<User size={14}/>}>
           <div className="space-y-3">
             <p className="text-xs text-gray-500">
-              Registro de logins interativos e remotos para controle de postos de trabalho rotativos e auditoria de operadores.
+              {t('inv.logins_desc', 'Registro de logins interativos e remotos para controle de postos de trabalho rotativos e auditoria de operadores.')}
             </p>
             {loginsList.length === 0 ? (
               <div className="py-12 text-center text-gray-500 text-xs">
-                Nenhum evento de login registrado pelo agente até o momento.
+                {t('inv.no_logins_recorded', 'Nenhum evento de login registrado pelo agente até o momento.')}
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="bg-gray-800/50">
                     <tr className="text-gray-400 text-xs uppercase border-b border-gray-800">
-                      <th className="text-left py-2 px-3">Domínio</th>
-                      <th className="text-left py-2 px-3">Usuário / Operador</th>
-                      <th className="text-left py-2 px-3">Tipo de Sessão</th>
-                      <th className="text-left py-2 px-3">Data e Hora</th>
-                      <th className="text-right py-2 px-3">Status</th>
+                      <th className="text-left py-2 px-3">{t('inv.col_domain', 'Domínio')}</th>
+                      <th className="text-left py-2 px-3">{t('inv.col_operator', 'Usuário / Operador')}</th>
+                      <th className="text-left py-2 px-3">{t('inv.col_session', 'Tipo de Sessão')}</th>
+                      <th className="text-left py-2 px-3">{t('inv.col_datetime', 'Data e Hora')}</th>
+                      <th className="text-right py-2 px-3">{t('inv.col_status', 'Status')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-800/40">
@@ -1050,11 +1107,11 @@ export default function InventoryPage() {
                           <td className="py-2.5 px-3 text-right">
                             {machine.current_user?.toLowerCase().includes(username.toLowerCase()) ? (
                               <span className="text-[11px] bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full font-medium">
-                                ● Conectado Agora
+                                ● {t('inv.status_connected_now', 'Conectado Agora')}
                               </span>
                             ) : (
                               <span className="text-[11px] text-gray-500">
-                                Histórico
+                                {t('inv.status_history', 'Histórico')}
                               </span>
                             )}
                           </td>
@@ -1073,12 +1130,12 @@ export default function InventoryPage() {
           ABA 4: SOFTWARE INSTALADO
           ══════════════════════════════════════════════════════════════ */}
       {tab === 'software' && (
-        <Card title={`Software Instalado — ${installedSoftwares.length} programas`} icon={<Package size={14}/>}>
+        <Card title={`${t('inv.installed_sw_title', 'Software Instalado')} — ${installedSoftwares.length} ${t('dash.programs', 'programas')}`} icon={<Package size={14}/>}>
           <div className="relative my-2.5">
             <Search size={14} className="absolute left-3 top-2.5 text-gray-500"/>
             <input
               type="text"
-              placeholder="Pesquisar entre todos os programas instalados..."
+              placeholder={t('inv.search_installed_ph', 'Pesquisar entre todos os programas instalados...')}
               value={searchInstalled}
               onChange={e => setSearchInstalled(e.target.value)}
               className="w-full pl-9 pr-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500"
@@ -1088,10 +1145,10 @@ export default function InventoryPage() {
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-gray-900">
                 <tr className="text-gray-500 text-xs uppercase border-b border-gray-800">
-                  <th className="text-left py-2 pr-4">Nome</th>
-                  <th className="text-left py-2 pr-4">Versão</th>
-                  <th className="text-left py-2">Fabricante</th>
-                  <th className="text-right py-2">Tamanho</th>
+                  <th className="text-left py-2 pr-4">{t('inv.col_name', 'Nome')}</th>
+                  <th className="text-left py-2 pr-4">{t('inv.col_version', 'Versão')}</th>
+                  <th className="text-left py-2">{t('inv.col_publisher', 'Fabricante')}</th>
+                  <th className="text-right py-2">{t('inv.col_size', 'Tamanho')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -1118,10 +1175,10 @@ export default function InventoryPage() {
       {/* Diálogo de Confirmação: Reiniciar Agente */}
       <ConfirmDialog
         open={showRestartConfirm}
-        title="Reiniciar Agente Spektr"
+        title={t('inv.restart_agent', 'Reiniciar Agente Spektr')}
         message="Reiniciar o serviço de background SpektrAgent nesta máquina? O serviço será reiniciado em ~3 segundos."
         danger={false}
-        confirmLabel="Reiniciar Agente"
+        confirmLabel={t('inv.restart_agent', 'Reiniciar Agente')}
         onConfirm={restartAgent}
         onCancel={() => setShowRestartConfirm(false)}
       />
@@ -1129,10 +1186,10 @@ export default function InventoryPage() {
       {/* Diálogo de Confirmação: Reiniciar Máquina (Windows) */}
       <ConfirmDialog
         open={showRebootMachineConfirm}
-        title="Reiniciar Sistema Operacional (Windows)"
-        message={`ATENÇÃO: Você está prestes a enviar uma ordem de reinicialização para a máquina ${machine.hostname}. O Windows iniciará uma contagem regressiva de 10 segundos com notificação ao usuário logado (${machine.current_user || 'ninguém'}). Deseja prosseguir?`}
+        title={t('inv.reboot_dialog_title', 'Reiniciar Máquina (Windows)')}
+        message={t('inv.reboot_dialog_desc', 'Tem certeza que deseja agendar a reinicialização desta máquina pelo Windows? Esta ação encerrará as tarefas ativas.')}
         danger={true}
-        confirmLabel="Reiniciar Máquina Agora"
+        confirmLabel={t('inv.restart_machine', 'Reiniciar Máquina Agora')}
         onConfirm={rebootMachine}
         onCancel={() => setShowRebootMachineConfirm(false)}
       />

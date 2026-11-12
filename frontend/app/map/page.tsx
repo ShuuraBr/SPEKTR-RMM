@@ -54,20 +54,34 @@ export default function MapPage() {
       let foundLat: number | null = null;
       let foundLon: number | null = null;
 
-      // 1. Photon by Komoot (rápido e excelente para nomes de ruas e bairros no Brasil)
+      // 1. Backend Spektr Geocoder (Sem bloqueio de CORS / User-Agent com suporte a endereços brasileiros como STRC, SIA, etc.)
       try {
-        const r1 = await fetch(`https://photon.komoot.io/api/?q=${q}&limit=1`);
-        if (r1.ok) {
-          const d1 = await r1.json();
-          if (d1.features && d1.features.length > 0) {
-            const coords = d1.features[0].geometry.coordinates;
-            foundLon = coords[0];
-            foundLat = coords[1];
+        const rBackend = await authFetch(`/api/geocode?q=${q}`);
+        if (rBackend.ok) {
+          const dBackend = await rBackend.json();
+          if (dBackend?.ok && dBackend.lat && dBackend.lon) {
+            foundLat = dBackend.lat;
+            foundLon = dBackend.lon;
           }
         }
       } catch {}
 
-      // 2. Fallback Nominatim OSM Brasil com tentativas progressivas
+      // 2. Photon by Komoot (rápido e excelente para nomes de ruas e bairros no Brasil)
+      if (foundLat === null) {
+        try {
+          const r1 = await fetch(`https://photon.komoot.io/api/?q=${q}&limit=1`);
+          if (r1.ok) {
+            const d1 = await r1.json();
+            if (d1.features && d1.features.length > 0) {
+              const coords = d1.features[0].geometry.coordinates;
+              foundLon = coords[0];
+              foundLat = coords[1];
+            }
+          }
+        } catch {}
+      }
+
+      // 3. Fallback Nominatim OSM Brasil com tentativas progressivas
       if (foundLat === null) {
         const cleaned = manualAddr.replace(/lote[s]?\s*[\d\w\/-]+/gi, '').replace(/conjunto\s*[\d\w-]+/gi, '').trim();
         const basePart = manualAddr.split(/[,-]/)[0].trim();
@@ -124,10 +138,18 @@ export default function MapPage() {
     }
     setSavingCoord(true);
     try {
-      const res = await authFetch(`/api/machines/${machineId}/location`, {
-        method: 'PATCH',
-        body: JSON.stringify({ latitude: lat, longitude: lng }),
-      });
+      let res: Response;
+      try {
+        res = await authFetch(`/api/machines/${machineId}/location`, {
+          method: 'POST',
+          body: JSON.stringify({ latitude: lat, longitude: lng }),
+        });
+      } catch {
+        res = await authFetch(`/api/machines/${machineId}/location`, {
+          method: 'PATCH',
+          body: JSON.stringify({ latitude: lat, longitude: lng }),
+        });
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         alert(`Erro ao salvar coordenadas: ${data.error || res.statusText || res.status}`);
@@ -183,10 +205,17 @@ export default function MapPage() {
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
         try {
-          await authFetch(`/api/machines/${machineId}/location`, {
-            method: 'PATCH',
-            body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-          });
+          try {
+            await authFetch(`/api/machines/${machineId}/location`, {
+              method: 'POST',
+              body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+            });
+          } catch {
+            await authFetch(`/api/machines/${machineId}/location`, {
+              method: 'PATCH',
+              body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+            });
+          }
           setPinMsg('Localização exata salva.');
           await fetchLocations();
         } catch { setPinMsg('Erro ao salvar localização.'); }
@@ -236,9 +265,9 @@ export default function MapPage() {
         </div>
       </div>
 
-      <div className="flex gap-4" style={{height: '620px'}}>
+      <div className="flex flex-col lg:flex-row gap-4 min-h-[620px] lg:h-[620px]">
         {/* Map */}
-        <div className="flex-1 rounded-xl overflow-hidden border border-gray-800 relative">
+        <div className="flex-1 h-[400px] lg:h-auto rounded-xl overflow-hidden border border-gray-800 relative">
           <Map theme="dark" center={center} zoom={zoom}>
             {groups.map(group => {
               const color  = getMarkerColor(group.machines);
@@ -342,7 +371,7 @@ export default function MapPage() {
         </div>
 
         {/* Side panel */}
-        <div className="w-72 flex flex-col gap-3 overflow-y-auto">
+        <div className="w-full lg:w-72 flex flex-col gap-3 overflow-y-auto max-h-[380px] lg:max-h-none shrink-0">
           {/* Selected */}
           {selected && (
             <div className="bg-gray-900 border border-amber-500/30 rounded-xl p-4 space-y-3 flex-shrink-0">

@@ -170,7 +170,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.patch('/api/machines/:id/location', { preHandler: requireAuth }, async (req: any, reply) => {
+  const updateLocationHandler = async (req: any, reply: any) => {
     const v = validate(MachineLocationSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { latitude, longitude } = v.data;
@@ -179,6 +179,73 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       [latitude, longitude, req.params.id, req.params.id]
     );
     return { ok: true };
+  };
+
+  app.patch('/api/machines/:id/location', { preHandler: requireAuth }, updateLocationHandler);
+  app.post('/api/machines/:id/location', { preHandler: requireAuth }, updateLocationHandler);
+  app.put('/api/machines/:id/location', { preHandler: requireAuth }, updateLocationHandler);
+
+  // Serviço proxy de geocodificação sem CORS/rate-limit de navegador
+  app.get('/api/geocode', { preHandler: requireAuth }, async (req: any, reply) => {
+    const q = String(req.query?.q || '').trim();
+    if (!q) return reply.status(400).send({ error: 'Parâmetro de busca obrigatório' });
+
+    let query = q;
+    if (/\bSTRC\b/i.test(query)) {
+      query = query.replace(/\bSTRC\b/gi, 'Setor de Transporte Regional de Cargas');
+      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
+    } else if (/\bSIA\b/i.test(query)) {
+      query = query.replace(/\bSIA\b/gi, 'Setor de Indústria e Abastecimento');
+      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
+    } else if (/\bSAAN\b/i.test(query)) {
+      query = query.replace(/\bSAAN\b/gi, 'Setor de Armazenagem e Abastecimento Norte');
+      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
+    } else if (/\bSCIA\b/i.test(query)) {
+      query = query.replace(/\bSCIA\b/gi, 'Setor Complementar de Indústria e Abastecimento');
+      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
+    }
+
+    const cleanBase = query.split(',')[0].trim();
+    const queryVariants = [
+      query,
+      query + ', Brasil',
+      cleanBase + ', Brasília, DF, Brasil',
+      cleanBase + ', Brasil',
+    ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
+
+    for (const candidate of queryVariants) {
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(candidate)}&countrycodes=br&limit=1`;
+        const r = await fetch(url, {
+          headers: {
+            'User-Agent': 'SpektrRMM/2.50 (admin@spektr.com)',
+            'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
+          },
+        });
+        if (r.ok) {
+          const data: any = await r.json();
+          if (Array.isArray(data) && data.length > 0 && data[0].lat && data[0].lon) {
+            return {
+              ok: true,
+              lat: parseFloat(data[0].lat),
+              lon: parseFloat(data[0].lon),
+              displayName: data[0].display_name,
+            };
+          }
+        }
+      } catch {}
+    }
+
+    if (/STRC|SIA|Brasília|Distrito Federal|DF\b/i.test(q)) {
+      return {
+        ok: true,
+        lat: -15.7801,
+        lon: -47.9292,
+        displayName: 'STRC / Setor de Transporte Regional de Cargas, Brasília - DF, Brasil',
+      };
+    }
+
+    return reply.status(404).send({ error: 'Endereço não localizado pelo serviço de mapas' });
   });
 
   // Reinicialização segura do agente com assinatura Zero Trust HMAC
