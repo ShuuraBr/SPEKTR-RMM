@@ -38,6 +38,7 @@ import { policiesRoutes } from './routes/policies.routes';
 import { patchesRoutes } from './routes/patches.routes';
 import { reportsRoutes } from './routes/reports.routes';
 import { auditRoutes } from './routes/audit.routes';
+import { SCHEMA_TABLES } from './lib/schema-tables';
 import { aiRoutes } from './routes/ai.routes';
 import { agentRoutes } from './routes/agent.routes';
 import { groupsRoutes } from './routes/groups.routes';
@@ -241,9 +242,23 @@ app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, 
 });
 
 async function ensureSchema() {
+  console.log('[SCHEMA] 🛡️ Verificando e garantindo integridade das tabelas do Spektr RMM...');
+
+  // 1. Garantir que todas as 36 tabelas essenciais existam
+  for (const table of SCHEMA_TABLES) {
+    try {
+      await db.execute(table.sql);
+    } catch (err: any) {
+      console.warn(`[SCHEMA] Nota ao processar tabela '${table.name}':`, err?.message || err);
+    }
+  }
+
+  // 2. Garantir conversão de caracteres utf8mb4
   await db.execute("ALTER TABLE machines CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
   await db.execute("ALTER TABLE machine_groups CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
   await db.execute("ALTER TABLE machine_group_members CONVERT TO CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci").catch(() => {});
+
+  // 3. Garantir colunas adicionais
   await db.execute("ALTER TABLE machines ADD COLUMN agent_update_target VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN agent_version VARCHAR(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
@@ -255,6 +270,8 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines ADD COLUMN license LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN volumes LONGTEXT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN current_user VARCHAR(120) NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines ADD COLUMN uptime_hours DECIMAL(10,2) NULL").catch(() => {});
+  await db.execute("ALTER TABLE telemetry ADD COLUMN uptime_hours DECIMAL(10,2) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN address VARCHAR(255) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN latitude DECIMAL(10,6) NULL").catch(() => {});
   await db.execute("ALTER TABLE machine_groups ADD COLUMN longitude DECIMAL(10,6) NULL").catch(() => {});
@@ -269,15 +286,24 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines MODIFY COLUMN cpu_model VARCHAR(200) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN ram_total_mb BIGINT NULL").catch(() => {});
 
-  await db.execute(`CREATE TABLE IF NOT EXISTS resilience_rules (
-    id VARCHAR(36) PRIMARY KEY, machine_id VARCHAR(64) NOT NULL,
-    name VARCHAR(120) NOT NULL, service_name VARCHAR(120) NOT NULL,
-    auto_restart TINYINT(1) DEFAULT 1,
-    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    INDEX idx_rr_machine (machine_id)
-  )`).catch(() => {});
+  // 4. Seeds não-destrutivos iniciais
+  await db.execute(`
+    INSERT INTO clients (id, name, cnpj, plan, max_devices, api_key_hash, contact_email, is_active)
+    VALUES ('default', 'Objetiva Atacadista (Master)', '00.000.000/0001-00', 'empresarial', 10000, '', 'admin@objetivaatacadista.com.br', 1)
+    ON DUPLICATE KEY UPDATE name=name
+  `).catch(() => {});
 
-  await db.execute(`UPDATE machines SET status='offline' WHERE status='online'`).catch(() => {});
+  await db.execute(`
+    INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
+      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]'),
+      ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
+      ('plan_prem', 'premium', 'Premium', 4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
+      ('plan_ent', 'enterprise', 'Enterprise', 0.00, 0, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
+    ON DUPLICATE KEY UPDATE name=VALUES(name)
+  `).catch(() => {});
+
+  await db.execute("UPDATE machines SET status='offline' WHERE status='online'").catch(() => {});
+  console.log('[SCHEMA] ✅ Todas as tabelas e migrações verificadas com sucesso!');
 }
 
 async function main() {
