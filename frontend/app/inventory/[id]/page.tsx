@@ -149,7 +149,7 @@ export default function InventoryPage() {
         ))}
       </div>
 
-      {/* ABA 1: VISÃO GERAL */}
+      {/* ABA 1: VISÃO GERAL COMPLETA */}
       {tab === 'overview' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           <Card title="Sistema" icon={<Shield size={14}/>}>
@@ -173,48 +173,166 @@ export default function InventoryPage() {
             </Grid2>
           </Card>
 
-          <Card title="Resumo de Hardware" icon={<Cpu size={14}/>}>
+          <Card title="Processador" icon={<Cpu size={14}/>}>
             <Grid2>
-              <Field label="Processador"   value={cpu?.name} span/>
-              <Field label="Núcleos"       value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
-              <Field label="Memória RAM"   value={machine.ram_total_mb ? gb(machine.ram_total_mb) : null}/>
-              <Field label="Discos"        value={disks?.length ? `${disks.length} disco(s) instalado(s)` : null}/>
-              <Field label="GPU"           value={gpus?.[0]?.name}/>
+              <Field label="Modelo"      value={cpu?.name} span/>
+              <Field label="Fabricante"  value={cpu?.manufacturer}/>
+              <Field label="Núcleos"     value={cpu?.cores ? `${cpu.cores} físicos / ${cpu.logical_cores} lógicos` : null}/>
+              <Field label="Clock Máx"   value={cpu?.max_clock_mhz ? `${cpu.max_clock_mhz} MHz` : null}/>
+              <Field label="Socket"      value={cpu?.socket}/>
+              <Field label="Arquitetura" value={cpu?.architecture || machine.os_arch}/>
             </Grid2>
           </Card>
 
-          {/* Volumes / Partições no Overview */}
-          {(() => {
-            const vols: any[] = volumes ?? [];
-            if (!vols.length) return null;
-            return (
-              <div className="lg:col-span-2">
-                <Card title="Armazenamento — Partições Principais" icon={<HardDrive size={14}/>}>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-1">
-                    {vols.map((v: any, i: number) => {
-                      const usedPct = v.used_pct ?? 0;
-                      const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
-                      return (
-                        <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
-                            <span className="text-gray-400">{usedPct.toFixed(0)}%</span>
+          <Card title={`Memória RAM — ${gb(machine.ram_total_mb)} total`} icon={<HardDrive size={14}/>}>
+            <div className="space-y-2">
+              <div className="text-xs text-gray-400 mb-1 flex justify-between">
+                <span>Total Instalado: <strong className="text-white">{gb(machine.ram_total_mb)}</strong></span>
+                <span>Slots ocupados: <strong className="text-white">{ram?.length ?? 0}</strong></span>
+              </div>
+              {ram?.map((slot: any, i: number) => (
+                <div key={i} className="flex items-center justify-between bg-white/5 rounded px-3 py-2 text-xs">
+                  <div>
+                    <span className="font-medium text-white">{slot.slot || `Slot ${i+1}`}</span>
+                    <span className="text-gray-500 ml-2">{slot.memory_type} {slot.speed_mhz ? `${slot.speed_mhz} MHz` : ''}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="font-mono text-white">{gb(slot.capacity_mb)}</span>
+                    <span className="text-gray-500 ml-2">{slot.manufacturer}</span>
+                  </div>
+                </div>
+              ))}
+              {!ram?.length && (
+                <div className="text-xs text-gray-500 py-1">Capacidade total: {gb(machine.ram_total_mb)}</div>
+              )}
+            </div>
+          </Card>
+
+          <Card title="Placa-Mãe" icon={<Shield size={14}/>}>
+            <Grid2>
+              <Field label="Fabricante" value={baseboard?.manufacturer}/>
+              <Field label="Produto"    value={baseboard?.product}/>
+              <Field label="Serial"     value={baseboard?.serial_number || 'N/D'}/>
+              <Field label="BIOS"       value={bios?.version}/>
+              <Field label="Data BIOS"  value={bios?.release_date ? new Date(bios.release_date).toLocaleDateString('pt-BR') : 'N/D'}/>
+            </Grid2>
+          </Card>
+
+          {/* Armazenamento — Discos e Volumes */}
+          <div className="lg:col-span-2">
+            <Card title="Armazenamento — Discos Físicos & Partições" icon={<HardDrive size={14}/>}>
+              <div className="space-y-4">
+                {/* Discos Físicos */}
+                {disks?.length > 0 && (
+                  <div>
+                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Discos Físicos</h4>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      {disks.map((d: any, i: number) => (
+                        <div key={i} className="bg-white/5 rounded-lg p-3 text-xs space-y-1">
+                          <div className="flex items-center justify-between font-medium text-white">
+                            <span>{d.model}</span>
+                            <span className="font-mono text-amber-400">{d.size_gb} GB</span>
                           </div>
-                          <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
-                            <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
-                          </div>
-                          <div className="text-[11px] text-gray-500 flex justify-between">
-                            <span>{v.used_gb?.toFixed(1)} GB de {v.size_gb?.toFixed(1)} GB</span>
-                            <span>{v.file_system}</span>
+                          <div className="flex items-center justify-between text-gray-400 text-[11px]">
+                            <span>{d.media_type || 'Disco'} · {d.interface_type}</span>
+                            <span className={d.health_status === 'Healthy' || d.health_status === 'OK' ? 'text-emerald-400' : 'text-amber-400'}>
+                              {d.health_status || 'OK'}
+                            </span>
                           </div>
                         </div>
-                      );
-                    })}
+                      ))}
+                    </div>
                   </div>
-                </Card>
+                )}
+
+                {/* Partições / Volumes */}
+                {(() => {
+                  const vols: any[] = volumes ?? [];
+                  if (!vols.length) return null;
+                  return (
+                    <div>
+                      <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Partições & Volumes</h4>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {vols.map((v: any, i: number) => {
+                          const usedPct = v.used_pct ?? 0;
+                          const color = usedPct > 90 ? 'bg-red-500' : usedPct > 70 ? 'bg-amber-500' : 'bg-emerald-500';
+                          return (
+                            <div key={i} className="bg-white/5 rounded-lg p-3 space-y-1.5">
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-gray-300 font-medium">{v.device_id} {v.label && v.label !== v.device_id ? `— ${v.label}` : ''}</span>
+                                <span className="text-gray-400">{usedPct.toFixed(0)}%</span>
+                              </div>
+                              <div className="h-1.5 bg-gray-800 rounded-full overflow-hidden">
+                                <div className={`h-full rounded-full ${color}`} style={{width: `${Math.min(usedPct,100)}%`}}/>
+                              </div>
+                              <div className="text-[11px] text-gray-500 flex justify-between">
+                                <span>{v.used_gb?.toFixed(1)} GB de {v.size_gb?.toFixed(1)} GB</span>
+                                <span>{v.file_system}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
-            );
-          })()}
+            </Card>
+          </div>
+
+          <Card title="Placa de Vídeo (GPU)" icon={<Monitor size={14}/>}>
+            <div className="space-y-3">
+              {gpus?.map((g: any, i: number) => (
+                <div key={i} className="bg-white/5 rounded p-3 text-xs space-y-1">
+                  <div className="font-medium text-white">{g.name}</div>
+                  <div className="flex justify-between text-gray-400">
+                    <span>VRAM: <strong className="text-white">{g.vram_mb ? `${(g.vram_mb/1024).toFixed(1)} GB` : 'Compartilhada'}</strong></span>
+                    <span>Driver: <strong className="text-white">{g.driver_version || '—'}</strong></span>
+                  </div>
+                </div>
+              ))}
+              {!gpus?.length && <div className="text-xs text-gray-500 py-1">Nenhuma GPU discreta detectada</div>}
+            </div>
+          </Card>
+
+          <Card title="Rede & Conectividade" icon={<Wifi size={14}/>}>
+            <div className="space-y-2">
+              {network?.slice(0, 3).map((nic: any, i: number) => {
+                let ips: string[] = [];
+                try { ips = Array.isArray(nic.ip_addresses) ? nic.ip_addresses : JSON.parse(nic.ip_addresses || '[]'); } catch {}
+                const ipv4 = ips.find(ip => !ip.includes(':')) || ips[0] || '—';
+                return (
+                  <div key={i} className="bg-white/5 rounded p-2.5 text-xs flex items-center justify-between">
+                    <div>
+                      <div className="font-medium text-white">{nic.description?.slice(0, 32)}</div>
+                      <div className="text-[11px] font-mono text-gray-400">{nic.mac_address}</div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-mono text-emerald-400">{ipv4}</div>
+                      <div className="text-[11px] text-gray-500">{nic.gateway ? `GW: ${nic.gateway}` : ''}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          <Card title="Licença do Windows" icon={<Key size={14}/>}>
+            {!license ? (
+              <div className="text-xs text-gray-500 py-2">Informações de licença indisponíveis.</div>
+            ) : (
+              <Grid2>
+                <Field label="Produto" value={license.product_name?.split(',')[0] ?? '—'} />
+                <Field label="Status" value={license.license_status === 1 ? 'Ativo (Licenciado)' : String(license.license_status ?? '—')} />
+                <Field label="Chave Parcial" value={license.partial_key ? `***** - ${license.partial_key}` : '—'} />
+                <Field label="Canal" value={
+                  license.product_name?.includes('VOLUME') ? 'Volume' :
+                  license.product_name?.includes('OEM') ? 'OEM' :
+                  license.product_name?.includes('RETAIL') ? 'Retail' : 'Desconhecido'
+                }/>
+              </Grid2>
+            )}
+          </Card>
         </div>
       )}
 

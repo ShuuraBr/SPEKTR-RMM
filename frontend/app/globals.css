@@ -158,43 +158,58 @@
   }
 }
 
-/* ── Light Mode Overrides ── */
+/* ── Light Mode Overrides (Corporate Light Design System) ── */
 html.light body {
-  background-color: #f8fafc !important;
-  color: #0f172a !important;
+  background-color: #F2F5FF !important;
+  color: #0F172A !important;
 }
 
-html.light aside {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
+html.light aside,
+html.light nav,
+html.light header {
+  background-color: #FFFFFF !important;
+  border-color: #E2E8F0 !important;
 }
 
-html.light .bg-gray-900 {
-  background-color: #ffffff !important;
-  border-color: #e2e8f0 !important;
+html.light .bg-gray-900,
+html.light .bg-gray-950,
+html.light [class*="bg-[#0a0f1d]"],
+html.light [class*="bg-[#070d1e]"],
+html.light [class*="bg-[#01040f]"],
+html.light [class*="bg-[#080e1a]"],
+html.light [class*="bg-[#0b1329]"] {
+  background-color: #FFFFFF !important;
+  border-color: #E2E8F0 !important;
+  color: #0F172A !important;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05) !important;
 }
 
-html.light .bg-gray-950 {
-  background-color: #f1f5f9 !important;
-  border-color: #cbd5e1 !important;
+html.light .bg-gray-800,
+html.light .bg-gray-800\/50,
+html.light .bg-gray-800\/40,
+html.light .bg-gray-800\/30,
+html.light .bg-gray-800\/20,
+html.light .bg-white\/5,
+html.light .bg-white\/10 {
+  background-color: #F8FAFC !important;
+  border-color: #E2E8F0 !important;
 }
 
-html.light .border-gray-800 {
-  border-color: #e2e8f0 !important;
-}
-
+html.light .border-gray-800,
+html.light .border-gray-800\/50,
+html.light .border-gray-800\/40,
 html.light .border-gray-700 {
-  border-color: #cbd5e1 !important;
+  border-color: #E2E8F0 !important;
 }
 
 html.light .text-white {
-  color: #0f172a !important;
+  color: #0F172A !important;
 }
 
 html.light .text-gray-100,
 html.light .text-gray-200,
 html.light .text-gray-300 {
-  color: #1e293b !important;
+  color: #1E293B !important;
 }
 
 html.light .text-gray-400 {
@@ -202,11 +217,37 @@ html.light .text-gray-400 {
 }
 
 html.light .text-gray-500 {
-  color: #64748b !important;
+  color: #64748B !important;
+}
+
+html.light select,
+html.light input,
+html.light textarea {
+  background-color: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  color: #0F172A !important;
+}
+
+html.light table thead tr {
+  background-color: #F1F5F9 !important;
+}
+
+html.light table thead th {
+  color: #475569 !important;
+  border-color: #E2E8F0 !important;
+}
+
+html.light table tbody tr {
+  border-color: #E2E8F0 !important;
+}
+
+html.light table tbody tr:hover {
+  background-color: #F8FAFC !important;
 }
 
 html.light .hover\:bg-gray-800:hover,
 html.light .hover\:bg-gray-700:hover,
-html.light .hover\:bg-white\/5:hover {
-  background-color: #f1f5f9 !important;
+html.light .hover\:bg-white\/5:hover,
+html.light .hover\:bg-white\/10:hover {
+  background-color: #F1F5F9 !important;
 }

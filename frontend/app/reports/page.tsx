@@ -269,9 +269,9 @@ export default function ReportsPage() {
       <div className="flex items-center justify-between flex-wrap gap-3 print:hidden">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <BarChart2 size={20} className="text-amber-400"/> {t('nav.reports', 'Relatórios & Analytics')}
+            <BarChart2 size={20} className="text-amber-400"/> {t('reports.title', 'Relatórios & Analytics')}
           </h1>
-          <p className="text-gray-500 text-sm mt-0.5">Indicadores dinâmicos, gráficos e exportações do parque</p>
+          <p className="text-gray-500 text-sm mt-0.5">{t('reports.subtitle', 'Indicadores dinâmicos, gráficos e exportações do parque')}</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={loadTab} className="flex items-center gap-1.5 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-xs font-medium text-gray-300 transition-colors">
@@ -566,19 +566,21 @@ export default function ReportsPage() {
           <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
             <div className="flex items-center justify-between mb-3">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Key size={15} className="text-amber-400"/> Licenças de Sistema Operacional (Windows)
+                <Key size={15} className="text-amber-400"/> {t('reports.os_licenses', 'Licenças de Sistema Operacional (Windows)')}
               </h3>
-              <span className="text-xs text-gray-400">Total: {licensesData.osLicenses?.length ?? 0} máquinas</span>
+              <span className="text-xs text-gray-400">
+                {t('reports.total_machines', `Total: ${licensesData.osLicenses?.length ?? 0} máquinas`).replace('{count}', String(licensesData.osLicenses?.length ?? 0))}
+              </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-gray-800 text-gray-400 uppercase">
-                    <th className="text-left px-3 py-2.5">Máquina</th>
-                    <th className="text-left px-3 py-2.5">Edição do Windows</th>
-                    <th className="text-left px-3 py-2.5">Status de Licença</th>
-                    <th className="text-left px-3 py-2.5">Chave Parcial</th>
-                    <th className="text-right px-3 py-2.5">Último Acesso</th>
+                    <th className="text-left px-3 py-2.5">{t('col.machine', 'Máquina')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.os_edition', 'Edição do Windows')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.license_status', 'Status de Licença')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.partial_key', 'Chave Parcial')}</th>
+                    <th className="text-right px-3 py-2.5">{t('col.last_seen', 'Último Acesso')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-800/40">
@@ -609,7 +611,7 @@ export default function ReportsPage() {
                     );
                   })}
                   {(!licensesData.osLicenses || licensesData.osLicenses.length === 0) && (
-                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">Nenhum dado de licença no escopo selecionado.</td></tr>
+                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">{t('reports.no_licenses', 'Nenhum dado de licença no escopo selecionado.')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -620,25 +622,27 @@ export default function ReportsPage() {
           <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
             <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
               <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Shield size={15} className="text-blue-400"/> Softwares Instalados, Office, Antivírus & Comerciais
+                <Shield size={15} className="text-blue-400"/> {t('reports.software_installed_title', 'Softwares Instalados, Office, Antivírus & Comerciais')}
               </h3>
               <div className="flex items-center gap-3">
                 <div className="relative">
                   <Search size={13} className="absolute left-2.5 top-2 text-gray-500"/>
                   <input
                     type="text"
-                    placeholder="Filtrar por nome, máquina, fabricante..."
+                    placeholder={t('reports.software_search_ph', 'Filtrar por nome, máquina, fabricante...')}
                     value={softwareSearch}
                     onChange={e => setSoftwareSearch(e.target.value)}
                     className="pl-8 pr-3 py-1 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-60"
                   />
                 </div>
                 <span className="text-xs text-gray-400">
-                  {((licensesData.software || []).filter((s: any) => {
-                    if (!softwareSearch.trim()) return true;
-                    const q = softwareSearch.toLowerCase();
-                    return (s.name || '').toLowerCase().includes(q) || (s.hostname || '').toLowerCase().includes(q) || (s.vendor || '').toLowerCase().includes(q) || (s.version || '').toLowerCase().includes(q);
-                  })).length} de {licensesData.software?.length ?? 0} softwares
+                  {t('reports.software_count', '{filtered} de {total} softwares')
+                    .replace('{filtered}', String(((licensesData.software || []).filter((s: any) => {
+                      if (!softwareSearch.trim()) return true;
+                      const q = softwareSearch.toLowerCase();
+                      return (s.name || '').toLowerCase().includes(q) || (s.hostname || '').toLowerCase().includes(q) || (s.vendor || '').toLowerCase().includes(q) || (s.version || '').toLowerCase().includes(q);
+                    })).length))
+                    .replace('{total}', String(licensesData.software?.length ?? 0))}
                 </span>
               </div>
             </div>
@@ -646,11 +650,11 @@ export default function ReportsPage() {
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-gray-800 text-gray-400 uppercase sticky top-0 bg-gray-900 z-10">
-                    <th className="text-left px-3 py-2.5">Máquina</th>
-                    <th className="text-left px-3 py-2.5">Software</th>
-                    <th className="text-left px-3 py-2.5">Versão</th>
-                    <th className="text-left px-3 py-2.5">Fabricante</th>
-                    <th className="text-left px-3 py-2.5">Categoria</th>
+                    <th className="text-left px-3 py-2.5">{t('col.machine', 'Máquina')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.software', 'Software')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.version', 'Versão')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.publisher', 'Fabricante')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.category', 'Categoria')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-800/40">
@@ -690,7 +694,7 @@ export default function ReportsPage() {
                     );
                   })}
                   {(!licensesData.software || licensesData.software.length === 0) && (
-                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">Nenhum software catalogado para o escopo.</td></tr>
+                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">{t('reports.no_software', 'Nenhum software catalogado para o escopo.')}</td></tr>
                   )}
                 </tbody>
               </table>
@@ -706,23 +710,25 @@ export default function ReportsPage() {
             <div className="flex items-center justify-between mb-3">
               <div>
                 <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                  <User size={15} className="text-amber-400"/> Histórico de Logins & Usuários (Máquinas Rotativas e Físicas)
+                  <User size={15} className="text-amber-400"/> {t('reports.logins_title', 'Histórico de Logins & Usuários (Máquinas Rotativas e Físicas)')}
                 </h3>
-                <p className="text-xs text-gray-500 mt-0.5">Auditoria de sessões interativas, conexões remotas RDP e trocas de operador.</p>
+                <p className="text-xs text-gray-500 mt-0.5">{t('reports.logins_desc', 'Auditoria de sessões interativas, conexões remotas RDP e trocas de operador.')}</p>
               </div>
-              <span className="text-xs text-gray-400">{loginsData.length} sessões registradas</span>
+              <span className="text-xs text-gray-400">
+                {t('reports.logins_count', `${loginsData.length} sessões registradas`).replace('{count}', String(loginsData.length))}
+              </span>
             </div>
 
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
                   <tr className="border-b border-gray-800 text-gray-400 uppercase">
-                    <th className="text-left px-3 py-2.5">Máquina</th>
-                    <th className="text-left px-3 py-2.5">Domínio / Host</th>
-                    <th className="text-left px-3 py-2.5">Usuário / Operador</th>
-                    <th className="text-left px-3 py-2.5">Tipo de Sessão</th>
-                    <th className="text-left px-3 py-2.5">Data e Hora</th>
-                    <th className="text-right px-3 py-2.5">Status</th>
+                    <th className="text-left px-3 py-2.5">{t('col.machine', 'Máquina')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.domain', 'Domínio / Host')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.user_operator', 'Usuário / Operador')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.session_type', 'Tipo de Sessão')}</th>
+                    <th className="text-left px-3 py-2.5">{t('col.datetime', 'Data e Hora')}</th>
+                    <th className="text-right px-3 py-2.5">{t('col.status', 'Status')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-800/40">
@@ -756,10 +762,10 @@ export default function ReportsPage() {
                         <td className="px-3 py-2.5 text-right">
                           {log.is_current ? (
                             <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                              ● Conectado Agora
+                              {t('status.connected_now', '● Conectado Agora')}
                             </span>
                           ) : (
-                            <span className="text-[11px] text-gray-500 font-mono">Encerrado</span>
+                            <span className="text-[11px] text-gray-500 font-mono">{t('status.ended', 'Encerrado')}</span>
                           )}
                         </td>
                       </tr>
@@ -768,7 +774,7 @@ export default function ReportsPage() {
                   {loginsData.length === 0 && (
                     <tr>
                       <td colSpan={6} className="py-8 text-center text-gray-500 text-xs">
-                        Nenhum registro de login encontrado para o escopo selecionado.
+                        {t('reports.no_logins', 'Nenhum registro de login encontrado para o escopo selecionado.')}
                       </td>
                     </tr>
                   )}
