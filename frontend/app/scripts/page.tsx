@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Code, Plus, Play, Trash2, Edit, Clock, Monitor, CheckCircle, XCircle, Loader, ChevronDown, ChevronUp, Calendar, RefreshCw, X, Users } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -17,6 +18,7 @@ interface Execution { id: string; machine_id: string; hostname: string; status: 
 type Tab = 'scripts' | 'schedules' | 'groups';
 
 export default function ScriptsPage() {
+  const { t } = useI18n();
   const [tab, setTab]             = useState<Tab>('scripts');
   const [scripts, setScripts]     = useState<Script[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
@@ -151,12 +153,12 @@ export default function ScriptsPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Code size={20} className="text-amber-400"/> Scripts & Agendamentos
+            <Code size={20} className="text-amber-400"/> {t('scripts.title', 'Automação & Scripts')}
           </h1>
-          <p className="text-gray-500 text-sm mt-0.5">Repositório de scripts PowerShell/CMD com execução remota em lote</p>
+          <p className="text-gray-500 text-sm mt-0.5">{t('scripts.subtitle', 'Execução remota em lote de scripts PowerShell, CMD e Bash')}</p>
         </div>
         <button onClick={fetchAll} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-          <RefreshCw size={13}/> Atualizar
+          <RefreshCw size={13}/> {t('ui.refresh', 'Atualizar')}
         </button>
       </div>
 

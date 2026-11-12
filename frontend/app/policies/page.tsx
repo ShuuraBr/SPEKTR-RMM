@@ -4,6 +4,7 @@ import { Shield, Plus, Usb, Wifi, Lock, Monitor, RefreshCw, Play,
          Trash2, ToggleLeft, ToggleRight, ChevronDown, ChevronUp,
          Flame, HardDrive, ShieldCheck, Settings2, Key, Globe } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -107,6 +108,7 @@ interface Machine { id: string; hostname: string; }
 interface Group   { id: string; name: string; }
 
 export default function PoliciesPage() {
+  const { t } = useI18n();
   const [policies, setPolicies] = useState<Policy[]>([]);
   const [machines, setMachines] = useState<Machine[]>([]);
   const [groups,   setGroups]   = useState<Group[]>([]);
@@ -194,23 +196,23 @@ export default function PoliciesPage() {
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h1 className="text-xl font-bold text-white">Políticas</h1>
-            <p className="text-sm text-gray-500 mt-0.5">{policies.length} política(s) configurada(s)</p>
+            <h1 className="text-xl font-bold text-white">{t('policies.title', 'Políticas & Alertas')}</h1>
+            <p className="text-sm text-gray-500 mt-0.5">{policies.length} {t('policies.active_policies', 'política(s) configurada(s)')}</p>
           </div>
           <button onClick={() => setShowForm(!showForm)}
             className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-black rounded-xl text-sm font-bold transition-colors">
-            <Plus size={15}/> Nova Política
+            <Plus size={15}/> {t('policies.new_policy', 'Nova Política')}
           </button>
         </div>
 
         {/* New policy form */}
         {showForm && (
           <div className="bg-gray-900 border border-gray-800 rounded-2xl p-5 space-y-4">
-            <h3 className="text-sm font-semibold text-white">Nova Política</h3>
+            <h3 className="text-sm font-semibold text-white">{t('policies.new_policy', 'Nova Política')}</h3>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-gray-400 mb-1 block">Nome</label>
+                <label className="text-xs text-gray-400 mb-1 block">{t('dash.group_name', 'Nome')}</label>
                 <input value={form.name} onChange={e => setForm(f => ({...f, name: e.target.value}))}
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white" placeholder="Nome da política"/>
               </div>
@@ -225,7 +227,7 @@ export default function PoliciesPage() {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs text-gray-400 mb-1 block">Ação</label>
+                <label className="text-xs text-gray-400 mb-1 block">{t('dash.col_actions', 'Ação')}</label>
                 <select value={form.action} onChange={e => setForm(f => ({...f, action: e.target.value}))}
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
                   {typeActions.map(a => <option key={a.value} value={a.value}>{a.label}</option>)}
@@ -235,9 +237,9 @@ export default function PoliciesPage() {
                 <label className="text-xs text-gray-400 mb-1 block">Alvo</label>
                 <select value={form.target_type} onChange={e => setForm(f => ({...f, target_type: e.target.value}))}
                   className="w-full bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white">
-                  <option value="all">Todas as máquinas</option>
-                  <option value="group">Grupo específico</option>
-                  <option value="machine">Máquina específica</option>
+                  <option value="all">{t('policies.target_all', 'Todas as máquinas')}</option>
+                  <option value="group">{t('policies.target_group', 'Grupo específico')}</option>
+                  <option value="machine">{t('policies.target_single', 'Máquina específica')}</option>
                 </select>
               </div>
             </div>

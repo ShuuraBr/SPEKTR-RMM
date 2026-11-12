@@ -2,12 +2,15 @@
 import { useEffect, useState, useMemo, useCallback } from 'react';
 import { Activity, Search, X, RefreshCw, ChevronUp, ChevronDown } from 'lucide-react';
 import ConfirmDialog from '@/components/ConfirmDialog';
+import { useI18n } from '@/lib/i18n';
+import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
 interface Process { pid: number; name: string; path: string; mem_mb: number; threads: number; handles: number; }
 
 export default function ProcessesPage() {
+  const { t } = useI18n();
   const [machines, setMachines] = useState<any[]>([]);
   const [sel, setSel] = useState('');
   const [procs, setProcs] = useState<Process[]>([]);
@@ -71,26 +74,28 @@ export default function ProcessesPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-3">
           <Activity size={20} className="text-amber-400"/>
-          <div><h1 className="text-xl font-bold text-white">Gerenciador de Processos</h1>
-            {ts&&<p className="text-xs text-gray-500">Atualizado: {ts.toLocaleTimeString()}</p>}</div>
+          <div><h1 className="text-xl font-bold text-white">{t('proc.title', 'Processos & Tarefas')}</h1>
+            {ts&&<p className="text-xs text-gray-500">{t('dash.col_last_seen', 'Atualizado')}: {ts.toLocaleTimeString()}</p>}</div>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          <select value={sel} onChange={e=>setSel(e.target.value)}
-            className="bg-gray-800 border border-gray-700 text-gray-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:border-amber-500">
-            <option value="">Selecionar máquina...</option>
-            {machines.map(m=><option key={m.id} value={m.id}>{m.hostname}</option>)}
-          </select>
+          <MachineSelect
+            machines={machines}
+            value={sel}
+            onChange={val => setSel(val === 'all' ? '' : val)}
+            placeholder={t('tel.select_ph', 'Selecionar máquina...')}
+            showAllOption={false}
+          />
           <div className="relative"><Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"/>
-            <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Filtrar..."
+            <input value={search} onChange={e=>setSearch(e.target.value)} placeholder={t('proc.search_ph', 'Filtrar...')}
               className="pl-8 pr-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-48"/>
           </div>
           <button onClick={refresh} disabled={!sel||loading}
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 border border-gray-700 rounded-lg text-sm text-gray-400 hover:text-gray-200 disabled:opacity-50">
-            <RefreshCw size={13} className={loading?'animate-spin':''}/>Atualizar</button>
+            <RefreshCw size={13} className={loading?'animate-spin':''}/>{t('ui.refresh', 'Atualizar')}</button>
         </div>
       </div>
       {sel&&!loading&&<div className="text-sm text-gray-400">
-        <span className="text-white font-medium">{filtered.length}</span> processos ·
+        <span className="text-white font-medium">{filtered.length}</span> {t('proc.title', 'processos')} ·
         <span className="text-white font-medium ml-1">{(filtered.reduce((s,p)=>s+p.mem_mb,0)/1024).toFixed(1)}</span> GB RAM
       </div>}
       {killMsg && (
@@ -102,14 +107,14 @@ export default function ProcessesPage() {
       <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-auto">
         <table className="w-full text-sm min-w-[640px]">
           <thead className="border-b border-gray-800"><tr>
-            <TH label="PID" k="pid"/><TH label="Processo" k="name"/>
-            <TH label="Memória MB" k="mem_mb"/><TH label="Threads" k="threads"/>
-            <TH label="Handles" k="handles"/>
-            <th className="text-left text-xs text-gray-500 px-3 py-2">Ação</th>
+            <TH label={t('proc.pid', 'PID')} k="pid"/><TH label={t('proc.name', 'Processo')} k="name"/>
+            <TH label={t('proc.memory', 'Memória MB')} k="mem_mb"/><TH label={t('proc.threads', 'Threads')} k="threads"/>
+            <TH label={t('proc.handles', 'Handles')} k="handles"/>
+            <th className="text-left text-xs text-gray-500 px-3 py-2">{t('dash.col_actions', 'Ação')}</th>
           </tr></thead>
           <tbody>
-            {!sel&&<tr><td colSpan={6} className="text-center py-12 text-gray-500">Selecione uma máquina online.</td></tr>}
-            {loading&&<tr><td colSpan={6} className="text-center py-10 text-gray-500"><RefreshCw size={16} className="animate-spin mx-auto mb-2"/>Carregando...</td></tr>}
+            {!sel&&<tr><td colSpan={6} className="text-center py-12 text-gray-500">{t('tel.select_ph', 'Selecione uma máquina online.')}</td></tr>}
+            {loading&&<tr><td colSpan={6} className="text-center py-10 text-gray-500"><RefreshCw size={16} className="animate-spin mx-auto mb-2"/>{t('ui.loading', 'Carregando...')}</td></tr>}
             {!loading&&filtered.map(p=>(
               <tr key={p.pid} className="border-t border-gray-800/40 hover:bg-gray-800/30 transition-colors">
                 <td className="px-3 py-2 text-gray-500 font-mono text-xs">{p.pid}</td>
@@ -123,7 +128,7 @@ export default function ProcessesPage() {
                 <td className="px-3 py-2">
                   <button onClick={()=>setConfirmKillPid(p.pid)} disabled={killing.has(p.pid)}
                     className="flex items-center gap-1 px-2 py-1 bg-red-500/10 border border-red-500/20 text-red-400 hover:bg-red-500/20 rounded text-xs disabled:opacity-50">
-                    {killing.has(p.pid)?<RefreshCw size={10} className="animate-spin"/>:<X size={10}/>}Encerrar
+                    {killing.has(p.pid)?<RefreshCw size={10} className="animate-spin"/>:<X size={10}/>}{t('proc.kill', 'Encerrar')}
                   </button>
                 </td>
               </tr>

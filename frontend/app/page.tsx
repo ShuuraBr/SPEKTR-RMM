@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Monitor, Cpu, HardDrive, RefreshCw, MoreVertical, PowerOff, Trash2, RotateCcw, AlertTriangle, Plus, Users, X, CheckCircle, Settings } from 'lucide-react';
 import Link from 'next/link';
 import DownloadModal from '@/components/DownloadModal';
+import { useI18n } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -19,6 +20,7 @@ interface Group { id: string; name: string; description: string; member_count: n
 type Tab = 'active' | 'inactive' | 'groups';
 
 export default function MachinesPage() {
+  const { t } = useI18n();
   const [machines, setMachines]     = useState<Machine[]>([]);
   const [inactive, setInactive]     = useState<Machine[]>([]);
   const [groups, setGroups]         = useState<Group[]>([]);
@@ -194,7 +196,7 @@ export default function MachinesPage() {
                 </button>
               </div>
             )}
-          <p className="text-gray-500 text-sm mt-0.5">Parque gerenciado — {machines.length + inactive.length} dispositivos</p>
+          <p className="text-gray-500 text-sm mt-0.5">{t('dash.subtitle', 'Parque gerenciado')} — {machines.length + inactive.length} {t('dash.col_hostname', 'dispositivos')}</p>
         </div>
         <div className="flex items-center gap-2">
           <button onClick={async () => {
@@ -203,16 +205,16 @@ export default function MachinesPage() {
               setShowInstall(true);
             }}
             className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-medium transition-colors">
-            ⬇ Baixar Agente
+            {t('dash.download_agent', '⬇ Baixar Agente')}
           </button>
           <button onClick={fetchAll} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-            <RefreshCw size={14}/> Atualizar
+            <RefreshCw size={14}/> {t('ui.refresh', 'Atualizar')}
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-3 gap-4">
-        {[{label:'TOTAL',value:machines.length,color:'text-white'},{label:'ONLINE',value:online,color:'text-emerald-400'},{label:'OFFLINE',value:offline,color:'text-gray-500'}].map(s => (
+        {[{label: t('dash.total', 'TOTAL'), value:machines.length,color:'text-white'},{label: t('dash.online', 'ONLINE'), value:online,color:'text-emerald-400'},{label: t('dash.offline', 'OFFLINE'), value:offline,color:'text-gray-500'}].map(s => (
           <div key={s.label} className="bg-gray-900 border border-gray-800 rounded-xl p-4">
             <p className="text-xs text-gray-500 font-medium tracking-wider">{s.label}</p>
             <p className={`text-3xl font-bold mt-1 ${s.color}`}>{s.value}</p>
@@ -221,7 +223,7 @@ export default function MachinesPage() {
       </div>
 
       <div className="flex gap-1 border-b border-gray-800">
-        {([['active',`Ativas (${machines.length})`],['inactive',`Inativas / Removidas (${inactive.length})`],['groups',`Grupos (${groups.length})`]] as [Tab,string][]).map(([k,l]) => (
+        {([['active',`${t('dash.tab_active', 'Ativas')} (${machines.length})`],['inactive',`${t('dash.tab_inactive', 'Inativas / Removidas')} (${inactive.length})`],['groups',`${t('dash.tab_groups', 'Grupos')} (${groups.length})`]] as [Tab,string][]).map(([k,l]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px ${tab===k?'border-amber-400 text-amber-400 font-medium':'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
         ))}
@@ -231,10 +233,10 @@ export default function MachinesPage() {
         <>
           {groups.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap">
-              <span className="text-xs text-gray-500">Filtrar por grupo:</span>
+              <span className="text-xs text-gray-500">{t('dash.filter_by_group', 'Filtrar por grupo:')}</span>
               <button onClick={() => setFilterGroup('')}
                 className={`px-3 py-1 rounded-full text-xs transition-colors ${!filterGroup?'bg-amber-500/20 text-amber-400 border border-amber-500/30':'bg-gray-800 text-gray-400 hover:text-gray-200'}`}>
-                Todos
+                {t('dash.all', 'Todos')}
               </button>
               {groups.map(g => (
                 <button key={g.id} onClick={() => setFilterGroup(g.id === filterGroup ? '' : g.id)}
@@ -248,18 +250,18 @@ export default function MachinesPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-gray-800 text-gray-500 text-xs uppercase">
-                  <th className="text-left px-4 py-3">Status</th>
-                  <th className="text-left px-4 py-3">Hostname</th>
-                  <th className="text-left px-4 py-3">Grupos</th>
-                  <th className="text-left px-4 py-3">Sistema</th>
-                  <th className="text-left px-4 py-3">CPU</th>
-                  <th className="text-left px-4 py-3">RAM</th>
-                  <th className="text-left px-4 py-3">Último acesso</th>
-                  <th className="text-right px-4 py-3">Ações</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_status', 'Status')}</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_hostname', 'Hostname')}</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_groups', 'Grupos')}</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_system', 'Sistema')}</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_cpu', 'CPU')}</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_ram', 'RAM')}</th>
+                  <th className="text-left px-4 py-3">{t('dash.col_last_seen', 'Último acesso')}</th>
+                  <th className="text-right px-4 py-3">{t('dash.col_actions', 'Ações')}</th>
                 </tr>
               </thead>
               <tbody>
-                {loading && <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-600">Carregando...</td></tr>}
+                {loading && <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-600">{t('ui.loading', 'Carregando...')}</td></tr>}
                 {!loading && filteredMachines.map(m => (
                   <tr key={m.id} className="border-b border-gray-800/50 hover:bg-white/5 transition-colors">
                     <td className="px-4 py-3">{statusBadge(m.status, false)}</td>
@@ -294,7 +296,7 @@ export default function MachinesPage() {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <Link href={`/inventory/${m.id}`} className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs transition-colors">
-                          Ver detalhes
+                          {t('dash.btn_details', 'Ver detalhes')}
                         </Link>
                         <div onClick={e => e.stopPropagation()}>
                           <button onClick={(e) => {
@@ -311,7 +313,7 @@ export default function MachinesPage() {
                 ))}
                 {!loading && filteredMachines.length === 0 && (
                   <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-600">
-                    {filterGroup ? 'Nenhuma máquina neste grupo.' : 'Nenhuma máquina encontrada.'}
+                    {filterGroup ? t('dash.empty_group', 'Nenhuma máquina neste grupo.') : t('dash.empty_search', 'Nenhuma máquina encontrada.')}
                   </td></tr>
                 )}
               </tbody>
@@ -325,13 +327,13 @@ export default function MachinesPage() {
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-800 text-gray-500 text-xs uppercase">
-                <th className="text-left px-4 py-3">Status</th>
-                <th className="text-left px-4 py-3">Hostname</th>
-                <th className="text-left px-4 py-3">Sistema</th>
-                <th className="text-left px-4 py-3">CPU</th>
-                <th className="text-left px-4 py-3">RAM</th>
-                <th className="text-left px-4 py-3">Último acesso</th>
-                <th className="text-right px-4 py-3">Ações</th>
+                <th className="text-left px-4 py-3">{t('dash.col_status', 'Status')}</th>
+                <th className="text-left px-4 py-3">{t('dash.col_hostname', 'Hostname')}</th>
+                <th className="text-left px-4 py-3">{t('dash.col_system', 'Sistema')}</th>
+                <th className="text-left px-4 py-3">{t('dash.col_cpu', 'CPU')}</th>
+                <th className="text-left px-4 py-3">{t('dash.col_ram', 'RAM')}</th>
+                <th className="text-left px-4 py-3">{t('dash.col_last_seen', 'Último acesso')}</th>
+                <th className="text-right px-4 py-3">{t('dash.col_actions', 'Ações')}</th>
               </tr>
             </thead>
             <tbody>
@@ -346,18 +348,18 @@ export default function MachinesPage() {
                   <td className="px-4 py-3">
                     <div className="flex items-center justify-end gap-2">
                       <button onClick={() => setConfirming({id:m.id,action:'restore'})} className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs transition-colors">
-                        <RotateCcw size={11}/> Restaurar
+                        <RotateCcw size={11}/> {t('dash.btn_restore', 'Restaurar')}
                       </button>
                       {!m.deleted_at && (
                         <button onClick={() => setConfirming({id:m.id,action:'delete'})} className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-400 rounded-lg text-xs transition-colors">
-                          <Trash2 size={11}/> Remover
+                          <Trash2 size={11}/> {t('dash.btn_delete_perm', 'Remover')}
                         </button>
                       )}
                     </div>
                   </td>
                 </tr>
               ))}
-              {inactive.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-600">Nenhuma máquina inativa.</td></tr>}
+              {inactive.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-gray-600">{t('dash.empty_inactive', 'Nenhuma máquina inativa.')}</td></tr>}
             </tbody>
           </table>
         </div>

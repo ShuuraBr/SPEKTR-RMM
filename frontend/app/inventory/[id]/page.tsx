@@ -14,6 +14,7 @@ import { authFetch } from '@/lib/auth';
 function parseWmiDate(rawDate?: string | null): string {
   if (!rawDate) return 'N/D';
   const str = String(rawDate).trim();
+  if (!str || /invalid|null|undefined/i.test(str)) return 'N/D';
   const cimMatch = str.match(/^(\d{4})(\d{2})(\d{2})/);
   if (cimMatch) {
     const [_, year, month, day] = cimMatch;
@@ -23,7 +24,7 @@ function parseWmiDate(rawDate?: string | null): string {
   if (!isNaN(d.getTime())) {
     return d.toLocaleDateString('pt-BR');
   }
-  return str;
+  return str.length > 25 ? 'N/D' : str;
 }
 
 function getCleanBiosSerial(biosSerial?: string | null, boardSerial?: string | null): string {
@@ -72,6 +73,7 @@ interface ClassifiedNic {
   label: string;
   isPrimary: boolean;
   name: string;
+  networkName?: string;
   mac: string;
   ipv4: string;
   gateway?: string;
@@ -92,6 +94,15 @@ function classifyNetworkInterfaces(nics: any[] = []): ClassifiedNic[] {
       label = '🔒 Conexão Virtual / VPN';
     }
 
+    const networkName = nic.network_name || nic.ssid || null;
+    if (networkName) {
+      if (type === 'wireless') {
+        label = `📶 Wi-Fi: ${networkName}`;
+      } else if (type === 'wired') {
+        label = `🔌 Ethernet: ${networkName}`;
+      }
+    }
+
     let ips: string[] = [];
     try {
       ips = typeof nic.ip_addresses === 'string' ? JSON.parse(nic.ip_addresses) : (nic.ip_addresses || []);
@@ -106,6 +117,7 @@ function classifyNetworkInterfaces(nics: any[] = []): ClassifiedNic[] {
       label,
       isPrimary,
       name: nic.description || `Interface ${idx + 1}`,
+      networkName: networkName || undefined,
       mac: nic.mac_address || '—',
       ipv4,
       gateway: nic.gateway,
@@ -525,16 +537,22 @@ export default function InventoryPage() {
           <Card title={t('inv.network_connectivity', 'Rede & Conectividade')} icon={<Wifi size={14}/>}>
             <div className="space-y-2.5">
               {primaryNic && (
-                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs space-y-1">
+                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs space-y-1.5">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
                       <span>{primaryNic.label}</span>
                     </span>
                     <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded-full font-medium">
-                      ⭐ Conexão Principal Ativa
+                      ⭐ {t('inv.active_connection', 'Conexão Principal Ativa')}
                     </span>
                   </div>
                   <p className="text-white text-xs font-medium truncate">{primaryNic.name}</p>
+                  {primaryNic.networkName && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-amber-300 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                      <span>🌐 {primaryNic.type === 'wireless' ? t('inv.wifi_ssid', 'SSID Wi-Fi') : t('inv.network_profile', 'Perfil de Rede')}:</span>
+                      <strong className="text-white font-mono">{primaryNic.networkName}</strong>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-[11px] font-mono text-gray-400 pt-0.5">
                     <span>IP: <strong className="text-emerald-400">{primaryNic.ipv4}</strong></span>
                     {primaryNic.gateway && <span>GW: {primaryNic.gateway}</span>}
@@ -793,6 +811,13 @@ export default function InventoryPage() {
                     </div>
 
                     <p className="text-gray-300 font-medium">{nic.name}</p>
+
+                    {nic.networkName && (
+                      <div className="flex items-center justify-between text-[11px] bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-md text-amber-300">
+                        <span>{nic.type === 'wireless' ? t('inv.wifi_ssid', 'SSID Wi-Fi') : t('inv.network_profile', 'Perfil / Domínio de Rede')}:</span>
+                        <span className="font-mono font-bold text-white">{nic.networkName}</span>
+                      </div>
+                    )}
 
                     <div className="pt-1 space-y-1 text-gray-300 text-[11px]">
                       <div className="flex justify-between">

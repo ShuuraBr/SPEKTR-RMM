@@ -1,6 +1,8 @@
 'use client';
 import { useEffect, useState } from 'react';
 import { Shield, Download, RefreshCw, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, ChevronUp, Play, Loader } from 'lucide-react';
+import { useI18n } from '@/lib/i18n';
+import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -26,6 +28,7 @@ interface PatchResult {
 }
 
 export default function PatchesPage() {
+  const { t } = useI18n();
   const [summary, setSummary]       = useState<PatchSummary[]>([]);
   const [patches, setPatches]       = useState<Patch[]>([]);
   const [jobs, setJobs]             = useState<PatchJob[]>([]);
@@ -107,12 +110,12 @@ export default function PatchesPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Shield size={20} className="text-amber-400"/> Patch Management
+            <Shield size={20} className="text-amber-400"/> {t('patches.title', 'Gerenciamento de Patches')}
           </h1>
-          <p className="text-gray-500 text-sm mt-0.5">Gestão de atualizações Windows em todo o parque</p>
+          <p className="text-gray-500 text-sm mt-0.5">{t('patches.subtitle', 'Auditoria de segurança e aplicação de KBs do Windows Update')}</p>
         </div>
         <button onClick={fetchAll} className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-          <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/> Atualizar
+          <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/> {t('ui.refresh', 'Atualizar')}
         </button>
       </div>
 
@@ -204,13 +207,13 @@ export default function PatchesPage() {
         <div className="space-y-4">
           {/* Machine selector */}
           <div className="flex items-center gap-3 flex-wrap">
-            <select value={selectedMachine} onChange={e => setSelectedMachine(e.target.value)}
-              className="bg-gray-800 border border-gray-700 rounded-lg px-3 py-2 text-sm text-gray-200 focus:outline-none focus:border-amber-500">
-              <option value="">Selecione uma máquina...</option>
-              {summary.filter(m => Number(m.total_patches) > 0).map(m => (
-                <option key={m.id} value={m.id}>{m.hostname} ({m.total_patches} patches)</option>
-              ))}
-            </select>
+            <MachineSelect
+              machines={summary.map(m => ({ id: m.id, hostname: `${m.hostname} (${m.total_patches} patches)`, status: m.status }))}
+              value={selectedMachine}
+              onChange={val => setSelectedMachine(val === 'all' ? '' : val)}
+              placeholder={t('patches.select_machine_ph', 'Selecione uma máquina...')}
+              showAllOption={false}
+            />
             {selectedKBs.length > 0 && (
               <button onClick={installPatches} disabled={installing}
                 className="flex items-center gap-2 px-4 py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-sm font-medium transition-colors disabled:opacity-50">

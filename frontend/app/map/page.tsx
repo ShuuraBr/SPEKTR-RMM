@@ -69,11 +69,18 @@ export default function MapPage() {
 
       // 2. Fallback Nominatim OSM Brasil com tentativas progressivas
       if (foundLat === null) {
+        const cleaned = manualAddr.replace(/lote[s]?\s*[\d\w\/-]+/gi, '').replace(/conjunto\s*[\d\w-]+/gi, '').trim();
+        const basePart = manualAddr.split(/[,-]/)[0].trim();
         const queryCandidates = [
           manualAddr.trim(),
-          manualAddr.replace(/lote[s]?\s*[\d\w\/-]+/gi, '').replace(/conjunto\s*[\d\w-]+/gi, '').trim(),
-          manualAddr.split(/[,-]/)[0].trim() + ', Brasília, DF',
-        ].filter((v, idx, arr) => v && arr.indexOf(v) === idx);
+          manualAddr.trim() + ', Brasília, DF',
+          cleaned + ', Brasília, DF',
+          basePart + ', Brasília, DF',
+          /STRC/i.test(manualAddr) ? 'Setor de Transporte Regional de Cargas, Brasília, DF' : '',
+          /STRC/i.test(manualAddr) ? 'STRC, Brasília, DF' : '',
+          basePart + ', DF, Brasil',
+          basePart + ', Brasil',
+        ].filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx);
 
         for (const candidate of queryCandidates) {
           try {
