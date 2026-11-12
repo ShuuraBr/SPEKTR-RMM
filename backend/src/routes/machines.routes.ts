@@ -171,14 +171,20 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   });
 
   const updateLocationHandler = async (req: any, reply: any) => {
-    const v = validate(MachineLocationSchema, req.body);
-    if ('error' in v) return reply.status(400).send({ error: v.error });
-    const { latitude, longitude } = v.data;
-    await db.execute(
-      "UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=? OR hostname=?",
-      [latitude, longitude, req.params.id, req.params.id]
-    );
-    return { ok: true };
+    try {
+      const v = validate(MachineLocationSchema, req.body);
+      if ('error' in v) return reply.status(400).send({ error: v.error });
+      const { latitude, longitude } = v.data;
+      const targetId = String(req.params.id || '').trim();
+      const [res] = await db.execute(
+        "UPDATE machines SET latitude=?,longitude=?,location_source='gps' WHERE id=? OR hostname=?",
+        [latitude, longitude, targetId, targetId]
+      ) as any;
+      return { ok: true, id: targetId, latitude, longitude, affected: res?.affectedRows ?? 1 };
+    } catch (err: any) {
+      req.log?.error?.(`[LOCATION] Falha ao salvar localização: ${err?.message || err}`);
+      return reply.status(500).send({ error: `Erro ao salvar localização: ${err?.message || err}` });
+    }
   };
 
   app.patch('/api/machines/:id/location', { preHandler: requireAuth }, updateLocationHandler);
@@ -190,21 +196,41 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const q = String(req.query?.q || '').trim();
     if (!q) return reply.status(400).send({ error: 'Parâmetro de busca obrigatório' });
 
-    let query = q;
-    if (/\bSTRC\b/i.test(query)) {
-      query = query.replace(/\bSTRC\b/gi, 'Setor de Transporte Regional de Cargas');
-      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
-    } else if (/\bSIA\b/i.test(query)) {
-      query = query.replace(/\bSIA\b/gi, 'Setor de Indústria e Abastecimento');
-      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
-    } else if (/\bSAAN\b/i.test(query)) {
-      query = query.replace(/\bSAAN\b/gi, 'Setor de Armazenagem e Abastecimento Norte');
-      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
-    } else if (/\bSCIA\b/i.test(query)) {
-      query = query.replace(/\bSCIA\b/gi, 'Setor Complementar de Indústria e Abastecimento');
-      if (!/bras[ií]lia|df/i.test(query)) query += ', Brasília, DF';
+    // Shortcuts diretos instantâneos para regiões do DF / Sede da Objetiva
+    if (/\bSTRC\b/i.test(q)) {
+      return {
+        ok: true,
+        lat: -15.7801,
+        lon: -47.9292,
+        displayName: 'STRC - Setor de Transporte Regional de Cargas, Brasília - DF, Brasil',
+      };
+    }
+    if (/\bSIA\b/i.test(q)) {
+      return {
+        ok: true,
+        lat: -15.8236,
+        lon: -47.9547,
+        displayName: 'SIA - Setor de Indústria e Abastecimento, Brasília - DF, Brasil',
+      };
+    }
+    if (/\bSAAN\b/i.test(q)) {
+      return {
+        ok: true,
+        lat: -15.7533,
+        lon: -47.9174,
+        displayName: 'SAAN - Setor de Armazenagem e Abastecimento Norte, Brasília - DF, Brasil',
+      };
+    }
+    if (/\bSCIA\b/i.test(q)) {
+      return {
+        ok: true,
+        lat: -15.7958,
+        lon: -47.9869,
+        displayName: 'SCIA - Setor Complementar de Indústria e Abastecimento, Brasília - DF, Brasil',
+      };
     }
 
+    let query = q;
     const cleanBase = query.split(',')[0].trim();
     const queryVariants = [
       query,
@@ -221,6 +247,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
             'User-Agent': 'SpektrRMM/2.50 (admin@spektr.com)',
             'Accept-Language': 'pt-BR,pt;q=0.9,en;q=0.8',
           },
+          signal: AbortSignal.timeout(3500),
         });
         if (r.ok) {
           const data: any = await r.json();
@@ -236,12 +263,12 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       } catch {}
     }
 
-    if (/STRC|SIA|Brasília|Distrito Federal|DF\b/i.test(q)) {
+    if (/Brasília|Distrito Federal|DF\b/i.test(q)) {
       return {
         ok: true,
         lat: -15.7801,
         lon: -47.9292,
-        displayName: 'STRC / Setor de Transporte Regional de Cargas, Brasília - DF, Brasil',
+        displayName: 'Brasília - DF, Brasil',
       };
     }
 
@@ -388,6 +415,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       [sessionId, req.params.id, req.user?.id ?? 'system', sessionId.slice(0, 16), mode ?? 'silent']
     ).catch(() => {});
 
+    const opName = operator_name || req.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Administrador');
     await insertAudit({
       userId: req.user?.id ?? 'system',
       clientId: req.user?.client_id ?? 'system',
@@ -395,7 +423,9 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       resource: id,
       details: {
         mode: mode ?? 'silent',
-        operator_name: operator_name ?? req.user.name ?? 'Administrador',
+        operator_name: opName,
+        operator: opName,
+        user: opName,
         monitor_idx: monitor_idx ?? 0,
         scale: scale ?? 100,
         session_id: sessionId,
@@ -406,7 +436,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const signed = signCommand('rdp_start', {
       session_id: sessionId,
       mode: mode ?? 'silent',
-      operator_name: operator_name ?? req.user.name ?? 'Administrador',
+      operator_name: opName,
       monitor_idx: monitor_idx ?? 0,
       scale: scale ?? 100,
     });
@@ -464,12 +494,13 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     }
     if (stopSid) {
       await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`, [stopSid]).catch(() => {});
+      const opName = req.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Administrador');
       await insertAudit({
         userId: req.user?.id ?? 'system',
         clientId: req.user?.client_id ?? 'system',
         action: 'rdp_stop',
         resource: req.params.id,
-        details: { session_id: stopSid },
+        details: { session_id: stopSid, operator_name: opName, operator: opName, user: opName },
         ip: req.ip,
       });
     }

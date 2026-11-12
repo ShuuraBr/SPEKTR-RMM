@@ -146,61 +146,77 @@ function classifyNetworkInterfaces(nics: any[] = []): ClassifiedNic[] {
 }
 
 function formatUptimeDetails(hours?: number | null) {
-  if (hours == null || isNaN(hours) || hours <= 0) {
-    return {
-      text: 'Recém-iniciado (< 1h)',
-      status: 'healthy' as const,
-      color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-      badge: 'Excelente (Estável)',
-      recommendation: 'Sistema recém-iniciado e operando com folga de recursos.',
-      details: 'Caches do kernel limpos, pools de memória não-paginável saudáveis e sem fragmentação de memória.',
-    };
-  }
-
-  const days = Math.floor(hours / 24);
-  const remainingHours = Math.floor(hours % 24);
+  const now = Date.now();
+  let bootDate: Date;
   let text = '';
-  if (days > 0) {
-    text = `${days} dia${days > 1 ? 's' : ''}${remainingHours > 0 ? `, ${remainingHours}h` : ''}`;
+
+  if (hours == null || isNaN(hours) || hours <= 0) {
+    bootDate = new Date(now - 15 * 60 * 1000);
+    text = 'Recém-iniciado (< 1h)';
   } else {
-    text = `${remainingHours} hora${remainingHours > 1 ? 's' : ''}`;
+    bootDate = new Date(now - hours * 3600 * 1000);
+    const totalMinutes = Math.round(hours * 60);
+    const d = Math.floor(totalMinutes / 1440);
+    const h = Math.floor((totalMinutes % 1440) / 60);
+    const m = totalMinutes % 60;
+
+    const parts: string[] = [];
+    if (d > 0) parts.push(`${d} dia${d > 1 ? 's' : ''}`);
+    if (h > 0 || d > 0) parts.push(`${h} hora${h > 1 ? 's' : ''}`);
+    parts.push(`${m} min`);
+    text = parts.join(', ');
   }
 
-  if (hours < 72) {
+  const bootDateFormatted = bootDate.toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
+
+  const numericHours = hours != null && !isNaN(hours) ? hours : 0;
+
+  if (numericHours < 24) {
     return {
       text,
+      bootDateFormatted,
       status: 'healthy' as const,
       color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
       badge: 'Excelente (Estável)',
-      recommendation: 'Sistema em excelente estado operacional. Nenhuma ação requerida.',
-      details: 'Caches do kernel, subsistema WMI e serviços em segundo plano estão limpos e responsivos.',
+      recommendation: 'Sistema recém-iniciado e operando com folga de recursos. Caches do kernel limpos.',
+      details: 'Pools de memória não-paginável (Non-Paged Pool) saudáveis, sem fragmentação de memória ou handles órfãos.',
     };
-  } else if (hours < 168) {
+  } else if (numericHours < 168) {
     return {
       text,
+      bootDateFormatted,
       status: 'normal' as const,
       color: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
       badge: 'Normal / Regular',
-      recommendation: 'Operação contínua regular dentro dos limites aceitáveis.',
+      recommendation: 'Operação contínua regular dentro dos padrões corporativos aceitáveis.',
       details: 'Consumo estável de memória RAM. Manter monitoramento regular.',
     };
-  } else if (hours < 336) {
+  } else if (numericHours < 336) {
     return {
       text,
+      bootDateFormatted,
       status: 'warning' as const,
       color: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
       badge: 'Atenção (Recomendado Reiniciar)',
-      recommendation: 'Atenção: Recomendado reiniciar a máquina fora do expediente.',
-      details: 'Tempo contínuo elevado gera fragmentação do Non-Paged Pool na RAM, acúmulo de handles de processos e atualizações pendentes do Windows Update.',
+      recommendation: 'Atenção: Recomendado programar reinicialização preventiva fora do expediente comercial.',
+      details: 'O tempo contínuo elevado gera fragmentação gradual da memória física, retenção de pools do kernel e pendência de atualizações essenciais de segurança do Windows.',
     };
   } else {
     return {
       text,
+      bootDateFormatted,
       status: 'critical' as const,
       color: 'text-red-400 bg-red-500/10 border-red-500/20',
       badge: 'Crítico (Alto Risco de Degradação)',
-      recommendation: 'Crítico: Reinicie a máquina o quanto antes para prevenir travamentos e vazamentos de memória.',
-      details: 'Máquina ativa há mais de 14 dias contínuos. Drivers e processos em segundo plano acumulam vazamentos de memória (RAM memory leaks), causando lentidão progressiva e risco de congelamento repentino do sistema operacional.',
+      recommendation: 'Crítico: Reinicie o sistema operacional o quanto antes para prevenir lentidões severas e travamentos repentinos.',
+      details: 'Máquina ativa há mais de 14 dias ininterruptos sem desligamento ou reinício total. Processos e drivers acumulam vazamentos de memória (RAM memory leaks), esgotando recursos do sistema e impedindo patches críticos.',
     };
   }
 }
@@ -461,10 +477,13 @@ export default function InventoryPage() {
           {/* Card Uptime & Diagnóstico DevSecOps (Item 9) */}
           <Card title={t('inv.uptime_title', 'Tempo de Atividade (Uptime) & Saúde')} icon={<Clock size={14}/>}>
             <div className="space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between flex-wrap gap-2">
                 <div>
                   <span className="text-gray-400 text-xs block">{t('inv.uptime_uninterrupted', 'Tempo Ativo Ininterrupto')}</span>
                   <span className="text-xl font-bold font-mono text-white">{uptimeDiag.text}</span>
+                  <span className="text-[11px] text-gray-400 block mt-0.5">
+                    {t('inv.last_boot', 'Última Inicialização (Boot)')}: <strong className="text-gray-300 font-mono">{uptimeDiag.bootDateFormatted}</strong>
+                  </span>
                 </div>
                 <span className={`px-2.5 py-1 rounded-lg text-xs font-semibold border ${uptimeDiag.color}`}>
                   {uptimeDiag.badge}

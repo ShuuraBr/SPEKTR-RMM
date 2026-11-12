@@ -97,12 +97,12 @@ export default function MachineSelect({
       <button
         type="button"
         onClick={() => setOpen(!open)}
-        className="flex items-center justify-between gap-2 bg-gray-900/80 hover:bg-gray-800 border border-gray-700/80 hover:border-amber-500/50 rounded-lg px-3 py-1.5 text-xs text-gray-200 transition-all focus:outline-none focus:ring-1 focus:ring-amber-500/50 min-w-[200px] max-w-[280px]"
+        className="flex items-center justify-between gap-2 bg-white dark:bg-gray-900/80 hover:bg-slate-50 dark:hover:bg-gray-800 border border-slate-300 dark:border-gray-700/80 hover:border-amber-500/50 rounded-lg px-3 py-1.5 text-xs text-slate-800 dark:text-gray-200 transition-all focus:outline-none focus:ring-1 focus:ring-amber-500/50 min-w-[200px] max-w-[280px] shadow-sm"
       >
         <div className="flex items-center gap-2 truncate">
-          <Monitor size={14} className="text-amber-400 shrink-0" />
+          <Monitor size={14} className="text-amber-500 dark:text-amber-400 shrink-0" />
           {value === 'all' || !value ? (
-            <span className="truncate text-gray-300 font-medium">
+            <span className="truncate text-slate-600 dark:text-gray-300 font-medium">
               {value === 'all' ? activeAllLabel : activePlaceholder}
             </span>
           ) : (
@@ -110,11 +110,11 @@ export default function MachineSelect({
               {selectedItem?.status && (
                 <span
                   className={`w-2 h-2 rounded-full shrink-0 ${
-                    selectedItem.status === 'online' ? 'bg-emerald-400' : 'bg-gray-500'
+                    selectedItem.status === 'online' ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-slate-400 dark:bg-gray-500'
                   }`}
                 />
               )}
-              <span className="font-semibold text-white truncate">
+              <span className="font-semibold text-slate-900 dark:text-white truncate">
                 {selectedItem?.hostname || value}
               </span>
             </div>
@@ -122,30 +122,30 @@ export default function MachineSelect({
         </div>
         <ChevronDown
           size={14}
-          className={`text-gray-400 shrink-0 transition-transform duration-200 ${
-            open ? 'rotate-180 text-amber-400' : ''
+          className={`text-slate-400 dark:text-gray-400 shrink-0 transition-transform duration-200 ${
+            open ? 'rotate-180 text-amber-500 dark:text-amber-400' : ''
           }`}
         />
       </button>
 
       {/* Dropdown Popover */}
       {open && (
-        <div className="absolute z-50 mt-1.5 w-72 sm:w-80 rounded-xl bg-gray-950/95 backdrop-blur-md border border-gray-800 shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-100">
+        <div className="absolute z-50 mt-1.5 w-72 sm:w-80 rounded-xl bg-white dark:bg-gray-950/95 backdrop-blur-md border border-slate-200 dark:border-gray-800 shadow-2xl p-2 animate-in fade-in zoom-in-95 duration-100">
           {/* Search Box */}
           <div className="relative mb-2">
-            <Search size={13} className="absolute left-2.5 top-2.5 text-gray-400" />
+            <Search size={13} className="absolute left-2.5 top-2.5 text-slate-400 dark:text-gray-400" />
             <input
               ref={searchInputRef}
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Buscar hostname, IP, usuário..."
-              className="w-full bg-gray-900 border border-gray-700/80 rounded-lg pl-8 pr-7 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500"
+              placeholder={t('ui.search_machine_ph', 'Buscar hostname, IP, usuário...')}
+              className="w-full bg-slate-50 dark:bg-gray-900 border border-slate-300 dark:border-gray-700/80 rounded-lg pl-8 pr-7 py-1.5 text-xs text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-gray-500 focus:outline-none focus:border-amber-500"
             />
             {search && (
               <button
                 onClick={() => setSearch('')}
-                className="absolute right-2 top-2 text-gray-400 hover:text-white"
+                className="absolute right-2 top-2 text-slate-400 dark:text-gray-400 hover:text-slate-700 dark:hover:text-white"
               >
                 <X size={13} />
               </button>
@@ -159,11 +159,11 @@ export default function MachineSelect({
               onClick={() => setStatusFilter('all')}
               className={`px-2 py-0.5 text-[10px] rounded-md font-medium transition-colors ${
                 statusFilter === 'all'
-                  ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                  : 'text-gray-400 hover:bg-gray-800'
+                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 font-semibold'
+                  : 'text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-gray-800'
               }`}
             >
-              Todas ({items.length})
+              {t('ui.all_short', 'Todas')} ({items.length})
             </button>
             {onlineCount > 0 && (
               <button
@@ -171,11 +171,11 @@ export default function MachineSelect({
                 onClick={() => setStatusFilter('online')}
                 className={`px-2 py-0.5 text-[10px] rounded-md font-medium transition-colors flex items-center gap-1 ${
                   statusFilter === 'online'
-                    ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                    : 'text-gray-400 hover:bg-gray-800'
+                    ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 font-semibold'
+                    : 'text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-gray-800'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" />
                 Online ({onlineCount})
               </button>
             )}
@@ -185,18 +185,18 @@ export default function MachineSelect({
                 onClick={() => setStatusFilter('offline')}
                 className={`px-2 py-0.5 text-[10px] rounded-md font-medium transition-colors flex items-center gap-1 ${
                   statusFilter === 'offline'
-                    ? 'bg-gray-700/50 text-gray-300 border border-gray-600'
-                    : 'text-gray-400 hover:bg-gray-800'
+                    ? 'bg-slate-200 dark:bg-gray-700/50 text-slate-700 dark:text-gray-300 border border-slate-300 dark:border-gray-600 font-semibold'
+                    : 'text-slate-600 dark:text-gray-400 hover:bg-slate-100 dark:hover:bg-gray-800'
                 }`}
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-gray-500" />
+                <span className="w-1.5 h-1.5 rounded-full bg-slate-400 dark:bg-gray-500" />
                 Offline ({offlineCount})
               </button>
             )}
           </div>
 
           {/* List Options */}
-          <div className="max-h-56 overflow-y-auto space-y-0.5 pr-1 scrollbar-thin scrollbar-thumb-gray-800">
+          <div className="max-h-56 overflow-y-auto space-y-0.5 pr-1 scrollbar-thin scrollbar-thumb-slate-300 dark:scrollbar-thumb-gray-800">
             {showAllOption && (
               <button
                 type="button"
@@ -206,20 +206,20 @@ export default function MachineSelect({
                 }}
                 className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
                   value === 'all'
-                    ? 'bg-amber-500/15 text-amber-400 font-semibold'
-                    : 'text-gray-300 hover:bg-gray-900'
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold'
+                    : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-gray-900'
                 }`}
               >
                 <div className="flex items-center gap-2">
-                  <Monitor size={13} className="text-amber-400/80" />
+                  <Monitor size={13} className="text-amber-500 dark:text-amber-400/80" />
                   <span>{activeAllLabel}</span>
                 </div>
-                {value === 'all' && <Check size={13} className="text-amber-400" />}
+                {value === 'all' && <Check size={13} className="text-amber-500 dark:text-amber-400" />}
               </button>
             )}
 
             {filtered.length === 0 ? (
-              <div className="py-4 text-center text-xs text-gray-500">
+              <div className="py-4 text-center text-xs text-slate-400 dark:text-gray-500">
                 {t('ui.no_machines_found', 'Nenhuma máquina encontrada')}
               </div>
             ) : (
@@ -235,30 +235,30 @@ export default function MachineSelect({
                     }}
                     className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs transition-colors text-left ${
                       isSelected
-                        ? 'bg-amber-500/15 text-amber-400 font-semibold'
-                        : 'text-gray-300 hover:bg-gray-900'
+                        ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 font-bold'
+                        : 'text-slate-700 dark:text-gray-300 hover:bg-slate-100 dark:hover:bg-gray-900'
                     }`}
                   >
                     <div className="flex items-center gap-2 truncate">
                       {item.status ? (
                         <span
                           className={`w-2 h-2 rounded-full shrink-0 ${
-                            item.status === 'online' ? 'bg-emerald-400' : 'bg-gray-600'
+                            item.status === 'online' ? 'bg-emerald-500 dark:bg-emerald-400' : 'bg-slate-400 dark:bg-gray-600'
                           }`}
                         />
                       ) : (
-                        <Monitor size={12} className="text-gray-500 shrink-0" />
+                        <Monitor size={12} className="text-slate-400 dark:text-gray-500 shrink-0" />
                       )}
                       <div className="truncate">
-                        <span className="font-medium text-white">{item.hostname}</span>
+                        <span className="font-medium text-slate-900 dark:text-white">{item.hostname}</span>
                         {(item.public_ip || item.current_user) && (
-                          <span className="text-[10px] text-gray-500 block truncate">
+                          <span className="text-[10px] text-slate-500 dark:text-gray-500 block truncate">
                             {[item.public_ip, item.current_user].filter(Boolean).join(' · ')}
                           </span>
                         )}
                       </div>
                     </div>
-                    {isSelected && <Check size={13} className="text-amber-400 shrink-0" />}
+                    {isSelected && <Check size={13} className="text-amber-500 dark:text-amber-400 shrink-0" />}
                   </button>
                 );
               })
@@ -266,9 +266,9 @@ export default function MachineSelect({
           </div>
 
           {/* Footer info */}
-          <div className="mt-1.5 pt-1.5 border-t border-gray-800/80 text-[10px] text-gray-500 flex justify-between px-1">
-            <span>{filtered.length} máquina(s) listadas</span>
-            <span className="text-gray-600">Spektr RMM</span>
+          <div className="mt-1.5 pt-1.5 border-t border-slate-200 dark:border-gray-800/80 text-[10px] text-slate-500 dark:text-gray-500 flex justify-between px-1">
+            <span>{filtered.length} {t('ui.listed_machines', 'máquina(s) listadas')}</span>
+            <span className="text-slate-400 dark:text-gray-600">Spektr RMM</span>
           </div>
         </div>
       )}
