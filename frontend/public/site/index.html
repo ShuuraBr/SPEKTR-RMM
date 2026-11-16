@@ -57,19 +57,22 @@ nav {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  background: rgba(1, 4, 15, 0.88);
+  background: rgba(1, 4, 15, 0.92);
   border-bottom: 1px solid var(--border);
   transition: all 0.3s ease;
 }
 .nav-inner {
-  max-width: 1200px; margin: 0 auto;
-  padding: 0 24px; height: 74px;
+  max-width: 1480px; margin: 0 auto;
+  padding: 0 28px; height: 74px;
   display: flex; align-items: center; justify-content: space-between;
+  gap: 16px;
 }
 .logo {
   display: flex; align-items: center; gap: 8px;
   text-decoration: none; color: var(--text);
-  font-weight: 800; font-size: 22px; letter-spacing: 2px;
+  font-weight: 800; font-size: 21px; letter-spacing: 2px;
+  flex-shrink: 0;
+  margin-right: 18px;
 }
 .logo span {
   background: var(--amber-metallic);
@@ -79,20 +82,24 @@ nav {
   padding: 3px 8px; background-color: rgba(245,158,11,0.1);
   border: 1px solid rgba(245,158,11,0.3);
   border-radius: 6px; text-transform: uppercase;
+  white-space: nowrap;
 }
 .nav-links {
-  display: flex; align-items: center; gap: 32px;
+  display: flex; align-items: center; gap: 20px;
+  flex-shrink: 1;
 }
 .nav-links a {
-  color: var(--muted); text-decoration: none; font-size: 14px;
+  color: var(--muted); text-decoration: none; font-size: 13.5px;
   font-weight: 500; transition: color 0.2s;
+  white-space: nowrap;
 }
 .nav-links a:hover { color: var(--text); }
 .nav-actions {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: 10px;
+  flex-shrink: 0;
 }
 .nav-cta {
-  padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 700;
+  padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 700;
   text-decoration: none; transition: all 0.25s ease; white-space: nowrap;
 }
 .nav-cta.ghost {
@@ -493,15 +500,95 @@ nav {
 }
 
 /* ── PLANS & BOTÕES PADRONIZADOS ── */
+.plans-container {
+  max-width: 1540px;
+  margin: 0 auto;
+  padding: 0 24px;
+  position: relative;
+  z-index: 2;
+}
+.billing-switcher-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 10px auto 36px;
+  gap: 12px;
+}
+.billing-switcher {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(7, 15, 40, 0.9);
+  border: 1.5px solid rgba(245, 158, 11, 0.4);
+  padding: 6px;
+  border-radius: 50px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  gap: 6px;
+}
+.billing-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 20px;
+  border-radius: 40px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: 'Poppins', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+.billing-toggle-btn:hover {
+  color: #fff;
+}
+.billing-toggle-btn.active {
+  background: var(--amber-metallic);
+  color: #01040F;
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 4px 18px var(--amber-glow);
+}
+.billing-discount-badge {
+  background: #01040F;
+  color: #FCD34D;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  letter-spacing: 0.5px;
+}
+.billing-toggle-btn.active .billing-discount-badge {
+  background: #040817;
+  color: #FCD34D;
+  border-color: rgba(245, 158, 11, 0.6);
+}
+.billing-hint {
+  font-size: 13px;
+  color: #FCD34D;
+  text-align: center;
+  max-width: 720px;
+  line-height: 1.5;
+}
+.billing-hint strong {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: var(--amber-solid);
+}
+
 .plans-grid {
-  display: grid; grid-template-columns: repeat(5, 1fr);
-  gap: 16px; align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(260px, 1fr));
+  gap: 16px;
+  align-items: stretch;
 }
 .plan-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 30px 24px;
+  padding: 26px 18px;
   display: flex; flex-direction: column;
   transition: all 0.3s ease;
   position: relative;
@@ -525,35 +612,47 @@ nav {
   border-radius: 14px; letter-spacing: 1px;
   box-shadow: 0 4px 15px var(--amber-glow);
 }
-.plan-header { margin-bottom: 24px; }
+.plan-header { margin-bottom: 20px; }
 .plan-name { font-size: 20px; font-weight: 800; margin-bottom: 6px; }
-.plan-tagline { font-size: 13px; color: var(--muted); min-height: 38px; }
-.plan-price { margin: 18px 0 6px; }
+.plan-tagline { font-size: 12.5px; color: var(--muted); min-height: 38px; line-height: 1.45; }
+.plan-price { margin: 16px 0 4px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
 .plan-price .amount {
-  font-size: 34px; font-weight: 900; color: #fff;
+  font-size: 30px; font-weight: 900; color: #fff;
   font-family: 'JetBrains Mono', monospace;
 }
-.plan-price .period { font-size: 13px; color: var(--muted); margin-left: 4px; }
-.plan-setup { font-size: 12px; color: var(--amber-light); font-weight: 600; min-height: 18px; }
+.plan-price .period { font-size: 12px; color: var(--muted); }
+.plan-setup {
+  font-size: 12px;
+  color: var(--amber-light);
+  font-weight: 700;
+  min-height: 20px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.plan-setup.zero {
+  color: #10b981;
+}
 .plan-devices {
-  margin-top: 14px; padding: 7px 10px; border-radius: 6px;
+  margin-top: 12px; padding: 6px 10px; border-radius: 6px;
   background: rgba(255,255,255,0.03); font-size: 12px; font-weight: 600;
   border: 1px solid rgba(255,255,255,0.06);
 }
 .plan-features {
   flex: 1; border-top: 1px solid var(--border);
-  padding-top: 20px; margin-bottom: 24px;
+  padding-top: 18px; margin-bottom: 22px;
 }
 .plan-features h4 {
   font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
   color: var(--muted); margin-bottom: 12px;
 }
 .plan-feat {
-  display: flex; gap: 9px; align-items: flex-start;
-  font-size: 13px; margin-bottom: 9px; line-height: 1.45;
+  display: flex; gap: 8px; align-items: flex-start;
+  font-size: 12.5px; margin-bottom: 9px; line-height: 1.4;
 }
-.plan-feat .ok { color: var(--green); font-weight: bold; }
-.plan-feat .no { color: var(--muted); opacity: 0.4; font-weight: bold; }
+.plan-feat .ok { color: var(--green); font-weight: bold; flex-shrink: 0; }
+.plan-feat .no { color: var(--muted); opacity: 0.4; font-weight: bold; flex-shrink: 0; }
 
 /* ── BOTÕES PADRONIZADOS EM ÂMBAR METÁLICO (ITEM 2 & 3) ── */
 .plan-cta {
@@ -768,8 +867,16 @@ footer {
 }
 
 /* ── RESPONSIVE ADAPTATIONS (DESKTOP, TABLET, MOBILE) ── */
-@media (max-width: 1200px) {
-  .plans-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 1440px) {
+  .plans-grid { grid-template-columns: repeat(3, 1fr); gap: 18px; }
+}
+
+@media (max-width: 1140px) {
+  .nav-inner { padding: 0 18px; height: 68px; }
+  .mobile-menu { top: 68px; max-height: calc(100vh - 68px); }
+  .nav-links { display: none; }
+  .nav-actions { display: none; }
+  .nav-toggle { display: flex; }
 }
 
 @media (max-width: 1024px) {
@@ -777,14 +884,6 @@ footer {
   .features-grid { grid-template-columns: repeat(2, 1fr); gap: 20px; }
   .speed-grid { grid-template-columns: 1fr; }
   .hero-content-wide { max-width: 100%; }
-}
-
-@media (max-width: 900px) {
-  .nav-inner { padding: 0 16px; height: 68px; }
-  .mobile-menu { top: 68px; max-height: calc(100vh - 68px); }
-  .nav-links { display: none; }
-  .nav-actions { display: none; }
-  .nav-toggle { display: flex; }
 }
 
 @media (max-width: 768px) {
@@ -807,6 +906,8 @@ footer {
 
   .plans-grid { grid-template-columns: 1fr; max-width: 440px; margin: 0 auto; gap: 20px; }
   .plan-card { padding: 24px 18px; }
+  .billing-switcher { flex-direction: column; width: 100%; max-width: 380px; border-radius: 18px; }
+  .billing-toggle-btn { width: 100%; justify-content: center; }
   .features-grid { grid-template-columns: 1fr; gap: 16px; }
   .feature-card { padding: 22px 18px; }
 
@@ -1146,7 +1247,7 @@ footer {
 
 <!-- PLANS COM BOTÕES PADRONIZADOS EM ÂMBAR METÁLICO -->
 <section class="section" id="plans" style="padding-top:0">
-  <div class="container">
+  <div class="plans-container">
     
     <!-- BANNER PROMO: OFERTA MSP VELOCITY -->
     <div class="promo-banner">
@@ -1167,29 +1268,49 @@ footer {
     <h2 class="section-title" data-i18n="plansSectionTitle">Visibilidade. Controle. Inteligência.</h2>
     <p class="section-sub" data-i18n="plansSectionSub">Cinco planos com progressão clara de valor. Comece no Starter e escale conforme seu parque cresce.</p>
     
+    <!-- SELETOR INTERATIVO: ANUAL VS MENSAL & ISENÇÃO DE SETUP -->
+    <div class="billing-switcher-wrap">
+      <div class="billing-switcher" role="radiogroup" aria-label="Ciclo de Faturamento">
+        <button type="button" class="billing-toggle-btn active" id="btn-billing-annual" onclick="setBillingCycle('annual')" aria-checked="true">
+          <span data-i18n="billingAnnual">⚡ Faturamento Anual</span>
+          <span class="billing-discount-badge" data-i18n="billingDiscountBadge">10% OFF + Setup Grátis</span>
+        </button>
+        <button type="button" class="billing-toggle-btn" id="btn-billing-monthly" onclick="setBillingCycle('monthly')" aria-checked="false">
+          <span data-i18n="billingMonthly">📅 Faturamento Mensal</span>
+        </button>
+      </div>
+      <p class="billing-hint" id="billing-hint">
+        Economize 10% em todas as mensalidades e ganhe <strong>isenção total da taxa de setup</strong> contratando o plano anual.
+      </p>
+    </div>
+
     <div class="plans-grid">
 
-      <!-- Starter (Novo) -->
+      <!-- Starter -->
       <div class="plan-card">
         <div class="plan-header">
           <div class="plan-name" style="color:#10b981;" data-i18n="planStarterName">Starter</div>
-          <div class="plan-tagline" data-i18n="planStarterTagline">Plano de entrada para pequenas consultorias e MSPs.</div>
-          <div class="plan-price"><span class="amount" id="price-starter">R$790</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-starter">Setup Zero no Anual</div>
+          <div class="plan-tagline" data-i18n="planStarterTagline">Visibilidade completa para pequenos parques e consultorias.</div>
+          <div class="plan-price">
+            <span class="amount" id="price-starter">R$710</span>
+            <span class="period" id="period-starter" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-starter">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planStarterDevices">📦 Até 50 máquinas</div>
         </div>
         <div class="plan-features">
           <h4 data-i18n="planIncluded">Incluído</h4>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter1">Agente instalado em até 50 máquinas</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter2">Inventário completo de hardware e software</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter3">Telemetria em tempo real: CPU, RAM e disco</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter4">Mapa interativo de ativos georreferenciados</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter5">Terminal remoto silencioso em background</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f2">Inventário completo de hardware e software</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f3">Telemetria básica: CPU, RAM e disco</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f4">Dashboard web responsivo com 2FA</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f5">Alertas por e-mail (disco crítico, CPU, offline)</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f6">Retenção de 30 dias de histórico</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f7">Relatório mensal de saúde em PDF</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f8">Suporte por e-mail em até 24h</span></div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoRdp">Acesso remoto visual</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoRdp">Acesso remoto</span></div>
           <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoAi">IA preditiva</span></div>
+          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoUsb">Bloqueio de USB</span></div>
         </div>
         <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Starter" class="plan-cta secondary" data-i18n="ctaPilot">Iniciar Piloto Grátis</a>
       </div>
@@ -1198,9 +1319,12 @@ footer {
       <div class="plan-card">
         <div class="plan-header">
           <div class="plan-name" data-i18n="planBasicName">Básico</div>
-          <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa. O plano de entrada ideal.</div>
-          <div class="plan-price"><span class="amount" id="price-basic">R$1.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-basic">Setup Zero no Anual</div>
+          <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa para parques de até 100 máquinas.</div>
+          <div class="plan-price">
+            <span class="amount" id="price-basic">R$1.080</span>
+            <span class="period" id="period-basic" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-basic">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planBasicDevices">📦 Até 100 máquinas</div>
         </div>
         <div class="plan-features">
@@ -1226,8 +1350,11 @@ footer {
         <div class="plan-header">
           <div class="plan-name" data-i18n="planInterName">Intermediário</div>
           <div class="plan-tagline" data-i18n="planInterTagline">Controle total. O plano que elimina deslocamentos.</div>
-          <div class="plan-price"><span class="amount" id="price-intermediate">R$2.400</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-intermediate">Setup Zero no Anual</div>
+          <div class="plan-price">
+            <span class="amount" id="price-intermediate">R$2.160</span>
+            <span class="period" id="period-intermediate" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-intermediate">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planInterDevices">📦 Até 200 máquinas</div>
         </div>
         <div class="plan-features">
@@ -1252,8 +1379,11 @@ footer {
         <div class="plan-header">
           <div class="plan-name" data-i18n="planPremName">Premium</div>
           <div class="plan-tagline" data-i18n="planPremTagline">Inteligência preditiva. Falhas antecipadas.</div>
-          <div class="plan-price"><span class="amount" id="price-premium">R$4.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-premium">Setup Zero no Anual</div>
+          <div class="plan-price">
+            <span class="amount" id="price-premium">R$3.780</span>
+            <span class="period" id="period-premium" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-premium">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planPremDevices">📦 Até 300 dispositivos</div>
         </div>
         <div class="plan-features">
@@ -1276,7 +1406,10 @@ footer {
         <div class="plan-header">
           <div class="plan-name" data-i18n="planEmpName">Empresarial</div>
           <div class="plan-tagline" data-i18n="planEmpTagline">Grandes operações. Totalmente customizado.</div>
-          <div class="plan-price"><span class="amount" id="price-enterprise" style="font-size:22px" data-i18n="planEmpPrice">Sob consulta</span></div>
+          <div class="plan-price">
+            <span class="amount" id="price-enterprise" style="font-size:22px" data-i18n="planEmpPrice">Sob consulta</span>
+            <span class="period" id="period-enterprise"></span>
+          </div>
           <div class="plan-setup" id="setup-enterprise" data-i18n="planEmpSetup">Setup sob consulta</div>
           <div class="plan-devices" data-i18n="planEmpDevices">📦 Ilimitado — MSPs e corporações</div>
         </div>
@@ -1634,13 +1767,17 @@ const I18N = {
     plansSectionLabel: "Planos e Preços",
     plansSectionTitle: "Visibilidade. Controle. Inteligência.",
     plansSectionSub: "Cinco planos com progressão clara de valor. Comece no Starter e escale conforme o seu parque cresce.",
+    billingAnnual: "⚡ Faturamento Anual",
+    billingDiscountBadge: "10% OFF + Setup Grátis",
+    billingMonthly: "📅 Faturamento Mensal",
     planPeriod: "/mês",
+    planPeriodAnnual: "/mês no anual",
     planIncluded: "Incluído",
     planStarterName: "Starter",
-    planStarterTagline: "Plano de entrada para pequenas consultorias e MSPs.",
+    planStarterTagline: "Visibilidade completa para pequenos parques e consultorias.",
     planStarterDevices: "📦 Até 50 máquinas",
     planBasicName: "Básico",
-    planBasicTagline: "Visibilidade completa. O plano de entrada ideal.",
+    planBasicTagline: "Visibilidade completa para parques de até 100 máquinas.",
     planBasicDevices: "📦 Até 100 máquinas",
     planInterName: "Intermediário",
     planInterTagline: "Controle total. O plano que elimina deslocamentos.",
@@ -1789,13 +1926,17 @@ const I18N = {
     plansSectionLabel: "Plans & Pricing",
     plansSectionTitle: "Visibility. Control. Intelligence.",
     plansSectionSub: "Five tiers with transparent value progression. Start with Starter and scale seamlessly as your fleet expands.",
+    billingAnnual: "⚡ Annual Billing",
+    billingDiscountBadge: "10% OFF + Free Setup",
+    billingMonthly: "📅 Monthly Billing",
     planPeriod: "/mo",
+    planPeriodAnnual: "/mo billed annually",
     planIncluded: "Included",
     planStarterName: "Starter",
-    planStarterTagline: "Entry tier for small MSPs and IT consulting firms.",
+    planStarterTagline: "Full visibility for small MSPs and consultancies.",
     planStarterDevices: "📦 Up to 50 endpoints",
     planBasicName: "Basic",
-    planBasicTagline: "Complete visibility. The ideal starting point.",
+    planBasicTagline: "Full visibility for fleets of up to 100 devices.",
     planBasicDevices: "📦 Up to 100 endpoints",
     planInterName: "Intermediate",
     planInterTagline: "Total control. Eliminates costly on-site visits.",
@@ -1944,13 +2085,17 @@ const I18N = {
     plansSectionLabel: "Planes y Precios",
     plansSectionTitle: "Visibilidad. Control. Inteligencia.",
     plansSectionSub: "Cinco planes con clara progresión de valor. Comience con Starter y escale según crezca su parque de equipos.",
+    billingAnnual: "⚡ Facturación Anual",
+    billingDiscountBadge: "10% OFF + Setup Gratis",
+    billingMonthly: "📅 Facturación Mensual",
     planPeriod: "/mes",
+    planPeriodAnnual: "/mes facturado anual",
     planIncluded: "Incluido",
     planStarterName: "Starter",
-    planStarterTagline: "Plan de entrada para consultorías y pequeños MSPs.",
+    planStarterTagline: "Visibilidad completa para pequeñas consultorías y MSPs.",
     planStarterDevices: "📦 Hasta 50 equipos",
     planBasicName: "Básico",
-    planBasicTagline: "Visibilidad completa. El plan de entrada ideal.",
+    planBasicTagline: "Visibilidad completa para parques de hasta 100 máquinas.",
     planBasicDevices: "📦 Hasta 100 máquinas",
     planInterName: "Intermedio",
     planInterTagline: "Control total. Elimina desplazamientos físicos.",
@@ -2043,50 +2188,158 @@ const I18N = {
   }
 };
 
-// ── 3. CURRENCIES: BRL (R$), USD ($) E ESPANHA EM EURO (€) ──────────────────
-const CURRENCIES = {
+// ── 3. PRICING & FATURAMENTO ANUAL VS MENSAL (COM ISENÇÃO TOTAL DE SETUP NO ANUAL) ──
+let currentBillingCycle = 'annual';
+let currentCurrency = 'BRL';
+
+const PRICING_DATA = {
   BRL: {
     symbol: "R$",
-    starter: { price: "R$790", setup: "Setup Zero no Anual" },
-    basic: { price: "R$1.200", setup: "Setup Zero no Anual" },
-    intermediate: { price: "R$2.400", setup: "Setup Zero no Anual" },
-    premium: { price: "R$4.200", setup: "Setup Zero no Anual" },
+    annual: {
+      starter: { price: "R$710", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      basic: { price: "R$1.080", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      intermediate: { price: "R$2.160", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      premium: { price: "R$3.780", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      enterprise: { price: "Sob consulta", setup: "Setup sob consulta", period: "" },
+      hint: "Economize 10% em todas as mensalidades e ganhe <strong>isenção total da taxa de setup</strong> contratando o plano anual."
+    },
+    monthly: {
+      starter: { price: "R$790", setup: "+ R$ 1.500 setup único", period: "/mês" },
+      basic: { price: "R$1.200", setup: "+ R$ 2.500 setup único", period: "/mês" },
+      intermediate: { price: "R$2.400", setup: "+ R$ 4.500 setup único", period: "/mês" },
+      premium: { price: "R$4.200", setup: "+ R$ 7.000 setup único", period: "/mês" },
+      enterprise: { price: "Sob consulta", setup: "Setup sob consulta", period: "" },
+      hint: "No faturamento mensal tradicional, a taxa de setup de implantação é cobrada na ativação."
+    }
   },
   USD: {
     symbol: "$",
-    starter: { price: "$150", setup: "Free Setup on Annual" },
-    basic: { price: "$240", setup: "Free Setup on Annual" },
-    intermediate: { price: "$480", setup: "Free Setup on Annual" },
-    premium: { price: "$840", setup: "Free Setup on Annual" },
+    annual: {
+      starter: { price: "$135", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      basic: { price: "$216", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      intermediate: { price: "$432", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      premium: { price: "$756", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      enterprise: { price: "Custom Quote", setup: "Setup upon request", period: "" },
+      hint: "Save 10% on monthly subscriptions and enjoy <strong>full setup fee waiver</strong> with annual billing."
+    },
+    monthly: {
+      starter: { price: "$150", setup: "+ $290 one-time setup", period: "/mo" },
+      basic: { price: "$240", setup: "+ $480 one-time setup", period: "/mo" },
+      intermediate: { price: "$480", setup: "+ $880 one-time setup", period: "/mo" },
+      premium: { price: "$840", setup: "+ $1,350 one-time setup", period: "/mo" },
+      enterprise: { price: "Custom Quote", setup: "Setup upon request", period: "" },
+      hint: "On standard monthly billing, a one-time onboarding and setup fee applies upon activation."
+    }
   },
   EUR: {
     symbol: "€",
-    starter: { price: "€140", setup: "Setup Gratis en Anual" },
-    basic: { price: "€220", setup: "Setup Gratis en Anual" },
-    intermediate: { price: "€440", setup: "Setup Gratis en Anual" },
-    premium: { price: "€780", setup: "Setup Gratis en Anual" },
+    annual: {
+      starter: { price: "€126", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      basic: { price: "€198", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      intermediate: { price: "€396", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      premium: { price: "€702", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      enterprise: { price: "Bajo consulta", setup: "Setup bajo consulta", period: "" },
+      hint: "Ahorre un 10% en todas las mensualidades y obtenga <strong>exención total de la tarifa de setup</strong> con el plan anual."
+    },
+    monthly: {
+      starter: { price: "€140", setup: "+ €270 setup único", period: "/mes" },
+      basic: { price: "€220", setup: "+ €450 setup único", period: "/mes" },
+      intermediate: { price: "€440", setup: "+ €820 setup único", period: "/mes" },
+      premium: { price: "€780", setup: "+ €1.280 setup único", period: "/mes" },
+      enterprise: { price: "Bajo consulta", setup: "Setup bajo consulta", period: "" },
+      hint: "En facturación mensual estándar, se aplica una tarifa única de implementación y setup al inicio."
+    }
   }
 };
 
-function applyCurrency(curr) {
-  const c = CURRENCIES[curr] || CURRENCIES.BRL;
+function renderPricing() {
+  const currData = PRICING_DATA[currentCurrency] || PRICING_DATA.BRL;
+  const planData = currData[currentBillingCycle] || currData.annual;
+
   const pSt = document.getElementById('price-starter');
   const sSt = document.getElementById('setup-starter');
+  const perSt = document.getElementById('period-starter');
+
   const pB = document.getElementById('price-basic');
   const sB = document.getElementById('setup-basic');
+  const perB = document.getElementById('period-basic');
+
   const pI = document.getElementById('price-intermediate');
   const sI = document.getElementById('setup-intermediate');
+  const perI = document.getElementById('period-intermediate');
+
   const pP = document.getElementById('price-premium');
   const sP = document.getElementById('setup-premium');
+  const perP = document.getElementById('period-premium');
 
-  if (pSt) pSt.innerText = c.starter.price;
-  if (sSt) sSt.innerText = c.starter.setup;
-  if (pB) pB.innerText = c.basic.price;
-  if (sB) sB.innerText = c.basic.setup;
-  if (pI) pI.innerText = c.intermediate.price;
-  if (sI) sI.innerText = c.intermediate.setup;
-  if (pP) pP.innerText = c.premium.price;
-  if (sP) sP.innerText = c.premium.setup;
+  const pE = document.getElementById('price-enterprise');
+  const sE = document.getElementById('setup-enterprise');
+
+  const hintEl = document.getElementById('billing-hint');
+
+  if (pSt) pSt.innerText = planData.starter.price;
+  if (sSt) {
+    sSt.innerHTML = planData.starter.setup;
+    if (currentBillingCycle === 'annual') sSt.classList.add('zero');
+    else sSt.classList.remove('zero');
+  }
+  if (perSt) perSt.innerText = planData.starter.period;
+
+  if (pB) pB.innerText = planData.basic.price;
+  if (sB) {
+    sB.innerHTML = planData.basic.setup;
+    if (currentBillingCycle === 'annual') sB.classList.add('zero');
+    else sB.classList.remove('zero');
+  }
+  if (perB) perB.innerText = planData.basic.period;
+
+  if (pI) pI.innerText = planData.intermediate.price;
+  if (sI) {
+    sI.innerHTML = planData.intermediate.setup;
+    if (currentBillingCycle === 'annual') sI.classList.add('zero');
+    else sI.classList.remove('zero');
+  }
+  if (perI) perI.innerText = planData.intermediate.period;
+
+  if (pP) pP.innerText = planData.premium.price;
+  if (sP) {
+    sP.innerHTML = planData.premium.setup;
+    if (currentBillingCycle === 'annual') sP.classList.add('zero');
+    else sP.classList.remove('zero');
+  }
+  if (perP) perP.innerText = planData.premium.period;
+
+  if (pE && planData.enterprise) pE.innerText = planData.enterprise.price;
+  if (sE && planData.enterprise) sE.innerText = planData.enterprise.setup;
+
+  if (hintEl) hintEl.innerHTML = planData.hint;
+}
+
+function setBillingCycle(cycle) {
+  currentBillingCycle = cycle;
+  const btnAnnual = document.getElementById('btn-billing-annual');
+  const btnMonthly = document.getElementById('btn-billing-monthly');
+
+  if (btnAnnual && btnMonthly) {
+    if (cycle === 'annual') {
+      btnAnnual.classList.add('active');
+      btnAnnual.setAttribute('aria-checked', 'true');
+      btnMonthly.classList.remove('active');
+      btnMonthly.setAttribute('aria-checked', 'false');
+    } else {
+      btnMonthly.classList.add('active');
+      btnMonthly.setAttribute('aria-checked', 'true');
+      btnAnnual.classList.remove('active');
+      btnAnnual.setAttribute('aria-checked', 'false');
+    }
+  }
+
+  renderPricing();
+}
+
+function applyCurrency(curr) {
+  currentCurrency = curr;
+  renderPricing();
 }
 
 function applyLanguage(lang) {

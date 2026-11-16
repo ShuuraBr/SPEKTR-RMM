@@ -9,29 +9,92 @@ const WHATSAPP_MSG = (plan: string, current: string) =>
 
 const PLANS = [
   {
-    id: 'Starter', label: 'Starter', icon: Sparkles, color: '#10b981', price: 'R$ 790/mês',
+    id: 'Starter', label: 'Starter', icon: Sparkles, color: '#10b981',
+    priceAnnual: 'R$ 710/mês',
+    priceMonthly: 'R$ 790/mês',
+    setupAnnual: '⚡ Setup ZERO (Isenção Total)',
+    setupMonthly: '+ R$ 1.500 setup único',
     devices: 'Até 50 máquinas',
-    features: ['Até 50 máquinas monitoradas','Inventário de hardware e software','Telemetria em tempo real','Mapa de ativos interativo','Terminal remoto em background'],
+    features: [
+      'Até 50 máquinas monitoradas',
+      'Inventário completo de hardware e software',
+      'Telemetria básica (CPU, RAM, disco)',
+      'Dashboard web responsivo com 2FA',
+      'Alertas de disco, CPU e offline',
+      'Retenção de 30 dias de histórico',
+      'Relatório mensal de saúde em PDF',
+      'Suporte por e-mail em até 24h',
+    ],
   },
   {
-    id: 'Básico', label: 'Básico', icon: Star, color: '#6b7280', price: 'R$ 1.200/mês',
+    id: 'Básico', label: 'Básico', icon: Star, color: '#6b7280',
+    priceAnnual: 'R$ 1.080/mês',
+    priceMonthly: 'R$ 1.200/mês',
+    setupAnnual: '⚡ Setup ZERO (Isenção Total)',
+    setupMonthly: '+ R$ 2.500 setup único',
     devices: 'Até 100 máquinas',
-    features: ['Até 100 máquinas monitoradas','Inventário completo de hardware e software','Telemetria em tempo real','Mapa de ativos','Alertas de disco, CPU e offline'],
+    features: [
+      'Até 100 máquinas monitoradas',
+      'Inventário completo de hardware e software',
+      'Telemetria básica (CPU, RAM, disco)',
+      'Dashboard web responsivo com 2FA',
+      'Alertas de disco, CPU e offline',
+      'Retenção de 30 dias de histórico',
+      'Relatório mensal de saúde em PDF',
+      'Suporte por e-mail em até 24h',
+    ],
   },
   {
-    id: 'Intermediário', label: 'Intermediário', icon: Zap, color: '#3b82f6', price: 'R$ 2.400/mês',
+    id: 'Intermediário', label: 'Intermediário', icon: Zap, color: '#3b82f6',
+    priceAnnual: 'R$ 2.160/mês',
+    priceMonthly: 'R$ 2.400/mês',
+    setupAnnual: '⚡ Setup ZERO (Isenção Total)',
+    setupMonthly: '+ R$ 4.500 setup único',
     devices: 'Até 200 máquinas',
-    features: ['Tudo do Básico','Terminal remoto','Deploy silencioso de software','Scripts automáticos PowerShell','Patches & Windows Update','Controle de USB','Gerenciador de processos'],
+    features: [
+      'Tudo do Básico',
+      'Terminal remoto em background',
+      'Acesso remoto ativo e passivo',
+      'Mapa de ativos georreferenciado',
+      'Deploy silencioso de software',
+      'Scripts PowerShell',
+      'Patches & Windows Update',
+      'Bloqueio de portas USB',
+      'Suporte por chat em até 8h',
+    ],
   },
   {
-    id: 'Premium', label: 'Premium', icon: Crown, color: '#f59e0b', price: 'R$ 4.200/mês',
+    id: 'Premium', label: 'Premium', icon: Crown, color: '#f59e0b',
+    priceAnnual: 'R$ 3.780/mês',
+    priceMonthly: 'R$ 4.200/mês',
+    setupAnnual: '⚡ Setup ZERO (Isenção Total)',
+    setupMonthly: '+ R$ 7.000 setup único',
     devices: 'Até 300 máquinas',
-    features: ['Tudo do Intermediário','Acesso visual remoto (RDP)','IA preditiva de falhas','Relatórios avançados XLSX/PDF','Auditoria imutável LGPD','Mecanismo de resiliência'],
+    features: [
+      'Tudo do Intermediário',
+      'Acesso visual remoto (RDP)',
+      'IA preditiva de falhas de hardware',
+      'Relatórios avançados XLSX/PDF',
+      'Auditoria imutável LGPD',
+      'Mecanismo de resiliência e auto-recuperação',
+      'SLA de suporte em até 4 horas',
+    ],
   },
   {
-    id: 'Empresarial', label: 'Empresarial', icon: Building2, color: '#a855f7', price: 'Sob consulta',
+    id: 'Empresarial', label: 'Empresarial', icon: Building2, color: '#a855f7',
+    priceAnnual: 'Sob consulta',
+    priceMonthly: 'Sob consulta',
+    setupAnnual: 'Setup sob consulta',
+    setupMonthly: 'Setup sob consulta',
     devices: 'Ilimitado (Multi-tenant)',
-    features: ['Tudo do Premium','Multi-tenancy com isolamento por filial','SLA dedicado 4h','Suporte prioritário 24/7','Customizações e White-label','On-premise disponível'],
+    features: [
+      'Tudo do Premium',
+      'Multi-tenancy com isolamento por filial/CNPJ',
+      'Marca branca (White-label) completa',
+      'Instalação em infraestrutura On-premise',
+      'SSO Corporativo (Azure AD, Okta, SAML)',
+      'Suporte dedicado 24/7 — SLA 1h',
+    ],
   },
 ];
 
@@ -40,8 +103,12 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
   onClose: () => void;
   onPlanChanged?: (plan: string, features: string[]) => void;
 }) {
+  const [billingCycle, setBillingCycle] = useState<'annual' | 'monthly'>('annual');
+
   const openWhatsApp = (plan: string) => {
-    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${WHATSAPP_MSG(plan, currentPlan)}`;
+    const isAnnual = billingCycle === 'annual';
+    const msg = `Olá! Gostaria de solicitar adesão/alteração para o plano ${plan} no Spektr RMM (${isAnnual ? 'Faturamento Anual com Isenção de Setup e 10% OFF' : 'Faturamento Mensal'}).`;
+    const url = `https://wa.me/${WHATSAPP_NUMBER}?text=${encodeURIComponent(msg)}`;
     window.open(url, '_blank');
   };
 
@@ -66,11 +133,47 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
           </button>
         </div>
 
+        {/* Seletor Interativo de Faturamento Anual vs Mensal */}
+        <div className="px-6 py-2.5 bg-black/50 border-b border-gray-800 flex items-center justify-between flex-wrap gap-3">
+          <div className="flex items-center gap-1.5 p-1 rounded-full bg-slate-900/90 border border-amber-500/30">
+            <button
+              type="button"
+              onClick={() => setBillingCycle('annual')}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 ${
+                billingCycle === 'annual'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <span>⚡ Faturamento Anual</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-slate-950/80 text-amber-300 font-extrabold">
+                10% OFF + Setup Grátis
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setBillingCycle('monthly')}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition-all ${
+                billingCycle === 'monthly'
+                  ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
+                  : 'text-gray-400 hover:text-white'
+              }`}
+            >
+              <span>📅 Faturamento Mensal</span>
+            </button>
+          </div>
+          <p className="text-xs text-amber-300/90">
+            {billingCycle === 'annual'
+              ? '⚡ Economize 10% nas mensalidades e tenha Isenção Total da taxa de setup.'
+              : '📅 No mensal tradicional, a taxa de setup único de implantação é aplicada.'}
+          </p>
+        </div>
+
         {/* Banner Promocional MSP Velocity & Garantia */}
-        <div className="px-6 py-3 bg-gradient-to-r from-blue-950/40 via-amber-950/20 to-emerald-950/40 border-b border-gray-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div className="px-6 py-2.5 bg-gradient-to-r from-blue-950/30 via-amber-950/20 to-emerald-950/30 border-b border-gray-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="flex items-center gap-2 text-amber-300">
             <Sparkles size={14} className="text-amber-400 flex-shrink-0" />
-            <span><strong>Oferta Especial:</strong> Isenção total da taxa de setup de R$ 4.500 na contratação anual.</span>
+            <span><strong>Oferta Especial:</strong> Isenção total da taxa de setup de até R$ 7.000 na contratação anual.</span>
           </div>
           <div className="flex items-center gap-4 text-gray-300">
             <span className="flex items-center gap-1.5 text-emerald-400">
@@ -88,6 +191,8 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
             const Icon = plan.icon;
             const isCurrent = plan.id === currentPlan;
             const isEnterprise = plan.id === 'Empresarial';
+            const price = billingCycle === 'annual' ? plan.priceAnnual : plan.priceMonthly;
+            const setup = billingCycle === 'annual' ? plan.setupAnnual : plan.setupMonthly;
 
             return (
               <div key={plan.id}
@@ -107,7 +212,10 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
                         style={{background: plan.color, color:'#0a0f1e'}}>ATUAL</span>
                     )}
                   </div>
-                  <div className="text-lg font-bold text-white">{plan.price}</div>
+                  <div className="text-lg font-bold text-white">{price}</div>
+                  <div className={`text-[11px] font-semibold mt-0.5 ${billingCycle === 'annual' ? 'text-emerald-400' : 'text-amber-400'}`}>
+                    {setup}
+                  </div>
                   <div className="text-[11px] text-gray-400 mt-1 font-medium">{plan.devices}</div>
                 </div>
 
