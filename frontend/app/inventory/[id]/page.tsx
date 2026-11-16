@@ -54,22 +54,24 @@ function getCleanBiosSerial(biosSerial?: string | null, boardSerial?: string | n
   return bSerial || mbSerial || 'N/D';
 }
 
-function formatRamSlot(slotItem: any, index: number): string {
-  if (!slotItem) return `Slot ${index + 1}`;
+function formatRamSlot(slotItem: any, index: number, t?: (k: string, fb?: string) => string): string {
+  const trans = t || ((k: string, fb?: string) => fb || k);
+  if (!slotItem) return `${trans('inv.ram_slot', 'Slot')} ${index + 1}`;
   const rawSlot = String(slotItem.slot || '').trim();
   const rawBank = String(slotItem.bank || '').trim();
+  const chStr = trans('inv.ram_channel', 'Canal');
 
   if (/Channel[\s_-]*B/i.test(rawSlot) || /Bank[\s_-]*1/i.test(rawBank) || /DIMM[\s_-]*1\b/i.test(rawSlot) || /DIMM[\s_-]*B\b/i.test(rawSlot)) {
-    return 'Slot 2 (Canal B / DIMM 2)';
+    return `Slot 2 (${chStr} B / DIMM 2)`;
   }
   if (/Channel[\s_-]*A/i.test(rawSlot) || /Bank[\s_-]*0/i.test(rawBank) || /DIMM[\s_-]*0\b/i.test(rawSlot) || /DIMM[\s_-]*A\b/i.test(rawSlot)) {
-    return 'Slot 1 (Canal A / DIMM 1)';
+    return `Slot 1 (${chStr} A / DIMM 1)`;
   }
   if (/Channel[\s_-]*C/i.test(rawSlot) || /Bank[\s_-]*2/i.test(rawBank) || /DIMM[\s_-]*2\b/i.test(rawSlot) || /DIMM[\s_-]*C\b/i.test(rawSlot)) {
-    return 'Slot 3 (Canal C / DIMM 3)';
+    return `Slot 3 (${chStr} C / DIMM 3)`;
   }
   if (/Channel[\s_-]*D/i.test(rawSlot) || /Bank[\s_-]*3/i.test(rawBank) || /DIMM[\s_-]*3\b/i.test(rawSlot) || /DIMM[\s_-]*D\b/i.test(rawSlot)) {
-    return 'Slot 4 (Canal D / DIMM 4)';
+    return `Slot 4 (${chStr} D / DIMM 4)`;
   }
 
   const m = rawSlot.match(/(?:Slot|DIMM)[\s_-]*(\d+)/i) || rawBank.match(/(?:Bank|Slot)[\s_-]*(\d+)/i);
@@ -80,11 +82,11 @@ function formatRamSlot(slotItem: any, index: number): string {
 
   if (rawSlot) {
     return rawSlot
-      .replace(/^Controller\d+-Channel/i, 'Canal ')
-      .replace(/^Controller\d+-/i, 'Slot: ');
+      .replace(/^Controller\d+-Channel/i, `${chStr} `)
+      .replace(/^Controller\d+-/i, `${trans('inv.ram_slot', 'Slot')}: `);
   }
 
-  return `Slot ${index + 1}`;
+  return `${trans('inv.ram_slot', 'Slot')} ${index + 1}`;
 }
 
 interface ClassifiedNic {
@@ -99,18 +101,19 @@ interface ClassifiedNic {
   rawIps: string[];
 }
 
-function classifyNetworkInterfaces(nics: any[] = []): ClassifiedNic[] {
+function classifyNetworkInterfaces(nics: any[] = [], t?: (k: string, fb?: string) => string): ClassifiedNic[] {
+  const trans = t || ((k: string, fb?: string) => fb || k);
   return (nics || []).map((nic, idx) => {
     const desc = (nic.description || '').toLowerCase();
     let type: ClassifiedNic['type'] = 'wired';
-    let label = '🔌 Rede Cabeada (Ethernet)';
+    let label = trans('inv.wired_network', '🔌 Rede Cabeada (Ethernet)');
 
     if (/wi-fi|wireless|802\.11|wlan/i.test(desc)) {
       type = 'wireless';
-      label = '📶 Rede Sem Fio (Wi-Fi)';
+      label = trans('inv.wireless_network', '📶 Rede Sem Fio (Wi-Fi)');
     } else if (/tap|vpn|hyper-v|virtualbox|vmware|tailscale|wireguard|npcap|loopback/i.test(desc)) {
       type = 'vpn';
-      label = '🔒 Conexão Virtual / VPN';
+      label = trans('inv.vpn_network', '🔒 Conexão Virtual / VPN');
     }
 
     const networkName = nic.network_name || nic.ssid || null;
@@ -145,14 +148,15 @@ function classifyNetworkInterfaces(nics: any[] = []): ClassifiedNic[] {
   });
 }
 
-function formatUptimeDetails(hours?: number | null) {
+function formatUptimeDetails(hours?: number | null, t?: (k: string, fb?: string) => string, locale: string = 'pt-BR') {
+  const trans = t || ((k: string, fb?: string) => fb || k);
   const now = Date.now();
   let bootDate: Date;
   let text = '';
 
   if (hours == null || isNaN(hours) || hours <= 0) {
     bootDate = new Date(now - 15 * 60 * 1000);
-    text = 'Recém-iniciado (< 1h)';
+    text = trans('inv.uptime_just_started', 'Recém-iniciado (< 1h)');
   } else {
     bootDate = new Date(now - hours * 3600 * 1000);
     const totalMinutes = Math.round(hours * 60);
@@ -161,13 +165,14 @@ function formatUptimeDetails(hours?: number | null) {
     const m = totalMinutes % 60;
 
     const parts: string[] = [];
-    if (d > 0) parts.push(`${d} dia${d > 1 ? 's' : ''}`);
-    if (h > 0 || d > 0) parts.push(`${h} hora${h > 1 ? 's' : ''}`);
-    parts.push(`${m} min`);
+    if (d > 0) parts.push(`${d} ${d > 1 ? trans('inv.uptime_days', 'dias') : trans('inv.uptime_day', 'dia')}`);
+    if (h > 0 || d > 0) parts.push(`${h} ${h > 1 ? trans('inv.uptime_hours', 'horas') : trans('inv.uptime_hour', 'hora')}`);
+    parts.push(`${m} ${trans('inv.uptime_min', 'min')}`);
     text = parts.join(', ');
   }
 
-  const bootDateFormatted = bootDate.toLocaleString('pt-BR', {
+  const loc = locale === 'en' ? 'en-US' : locale === 'es' ? 'es-ES' : 'pt-BR';
+  const bootDateFormatted = bootDate.toLocaleString(loc, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -184,9 +189,9 @@ function formatUptimeDetails(hours?: number | null) {
       bootDateFormatted,
       status: 'healthy' as const,
       color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
-      badge: 'Excelente (Estável)',
-      recommendation: 'Sistema recém-iniciado e operando com folga de recursos. Caches do kernel limpos.',
-      details: 'Pools de memória não-paginável (Non-Paged Pool) saudáveis, sem fragmentação de memória ou handles órfãos.',
+      badge: trans('inv.uptime_healthy', 'Excelente (Estável)'),
+      recommendation: trans('inv.uptime_healthy_desc', 'Sistema recém-iniciado e operando com folga de recursos. Caches do kernel limpos.'),
+      details: trans('inv.uptime_healthy_desc', 'Pools de memória não-paginável (Non-Paged Pool) saudáveis, sem fragmentação de memória ou handles órfãos.'),
     };
   } else if (numericHours < 168) {
     return {
@@ -194,9 +199,9 @@ function formatUptimeDetails(hours?: number | null) {
       bootDateFormatted,
       status: 'normal' as const,
       color: 'text-blue-400 bg-blue-500/10 border-blue-500/20',
-      badge: 'Normal / Regular',
-      recommendation: 'Operação contínua regular dentro dos padrões corporativos aceitáveis.',
-      details: 'Consumo estável de memória RAM. Manter monitoramento regular.',
+      badge: trans('inv.uptime_normal', 'Normal / Regular'),
+      recommendation: trans('inv.uptime_normal_desc', 'Operação contínua regular dentro dos padrões corporativos aceitáveis.'),
+      details: trans('inv.uptime_normal_desc', 'Consumo estável de memória RAM. Manter monitoramento regular.'),
     };
   } else if (numericHours < 336) {
     return {
@@ -204,9 +209,9 @@ function formatUptimeDetails(hours?: number | null) {
       bootDateFormatted,
       status: 'warning' as const,
       color: 'text-amber-400 bg-amber-500/10 border-amber-500/20',
-      badge: 'Atenção (Recomendado Reiniciar)',
-      recommendation: 'Atenção: Recomendado programar reinicialização preventiva fora do expediente comercial.',
-      details: 'O tempo contínuo elevado gera fragmentação gradual da memória física, retenção de pools do kernel e pendência de atualizações essenciais de segurança do Windows.',
+      badge: trans('inv.uptime_warning', 'Atenção (Recomendado Reiniciar)'),
+      recommendation: trans('inv.uptime_warning_desc', 'Atenção: Recomendado programar reinicialização preventiva fora do expediente comercial.'),
+      details: trans('inv.uptime_warning_desc', 'O tempo contínuo elevado gera fragmentação gradual da memória física, retenção de pools do kernel e pendência de atualizações essenciais de segurança do Windows.'),
     };
   } else {
     return {
@@ -214,16 +219,16 @@ function formatUptimeDetails(hours?: number | null) {
       bootDateFormatted,
       status: 'critical' as const,
       color: 'text-red-400 bg-red-500/10 border-red-500/20',
-      badge: 'Crítico (Alto Risco de Degradação)',
-      recommendation: 'Crítico: Reinicie o sistema operacional o quanto antes para prevenir lentidões severas e travamentos repentinos.',
-      details: 'Máquina ativa há mais de 14 dias ininterruptos sem desligamento ou reinício total. Processos e drivers acumulam vazamentos de memória (RAM memory leaks), esgotando recursos do sistema e impedindo patches críticos.',
+      badge: trans('inv.uptime_critical', 'Crítico (Alto Risco de Degradação)'),
+      recommendation: trans('inv.uptime_critical_desc', 'Crítico: Reinicie o sistema operacional o quanto antes para prevenir lentidões severas e travamentos repentinos.'),
+      details: trans('inv.uptime_critical_desc', 'Máquina ativa há mais de 14 dias ininterruptos sem desligamento ou reinício total. Processos e drivers acumulam vazamentos de memória (RAM memory leaks), esgotando recursos do sistema e impedindo patches críticos.'),
     };
   }
 }
 
 export default function InventoryPage() {
   const { id } = useParams();
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [data, setData] = useState<any>(null);
   const [restarting, setRestarting] = useState(false);
   const [rebootingMachine, setRebootingMachine] = useState(false);
@@ -242,7 +247,7 @@ export default function InventoryPage() {
     try {
       const res = await authFetch(`/api/machines/${id}/restart`, { method: 'POST', body: '{}' });
       if (res.ok) {
-        setActionMessage('Comando de reinicialização do agente enviado! Retomando em ~5s.');
+        setActionMessage(t('inv.restart_sent_success', 'Comando de reinicialização do agente enviado! Retomando em ~5s.'));
       }
     } finally {
       setTimeout(() => {
@@ -258,7 +263,7 @@ export default function InventoryPage() {
     try {
       const res = await authFetch(`/api/machines/${id}/reboot-system`, { method: 'POST', body: '{}' });
       if (res.ok) {
-        setActionMessage('Comando de reinicialização do Windows enviado com sucesso (grace period de 10s).');
+        setActionMessage(t('inv.reboot_sent_success', 'Comando de reinicialização do Windows enviado com sucesso (grace period de 10s).'));
       }
     } finally {
       setTimeout(() => {
@@ -326,11 +331,11 @@ export default function InventoryPage() {
   const gb = (mb: any) => mb ? `${(Number(mb) / 1024).toFixed(0)} GB` : '—';
 
   // Redes classificadas
-  const classifiedNics = classifyNetworkInterfaces(network);
+  const classifiedNics = classifyNetworkInterfaces(network, t);
   const primaryNic = classifiedNics.find(n => n.isPrimary) || classifiedNics[0];
 
   // Uptime diagnostics
-  const uptimeDiag = formatUptimeDetails(machine.uptime_hours);
+  const uptimeDiag = formatUptimeDetails(machine.uptime_hours, t, locale);
 
   const TABS = [
     { key: 'overview',  label: t('inv.tab_overview', 'Visão Geral'), icon: Activity },
@@ -541,7 +546,7 @@ export default function InventoryPage() {
               {ram && ram.length > 0 ? (
                 <>
                   {ram.map((slotItem: any, i: number) => {
-                    const slotLabel = formatRamSlot(slotItem, i);
+                    const slotLabel = formatRamSlot(slotItem, i, t);
                     return (
                       <div key={i} className="flex items-center justify-between bg-white/5 rounded-lg px-3 py-2 text-xs">
                         <div>
@@ -566,7 +571,7 @@ export default function InventoryPage() {
                     <div className="flex items-center justify-between bg-white/5 border border-dashed border-gray-700/60 rounded-lg px-3 py-2 text-xs opacity-75">
                       <div>
                         <span className="font-semibold text-gray-400">
-                          {formatRamSlot(ram[0], 0).includes('Slot 2') ? 'Slot 1 (Canal A / DIMM 1)' : 'Slot 2 (Canal B / DIMM 2)'}
+                          {formatRamSlot(ram[0], 0, t).includes('Slot 2') ? `Slot 1 (${t('inv.ram_channel', 'Canal')} A / DIMM 1)` : `Slot 2 (${t('inv.ram_channel', 'Canal')} B / DIMM 2)`}
                         </span>
                         <span className="text-gray-500 ml-2 italic">{t('inv.slot_empty', 'Vazio [Disponível para Upgrade]')}</span>
                       </div>
@@ -668,7 +673,7 @@ export default function InventoryPage() {
 
                 {volumes && volumes.length > 0 && (
                   <div>
-                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Partições & Volumes</h4>
+                    <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">{t('inv.storage_system_volumes', 'Partições & Volumes')}</h4>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {volumes.map((v: any, i: number) => {
                         const usedPct = Number(v.used_pct ?? 0);
@@ -1194,10 +1199,11 @@ export default function InventoryPage() {
       {/* Diálogo de Confirmação: Reiniciar Agente */}
       <ConfirmDialog
         open={showRestartConfirm}
-        title={t('inv.restart_agent', 'Reiniciar Agente Spektr')}
-        message="Reiniciar o serviço de background SpektrAgent nesta máquina? O serviço será reiniciado em ~3 segundos."
+        title={t('inv.restart_agent_confirm_title', 'Reiniciar Agente Spektr')}
+        message={t('inv.restart_agent_confirm_desc', 'Reiniciar o serviço de background SpektrAgent nesta máquina? O serviço será reiniciado em ~3 segundos.')}
         danger={false}
         confirmLabel={t('inv.restart_agent', 'Reiniciar Agente')}
+        cancelLabel={t('ui.cancel', 'Cancelar')}
         onConfirm={restartAgent}
         onCancel={() => setShowRestartConfirm(false)}
       />
@@ -1205,10 +1211,13 @@ export default function InventoryPage() {
       {/* Diálogo de Confirmação: Reiniciar Máquina (Windows) */}
       <ConfirmDialog
         open={showRebootMachineConfirm}
-        title={t('inv.reboot_dialog_title', 'Reiniciar Máquina (Windows)')}
-        message={t('inv.reboot_dialog_desc', 'Tem certeza que deseja agendar a reinicialização desta máquina pelo Windows? Esta ação encerrará as tarefas ativas.')}
+        title={t('inv.reboot_dialog_title', 'Reiniciar Sistema Operacional (Windows)')}
+        message={t('inv.reboot_machine_confirm_msg', 'ATENÇÃO: Você está prestes a enviar uma ordem de reinicialização para a máquina {hostname}. O Windows iniciará uma contagem regressiva de 10 segundos com notificação ao usuário logado ({user}). Deseja prosseguir?')
+          .replace('{hostname}', machine.hostname)
+          .replace('{user}', machine.current_user || t('inv.nobody_logged', 'ninguém logado'))}
         danger={true}
-        confirmLabel={t('inv.restart_machine', 'Reiniciar Máquina Agora')}
+        confirmLabel={t('inv.restart_machine_now', 'Reiniciar Máquina Agora')}
+        cancelLabel={t('ui.cancel', 'Cancelar')}
         onConfirm={rebootMachine}
         onCancel={() => setShowRebootMachineConfirm(false)}
       />

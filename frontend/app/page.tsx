@@ -198,11 +198,11 @@ export default function MachinesPage() {
     <div className="w-full space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-white">Máquinas</h1>
+          <h1 className="text-2xl font-bold text-white">{t('nav.dashboard', 'Máquinas')}</h1>
             {serverAgentVer && machines.filter(m => m.agent_version && m.agent_version !== serverAgentVer).length > 0 && (
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-medium"
                 style={{background:'#f59e0b22',border:'1px solid #f59e0b44',color:'#f59e0b'}}>
-                ⚠️ {machines.filter(m => m.agent_version && m.agent_version !== serverAgentVer).length} máquina(s) com agente desatualizado
+                ⚠️ {t('dash.outdated_agents_warning', '{count} máquina(s) com agente desatualizado').replace('{count}', String(machines.filter(m => m.agent_version && m.agent_version !== serverAgentVer).length))}
                 <button
                   onClick={async () => {
                     const res = await authFetch(`${API}/api/admin/agents/force-update`, { method: 'POST', body: '{}' }).catch(() => null);
@@ -210,7 +210,7 @@ export default function MachinesPage() {
                     else alert('Não foi possível forçar a atualização (só superadmin pode).');
                   }}
                   className="ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500 text-gray-900 hover:bg-amber-400 transition-colors">
-                  Forçar agora
+                  {t('dash.force_update_btn', 'Forçar agora')}
                 </button>
               </div>
             )}
@@ -344,9 +344,9 @@ export default function MachinesPage() {
         <div className="space-y-3">
           <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5 text-gray-400">
-              <span className="p-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-lg font-mono">🛡️ GHOST-GUARD</span>
+              <span className="p-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-lg font-mono">{t('dash.ghost_guard_title', '🛡️ GHOST-GUARD')}</span>
               <span>
-                Endpoints inativos e arquivados <strong>não são cobrados</strong> na sua mensalidade. O Spektr RMM protege sua empresa contra máquinas fantasmas.
+                {t('dash.ghost_guard_text', 'Endpoints inativos e arquivados não são cobrados na sua mensalidade. O Spektr RMM protege sua empresa contra máquinas fantasmas.')}
               </span>
             </div>
             <button
@@ -354,7 +354,7 @@ export default function MachinesPage() {
               disabled={pruning}
               className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-semibold rounded-lg transition-colors text-xs disabled:opacity-50"
             >
-              <Trash2 size={12}/> {pruning ? 'Arquivando...' : 'Expurgar Órfãos (>30d sem heartbeat)'}
+              <Trash2 size={12}/> {pruning ? t('dash.pruning', 'Arquivando...') : t('dash.prune_btn', 'Expurgar Órfãos (>30d sem heartbeat)')}
             </button>
           </div>
 

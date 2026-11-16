@@ -252,18 +252,18 @@ export default function MapPage() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <Globe size={20} className="text-amber-400"/> Mapa de Dispositivos
+            <Globe size={20} className="text-amber-400"/> {t('map.title', 'Mapa de Dispositivos')}
           </h1>
-          <p className="text-gray-500 text-sm mt-0.5">Localização geográfica — GPS · Grupo · IP</p>
+          <p className="text-gray-500 text-sm mt-0.5">{t('map.subtitle', 'Localização geográfica — GPS · Grupo · IP')}</p>
         </div>
         <div className="flex items-center gap-4">
           <div className="flex items-center gap-3 text-sm">
-            <span className="flex items-center gap-1.5 text-emerald-400"><Wifi size={13}/>{online} online</span>
-            <span className="flex items-center gap-1.5 text-gray-500"><WifiOff size={13}/>{offline} offline</span>
+            <span className="flex items-center gap-1.5 text-emerald-400"><Wifi size={13}/>{online} {t('map.status_online', 'online')}</span>
+            <span className="flex items-center gap-1.5 text-gray-500"><WifiOff size={13}/>{offline} {t('map.status_offline', 'offline')}</span>
           </div>
           <button onClick={fetchLocations}
             className="flex items-center gap-2 px-3 py-2 bg-gray-800 hover:bg-gray-700 border border-gray-700 rounded-lg text-sm text-gray-300 transition-colors">
-            <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/> Atualizar
+            <RefreshCw size={13} className={loading ? 'animate-spin' : ''}/> {t('ui.refresh', 'Atualizar')}
           </button>
         </div>
       </div>
@@ -368,7 +368,7 @@ export default function MapPage() {
           </Map>
           {!loading && groups.length === 0 && (
             <div className="absolute top-4 left-4 right-4 z-20 bg-gray-900/90 backdrop-blur border border-amber-500/30 rounded-lg p-3 text-xs text-amber-300 flex items-center justify-between">
-              <span>Nenhum dispositivo com coordenadas GPS cadastradas. Use &quot;Fixar Minha Localização&quot; ou configure o endereço no Grupo de Máquinas para exibir marcadores.</span>
+              <span>{t('map.no_coords_warning', 'Nenhum dispositivo com coordenadas GPS cadastradas. Use "Fixar Minha Localização" ou configure o endereço no Grupo de Máquinas para exibir marcadores.')}</span>
             </div>
           )}
         </div>
@@ -406,11 +406,11 @@ export default function MapPage() {
               </div>
               <Link href={`/inventory/${selected.id}`}
                 className="flex items-center justify-center gap-1.5 w-full py-2 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs font-medium transition-colors">
-                <Navigation size={11}/> Ver inventário completo
+                <Navigation size={11}/> {t('map.view_inventory', 'Ver inventário completo')}
               </Link>
               <button onClick={() => pinExactLocation(selected.id)} disabled={pinning}
                 className="flex items-center justify-center gap-1.5 w-full py-2 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-400 rounded-lg text-xs font-medium transition-colors disabled:opacity-50">
-                <MapPin size={11}/> {pinning ? 'Obtendo localização…' : 'Definir localização exata (estou aqui)'}
+                <MapPin size={11}/> {pinning ? t('map.pinning', 'Obtendo localização…') : t('map.pin_exact_btn', 'Definir localização exata (estou aqui)')}
               </button>
 
               <button
@@ -422,13 +422,13 @@ export default function MapPage() {
                 }}
                 className="flex items-center justify-center gap-1.5 w-full py-2 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 text-blue-400 rounded-lg text-xs font-medium transition-colors"
               >
-                <Edit3 size={11}/> {showManualCoord ? 'Ocultar formulário manual' : 'Definir coordenadas manualmente'}
+                <Edit3 size={11}/> {showManualCoord ? t('map.hide_manual', 'Ocultar formulário manual') : t('map.show_manual', 'Definir coordenadas manualmente')}
               </button>
 
               {showManualCoord && (
                 <div className="bg-gray-950/80 border border-gray-800 rounded-lg p-3 space-y-2 text-xs">
                   <div>
-                    <label className="text-gray-400 block mb-1">Buscar por Endereço:</label>
+                    <label className="text-gray-400 block mb-1">{t('map.search_address', 'Buscar por Endereço:')}</label>
                     <div className="flex gap-1.5">
                       <input
                         type="text"
@@ -441,7 +441,7 @@ export default function MapPage() {
                         onClick={geocodeAddress}
                         disabled={geocoding}
                         className="px-2 py-1 bg-amber-500 text-black font-semibold rounded text-[11px] hover:bg-amber-400 disabled:opacity-50"
-                        title="Buscar coordenadas pelo endereço"
+                        title={t('map.search_coords_btn', 'Buscar')}
                       >
                         {geocoding ? '...' : <Search size={11}/>}
                       </button>
@@ -449,7 +449,7 @@ export default function MapPage() {
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-gray-400 block mb-1">Latitude:</label>
+                      <label className="text-gray-400 block mb-1">{t('map.latitude', 'Latitude:')}</label>
                       <input
                         type="text"
                         placeholder="-15.7801"
@@ -459,7 +459,7 @@ export default function MapPage() {
                       />
                     </div>
                     <div>
-                      <label className="text-gray-400 block mb-1">Longitude:</label>
+                      <label className="text-gray-400 block mb-1">{t('map.longitude', 'Longitude:')}</label>
                       <input
                         type="text"
                         placeholder="-47.9292"
@@ -474,7 +474,7 @@ export default function MapPage() {
                     disabled={savingCoord}
                     className="w-full flex items-center justify-center gap-1.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-black font-bold rounded text-xs transition-colors disabled:opacity-50"
                   >
-                    <Check size={12}/> {savingCoord ? 'Salvando...' : 'Salvar Coordenadas'}
+                    <Check size={12}/> {savingCoord ? t('map.saving', 'Salvando...') : t('map.save_coords', 'Salvar Coordenadas')}
                   </button>
                 </div>
               )}
@@ -486,7 +486,9 @@ export default function MapPage() {
           {/* List */}
           <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden flex-shrink-0">
             <div className="px-4 py-3 border-b border-gray-800 text-white font-medium text-sm">
-              {locations.length} dispositivo{locations.length!==1?'s':''} mapeado{locations.length!==1?'s':''}
+              {t('map.devices_mapped', '{count} dispositivo{plural} mapeado{plural}')
+                .replace('{count}', String(locations.length))
+                .replace('{plural}', locations.length !== 1 ? 's' : '')}
             </div>
             <div className="divide-y divide-gray-800/50 overflow-y-auto" style={{maxHeight:'280px'}}>
               {locations.map(loc => {
@@ -507,16 +509,20 @@ export default function MapPage() {
                 );
               })}
               {!locations.length && (
-                <div className="px-4 py-8 text-center text-gray-600 text-xs">Aguardando dados dos agentes.</div>
+                <div className="px-4 py-8 text-center text-gray-600 text-xs">{t('map.waiting_agents', 'Aguardando dados dos agentes.')}</div>
               )}
             </div>
           </div>
 
           {/* Legend */}
           <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex-shrink-0">
-            <h3 className="text-white font-medium text-sm mb-3">Legenda</h3>
+            <h3 className="text-white font-medium text-sm mb-3">{t('map.legend', 'Legenda')}</h3>
             <div className="space-y-2 text-xs">
-              {[['#10B981','Todas online'],['#F59E0B','Misto'],['#6B7280','Todas offline']].map(([c,l]) => (
+              {[
+                ['#10B981', t('map.legend_all_online', 'Todas online')],
+                ['#F59E0B', t('map.legend_mixed', 'Misto')],
+                ['#6B7280', t('map.legend_all_offline', 'Todas offline')]
+              ].map(([c,l]) => (
                 <div key={l} className="flex items-center gap-2">
                   <div className="w-3 h-3 rounded-full flex-shrink-0" style={{background:c}}/>
                   <span className="text-gray-400">{l}</span>
@@ -535,7 +541,7 @@ export default function MapPage() {
           {/* By country */}
           {locations.length > 0 && (
             <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex-shrink-0">
-              <h3 className="text-white font-medium text-sm mb-3">Por país</h3>
+              <h3 className="text-white font-medium text-sm mb-3">{t('map.by_country', 'Por país')}</h3>
               {Object.entries(
                 locations.reduce((acc, l) => { const k=l.country||'?'; acc[k]=(acc[k]??0)+1; return acc; }, {} as Record<string,number>)
               ).sort((a,b)=>b[1]-a[1]).map(([c,n]) => (

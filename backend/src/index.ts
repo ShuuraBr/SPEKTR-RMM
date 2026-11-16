@@ -314,13 +314,13 @@ async function ensureSchema() {
 
   await db.execute(`
     INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
-      ('plan_starter', 'starter', 'Starter', 790.00, 50, '["machines","inventory","telemetry"]'),
-      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry"]'),
+      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]'),
       ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
       ('plan_prem', 'premium', 'Premium', 4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
       ('plan_ent', 'enterprise', 'Enterprise', 0.00, 0, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
     ON DUPLICATE KEY UPDATE name=VALUES(name), price_monthly=VALUES(price_monthly), max_machines=VALUES(max_machines), features=VALUES(features)
   `).catch(() => {});
+  await db.execute("DELETE FROM plans WHERE id='plan_starter' OR slug='starter'").catch(() => {});
 
   await db.execute("UPDATE machines SET status='offline' WHERE status='online'").catch(() => {});
   console.log('[SCHEMA] ✅ Todas as tabelas e migrações verificadas com sucesso!');
@@ -354,12 +354,17 @@ async function main() {
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
   await app.register(websocket);
 
-  // HTTPS redirection behind reverse proxy
+  // HTTPS redirection behind reverse proxy (safe for CORS preflights and mutable API methods)
   const isLocalHost = (host: string) =>
     host === 'localhost' || host.startsWith('127.') || host.startsWith('192.168.') || host.startsWith('0.0.0.0');
   app.addHook('onRequest', async (req, reply) => {
-    if (req.protocol !== 'https' && !isLocalHost(req.hostname)) {
-      return reply.redirect(`https://${req.hostname}${req.url}`, 308);
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').toLowerCase();
+    const isHttps = proto === 'https';
+    if (!isHttps && !isLocalHost(req.hostname)) {
+      // Redireciona APENAS GET e HEAD para preservar preflight CORS e payload de requisições POST/PUT/PATCH/DELETE
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        return reply.redirect(`https://${req.hostname}${req.url}`, 308);
+      }
     }
   });
 

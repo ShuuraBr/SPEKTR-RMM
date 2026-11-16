@@ -9,24 +9,6 @@ const WHATSAPP_MSG = (plan: string, current: string) =>
 
 const PLANS = [
   {
-    id: 'Starter', label: 'Starter', icon: Sparkles, color: '#10b981',
-    priceAnnual: 'R$ 710/mês',
-    priceMonthly: 'R$ 790/mês',
-    setupAnnual: '⚡ Setup ZERO (Isenção Total)',
-    setupMonthly: '+ R$ 1.500 setup único',
-    devices: 'Até 50 máquinas',
-    features: [
-      'Até 50 máquinas monitoradas',
-      'Inventário completo de hardware e software',
-      'Telemetria básica (CPU, RAM, disco)',
-      'Dashboard web responsivo com 2FA',
-      'Alertas de disco, CPU e offline',
-      'Retenção de 30 dias de histórico',
-      'Relatório mensal de saúde em PDF',
-      'Suporte por e-mail em até 24h',
-    ],
-  },
-  {
     id: 'Básico', label: 'Básico', icon: Star, color: '#6b7280',
     priceAnnual: 'R$ 1.080/mês',
     priceMonthly: 'R$ 1.200/mês',
@@ -36,7 +18,7 @@ const PLANS = [
     features: [
       'Até 100 máquinas monitoradas',
       'Inventário completo de hardware e software',
-      'Telemetria básica (CPU, RAM, disco)',
+      'Telemetria em tempo real (CPU, RAM, disco)',
       'Dashboard web responsivo com 2FA',
       'Alertas de disco, CPU e offline',
       'Retenção de 30 dias de histórico',
@@ -52,12 +34,12 @@ const PLANS = [
     setupMonthly: '+ R$ 4.500 setup único',
     devices: 'Até 200 máquinas',
     features: [
-      'Tudo do Básico',
+      'Tudo do Básico, mais:',
       'Terminal remoto em background',
       'Acesso remoto ativo e passivo',
       'Mapa de ativos georreferenciado',
       'Deploy silencioso de software',
-      'Scripts PowerShell',
+      'Scripts PowerShell remotos',
       'Patches & Windows Update',
       'Bloqueio de portas USB',
       'Suporte por chat em até 8h',
@@ -71,7 +53,7 @@ const PLANS = [
     setupMonthly: '+ R$ 7.000 setup único',
     devices: 'Até 300 máquinas',
     features: [
-      'Tudo do Intermediário',
+      'Tudo do Intermediário, mais:',
       'Acesso visual remoto (RDP)',
       'IA preditiva de falhas de hardware',
       'Relatórios avançados XLSX/PDF',
@@ -88,7 +70,7 @@ const PLANS = [
     setupMonthly: 'Setup sob consulta',
     devices: 'Ilimitado (Multi-tenant)',
     features: [
-      'Tudo do Premium',
+      'Tudo do Premium, mais:',
       'Multi-tenancy com isolamento por filial/CNPJ',
       'Marca branca (White-label) completa',
       'Instalação em infraestrutura On-premise',
@@ -186,7 +168,7 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 p-5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 p-5">
           {PLANS.map((plan) => {
             const Icon = plan.icon;
             const isCurrent = plan.id === currentPlan;

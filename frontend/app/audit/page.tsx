@@ -10,20 +10,23 @@ import { useI18n } from '@/lib/i18n';
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
 
-const ACTION_LABELS: Record<string, { label: string; color: string; icon: string }> = {
-  login: { label: 'Login de Operador', color: 'bg-blue-500/10 text-blue-400 border-blue-500/20', icon: '👤' },
-  logout: { label: 'Logout', color: 'bg-gray-500/10 text-gray-400 border-gray-500/20', icon: '🚪' },
-  view_processes: { label: 'Ver Processos', color: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20', icon: '⚡' },
-  kill_process: { label: 'Encerrar Processo', color: 'bg-red-500/10 text-red-400 border-red-500/20', icon: '🛑' },
-  add_resilience_rule: { label: 'Regra de Resiliência', color: 'bg-purple-500/10 text-purple-400 border-purple-500/20', icon: '🛡️' },
-  resilience_restart: { label: 'Reinício Automático', color: 'bg-amber-500/10 text-amber-400 border-amber-500/20', icon: '🔄' },
-  rdp_start: { label: 'Início Acesso Visual (RDP)', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', icon: '🖥️' },
-  rdp_stop: { label: 'Fim Acesso Visual (RDP)', color: 'bg-gray-500/10 text-gray-400 border-gray-500/20', icon: '⏹️' },
-  terminal_start: { label: 'Início Terminal Remoto', color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', icon: '⌨️' },
-  terminal_stop: { label: 'Fim Terminal Remoto', color: 'bg-gray-500/10 text-gray-400 border-gray-500/20', icon: '⏹️' },
-  view_inventory: { label: 'Ver Inventário', color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20', icon: '📦' },
-  ai_analysis_cycle: { label: 'Ciclo de IA Preditiva', color: 'bg-amber-500/15 text-amber-400 border-amber-500/30', icon: '🤖' },
-};
+function getActionMeta(action: string, t: (k: string, fb?: string) => string) {
+  const map: Record<string, { label: string; color: string; icon: string }> = {
+    login: { label: t('audit.action_login', 'Login de Operador'), color: 'bg-blue-500/10 text-blue-400 border-blue-500/20', icon: '👤' },
+    logout: { label: t('audit.action_logout', 'Logout'), color: 'bg-gray-500/10 text-gray-400 border-gray-500/20', icon: '🚪' },
+    view_processes: { label: t('audit.action_view_processes', 'Ver Processos'), color: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20', icon: '⚡' },
+    kill_process: { label: t('audit.action_kill_process', 'Encerrar Processo'), color: 'bg-red-500/10 text-red-400 border-red-500/20', icon: '🛑' },
+    add_resilience_rule: { label: t('audit.action_add_resilience_rule', 'Regra de Resiliência'), color: 'bg-purple-500/10 text-purple-400 border-purple-500/20', icon: '🛡️' },
+    resilience_restart: { label: t('audit.action_resilience_restart', 'Reinício Automático'), color: 'bg-amber-500/10 text-amber-400 border-amber-500/20', icon: '🔄' },
+    rdp_start: { label: t('audit.action_rdp_start', 'Início Acesso Visual (RDP)'), color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', icon: '🖥️' },
+    rdp_stop: { label: t('audit.action_rdp_stop', 'Fim Acesso Visual (RDP)'), color: 'bg-gray-500/10 text-gray-400 border-gray-500/20', icon: '⏹️' },
+    terminal_start: { label: t('audit.action_terminal_start', 'Início Terminal Remoto'), color: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20', icon: '⌨️' },
+    terminal_stop: { label: t('audit.action_terminal_stop', 'Fim Terminal Remoto'), color: 'bg-gray-500/10 text-gray-400 border-gray-500/20', icon: '⏹️' },
+    view_inventory: { label: t('audit.action_view_inventory', 'Ver Inventário'), color: 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20', icon: '📦' },
+    ai_analysis_cycle: { label: t('audit.action_ai_analysis_cycle', 'Ciclo de IA Preditiva'), color: 'bg-amber-500/15 text-amber-400 border-amber-500/30', icon: '🤖' },
+  };
+  return map[action] || { label: action, color: 'bg-gray-700/30 text-gray-300 border-gray-600', icon: '📌' };
+}
 
 function formatDetailsSummary(action: string, rawDetails: any): string {
   if (!rawDetails) return '—';
@@ -157,7 +160,7 @@ export default function AuditPage() {
     if (searchTerm.trim()) {
       const q = searchTerm.toLowerCase();
       list = list.filter((e) => {
-        const actionStr = (ACTION_LABELS[e.action]?.label || e.action).toLowerCase();
+        const actionStr = (getActionMeta(e.action, t)?.label || e.action).toLowerCase();
         const resStr = (e.resource || '').toLowerCase();
         const ipStr = (e.ip || '').toLowerCase();
         const detailStr = JSON.stringify(e.details || '').toLowerCase();
@@ -172,7 +175,7 @@ export default function AuditPage() {
     }
 
     return list;
-  }, [events, searchTerm, sortOrder]);
+  }, [events, searchTerm, sortOrder, t]);
 
   const copyJson = (data: any) => {
     navigator.clipboard.writeText(JSON.stringify(data, null, 2));
@@ -189,9 +192,9 @@ export default function AuditPage() {
             <Shield size={22} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-white tracking-tight">Trilha de Auditoria Imutável</h1>
+            <h1 className="text-xl font-bold text-white tracking-tight">{t('audit.title', 'Trilha de Auditoria Imutável')}</h1>
             <p className="text-xs text-gray-500">
-              {total} eventos registrados · Encadeamento criptográfico de blocos SHA-256
+              {t('audit.events_count', '{total} eventos registrados · Encadeamento criptográfico de blocos SHA-256').replace('{total}', String(total))}
             </p>
           </div>
         </div>
@@ -201,7 +204,7 @@ export default function AuditPage() {
               chainValid ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' : 'border-red-500/30 bg-red-500/10 text-red-400'
             }`}>
               {chainValid ? <CheckCircle size={14} /> : <XCircle size={14} />}
-              {chainValid ? 'Cadeia SHA-256 Íntegra' : `Cadeia CORROMPIDA no ID ${brokenAt}`}
+              {chainValid ? t('audit.chain_valid', 'Cadeia SHA-256 Íntegra') : t('audit.chain_broken', 'Cadeia CORROMPIDA no ID {id}').replace('{id}', String(brokenAt))}
             </div>
           )}
           <button
@@ -209,7 +212,7 @@ export default function AuditPage() {
             className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 hover:bg-gray-800 border border-gray-700/80 rounded-lg text-xs text-gray-300 transition-colors"
           >
             <Shield size={13} className="text-amber-400" />
-            Verificar integridade
+            {t('audit.verify_btn', 'Verificar integridade')}
           </button>
         </div>
       </div>
@@ -224,7 +227,7 @@ export default function AuditPage() {
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Buscar em ações, detalhes, IP..."
+              placeholder={t('audit.search_ph', 'Buscar em ações, detalhes, IP...')}
               className="w-full bg-gray-950 border border-gray-700/80 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500"
             />
             {searchTerm && (
@@ -240,8 +243,8 @@ export default function AuditPage() {
               machines={machines}
               value={selectedMachine}
               onChange={(val) => setSelectedMachine(val)}
-              allLabel="🖥️ Todas as Máquinas"
-              placeholder="Filtrar por Máquina..."
+              allLabel={t('audit.all_machines', '🖥️ Todas as Máquinas')}
+              placeholder={t('audit.filter_machine_ph', 'Filtrar por Máquina...')}
             />
           </div>
 
@@ -252,15 +255,15 @@ export default function AuditPage() {
               onChange={(e) => setSelectedAction(e.target.value)}
               className="bg-gray-950 border border-gray-700/80 rounded-lg px-3 py-1.5 text-xs text-gray-200 focus:outline-none focus:border-amber-500 min-w-[180px]"
             >
-              <option value="all">Todas as Ações</option>
-              <option value="login">👤 Login de Operador</option>
-              <option value="rdp_start">🖥️ Início Acesso Visual (RDP)</option>
-              <option value="rdp_stop">⏹️ Fim Acesso Visual (RDP)</option>
-              <option value="terminal_start">⌨️ Terminal Remoto</option>
-              <option value="kill_process">🛑 Encerramento de Processo</option>
-              <option value="ai_analysis_cycle">🤖 Ciclo de IA Preditiva</option>
-              <option value="resilience_restart">🔄 Reinício Automático</option>
-              <option value="view_processes">⚡ Visualização de Processos</option>
+              <option value="all">{t('audit.all_actions', 'Todas as Ações')}</option>
+              <option value="login">👤 {t('audit.action_login', 'Login de Operador')}</option>
+              <option value="rdp_start">🖥️ {t('audit.action_rdp_start', 'Início Acesso Visual (RDP)')}</option>
+              <option value="rdp_stop">⏹️ {t('audit.action_rdp_stop', 'Fim Acesso Visual (RDP)')}</option>
+              <option value="terminal_start">⌨️ {t('audit.action_terminal_start', 'Terminal Remoto')}</option>
+              <option value="kill_process">🛑 {t('audit.action_kill_process', 'Encerramento de Processo')}</option>
+              <option value="ai_analysis_cycle">🤖 {t('audit.action_ai_analysis_cycle', 'Ciclo de IA Preditiva')}</option>
+              <option value="resilience_restart">🔄 {t('audit.action_resilience_restart', 'Reinício Automático')}</option>
+              <option value="view_processes">⚡ {t('audit.action_view_processes', 'Visualização de Processos')}</option>
             </select>
           </div>
 
@@ -272,7 +275,7 @@ export default function AuditPage() {
             title="Alternar ordem cronológica"
           >
             <ArrowUpDown size={12} className="text-amber-400" />
-            <span>{sortOrder === 'desc' ? 'Mais recentes' : 'Mais antigos'}</span>
+            <span>{sortOrder === 'desc' ? t('audit.most_recent', 'Mais recentes') : t('audit.oldest', 'Mais antigos')}</span>
           </button>
 
           {(selectedMachine !== 'all' || selectedAction !== 'all' || searchTerm) && (
@@ -280,13 +283,13 @@ export default function AuditPage() {
               onClick={() => { setSelectedMachine('all'); setSelectedAction('all'); setSearchTerm(''); }}
               className="text-xs text-amber-400 hover:underline px-2 py-1 font-medium"
             >
-              Limpar filtros
+              {t('audit.clear_filters', 'Limpar filtros')}
             </button>
           )}
         </div>
 
         <div className="text-xs text-gray-500 font-mono">
-          {displayEvents.length} de {total} registros
+          {t('audit.records_count', '{count} de {total} registros').replace('{count}', String(displayEvents.length)).replace('{total}', String(total))}
         </div>
       </div>
 
@@ -296,12 +299,12 @@ export default function AuditPage() {
           <table className="w-full text-sm min-w-[750px]">
             <thead className="bg-gray-950/70 border-b border-gray-800 text-[11px] uppercase tracking-wider text-gray-400 font-medium">
               <tr>
-                <th className="text-left px-3.5 py-2.5">Data & Hora</th>
-                <th className="text-left px-3.5 py-2.5">Ação Executada</th>
-                <th className="text-left px-3.5 py-2.5">Dispositivo / Alvo</th>
-                <th className="text-left px-3.5 py-2.5">IP Origem</th>
-                <th className="text-left px-3.5 py-2.5">Resumo dos Detalhes</th>
-                <th className="text-right px-3.5 py-2.5">Inspeção</th>
+                <th className="text-left px-3.5 py-2.5">{t('audit.col_datetime', 'Data & Hora')}</th>
+                <th className="text-left px-3.5 py-2.5">{t('audit.col_action', 'Ação Executada')}</th>
+                <th className="text-left px-3.5 py-2.5">{t('audit.col_target', 'Dispositivo / Alvo')}</th>
+                <th className="text-left px-3.5 py-2.5">{t('audit.col_ip', 'IP Origem')}</th>
+                <th className="text-left px-3.5 py-2.5">{t('audit.col_details', 'Resumo dos Detalhes')}</th>
+                <th className="text-right px-3.5 py-2.5">{t('audit.col_inspect', 'Inspeção')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-800/60">
@@ -309,23 +312,19 @@ export default function AuditPage() {
                 <tr>
                   <td colSpan={6} className="text-center py-12 text-gray-500">
                     <RefreshCw size={18} className="animate-spin mx-auto mb-2 text-amber-400" />
-                    Carregando registros de auditoria...
+                    {t('audit.loading', 'Carregando registros de auditoria...')}
                   </td>
                 </tr>
               )}
               {!loading && displayEvents.length === 0 && (
                 <tr>
                   <td colSpan={6} className="text-center py-10 text-gray-500 text-xs">
-                    Nenhum registro encontrado para os filtros selecionados.
+                    {t('audit.empty', 'Nenhum registro encontrado para os filtros selecionados.')}
                   </td>
                 </tr>
               )}
               {!loading && displayEvents.map((e) => {
-                const actionMeta = ACTION_LABELS[e.action] || {
-                  label: e.action,
-                  color: 'bg-gray-700/30 text-gray-300 border-gray-600',
-                  icon: '📌',
-                };
+                const actionMeta = getActionMeta(e.action, t);
                 const summary = formatDetailsSummary(e.action, e.details);
 
                 return (
@@ -349,7 +348,7 @@ export default function AuditPage() {
                         <button
                           onClick={() => setSelectedMachine(e.resource)}
                           className="flex items-center gap-1 text-amber-400 hover:text-amber-300 font-mono text-xs font-medium transition-colors"
-                          title="Filtrar por esta máquina"
+                          title={t('audit.filter_this_machine', 'Filtrar por esta máquina')}
                         >
                           <Monitor size={12} className="opacity-70" />
                           <span>{e.resource}</span>
@@ -378,7 +377,7 @@ export default function AuditPage() {
                         title="Ver JSON estruturado completo"
                       >
                         <Eye size={12} className="text-amber-400" />
-                        <span>Ver JSON</span>
+                        <span>{t('audit.view_json', 'Ver JSON')}</span>
                       </button>
                     </td>
                   </tr>
@@ -444,25 +443,25 @@ export default function AuditPage() {
               {/* Event Attributes Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs">
                 <div className="bg-gray-950/80 p-2.5 rounded-lg border border-gray-800/80">
-                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">Data / Hora</span>
+                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">{t('audit.col_datetime', 'Data / Hora')}</span>
                   <span className="text-white font-mono">{new Date(selectedEventForModal.created_at).toLocaleString('pt-BR')}</span>
                 </div>
                 <div className="bg-gray-950/80 p-2.5 rounded-lg border border-gray-800/80">
-                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">Ação</span>
+                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">{t('audit.col_action', 'Ação')}</span>
                   <span className="text-amber-400 font-medium">
-                    {ACTION_LABELS[selectedEventForModal.action]?.label || selectedEventForModal.action}
+                    {getActionMeta(selectedEventForModal.action, t)?.label || selectedEventForModal.action}
                   </span>
                 </div>
                 <div className="bg-gray-950/80 p-2.5 rounded-lg border border-gray-800/80">
-                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">Máquina / Alvo</span>
+                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">{t('audit.col_target', 'Máquina / Alvo')}</span>
                   <span className="text-white font-mono">{selectedEventForModal.resource || '—'}</span>
                 </div>
                 <div className="bg-gray-950/80 p-2.5 rounded-lg border border-gray-800/80">
-                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">IP Origem</span>
+                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">{t('audit.col_ip', 'IP Origem')}</span>
                   <span className="text-white font-mono">{selectedEventForModal.ip || '—'}</span>
                 </div>
                 <div className="bg-gray-950/80 p-2.5 rounded-lg border border-gray-800/80 col-span-2">
-                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">Resumo Formatado</span>
+                  <span className="text-gray-500 block text-[10px] uppercase font-semibold">{t('audit.col_details', 'Resumo Formatado')}</span>
                   <span className="text-gray-200">
                     {formatDetailsSummary(selectedEventForModal.action, selectedEventForModal.details)}
                   </span>
@@ -499,7 +498,7 @@ export default function AuditPage() {
                 onClick={() => setSelectedEventForModal(null)}
                 className="px-4 py-1.5 bg-gray-800 hover:bg-gray-700 text-xs font-medium text-white rounded-lg transition-colors"
               >
-                Fechar
+                {t('ui.cancel', 'Fechar')}
               </button>
             </div>
           </div>
