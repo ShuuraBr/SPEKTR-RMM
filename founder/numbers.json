@@ -1,0 +1,27 @@
+{
+  "business": "Spektr RMM (Plataforma corporativa de gestão e monitoramento remoto)",
+  "unit": "client-month",
+  "price": 2400.0,
+  "variable": [
+    {"label": "Infraestrutura cloud por cliente (Fastify/WSS/Hostinger)", "cost": 50.0},
+    {"label": "Processamento de IA preditiva (Lotes noturnos)", "cost": 26.0},
+    {"label": "Gateway de pagamento e emissão de NF-e", "cost": 24.0},
+    {"label": "Tributos (Simples Nacional Anexo III ~5%)", "cost": 120.0}
+  ],
+  "fixed_monthly": [
+    {"label": "Pró-labore e remuneração técnica da liderança", "cost": 8000.0},
+    {"label": "Servidores dedicados de borda, Redis e banco MySQL", "cost": 1480.0},
+    {"label": "Assessoria contábil, jurídica e ferramentas administrativas", "cost": 1300.0},
+    {"label": "Softwares de suporte, domínio, telefonia e infraestrutura", "cost": 1500.0}
+  ],
+  "startup": [
+    {"label": "Certificado de Code Signing Windows (EV / OV anual)", "cost": 2800.0},
+    {"label": "Blindagem jurídica (Contratos SaaS, Termos de Uso, EULA e DPA LGPD)", "cost": 3500.0},
+    {"label": "Ativos de marketing, identidade visual e documentação técnica", "cost": 2200.0},
+    {"label": "Reserva de contingência operacional inicial", "cost": 5000.0}
+  ],
+  "days_per_month": 1,
+  "capacity_per_day": 100,
+  "plan_per_day": 20,
+  "ramp_per_day": [1, 2, 3, 4, 6, 8, 10, 12, 14, 16, 18, 20]
+}

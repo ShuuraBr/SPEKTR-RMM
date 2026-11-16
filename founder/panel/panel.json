@@ -1,0 +1,88 @@
+{
+ "n": 100,
+ "seed": 42,
+ "customer": {
+  "business": "Spektr RMM (Plataforma corporativa de gestão remota de endpoints Windows)",
+  "target": "Donos de MSPs, consultores de TI e gerentes de infraestrutura gerindo 50 a 300+ computadores Windows no Brasil",
+  "where": "Brasil (SaaS com faturamento em R$)",
+  "age": [
+   28,
+   55
+  ],
+  "segments": [
+   {
+    "name": "Pequeno MSP / Consultor Solo (50 a 100 máquinas)",
+    "share": 0.35,
+    "income": [
+     120000,
+     360000
+    ]
+   },
+   {
+    "name": "Médio MSP Estruturado (3 a 10 técnicos, 150 a 300 máquinas)",
+    "share": 0.45,
+    "income": [
+     360000,
+     1500000
+    ]
+   },
+   {
+    "name": "Coordenador de TI Corporativo (Indústria / Varejo / Serviços)",
+    "share": 0.2,
+    "income": [
+     600000,
+     3000000
+    ]
+   }
+  ],
+  "behaviours": [
+   {
+    "name": "Foco em Margem & Preço Previsível",
+    "share": 0.25,
+    "how": "Controla cada centavo por endpoint, odeia surpresas cambiais de dólar no cartão corporativo."
+   },
+   {
+    "name": "Fiel por Inércia (Preguiça de Migrar)",
+    "share": 0.2,
+    "how": "Já tem uma ferramenta antiga instalada (NinjaOne, Datto, TeamViewer) e tem pavor do trabalho de reinstalar tudo."
+   },
+   {
+    "name": "Cético com Segurança & Confiabilidade",
+    "share": 0.18,
+    "how": "Não instala agente que roda como SYSTEM sem saber a procedência, com medo de supply-chain attack."
+   },
+   {
+    "name": "Cansado de Lentidão (Agente Pesado)",
+    "share": 0.15,
+    "how": "Reclama que os clientes vivem reclamando que o antivírus e o RMM antigo travam a máquina."
+   },
+   {
+    "name": "Apagador de Incêndios no Trânsito",
+    "share": 0.12,
+    "how": "Passa o dia correndo de carro para atender cliente no balcão porque o acesso remoto atual falha."
+   },
+   {
+    "name": "Orientado a Compliance & LGPD",
+    "share": 0.1,
+    "how": "Precisa comprovar para a diretoria quem acessou o quê, com logs auditáveis e relatórios executivos."
+   }
+  ],
+  "objections": [
+   "R$ 4.500 de taxa de setup é uma barreira muito alta para quem ainda não testou na prática",
+   "Já tenho outro RMM rodando, o trabalho de trocar 200 máquinas manualmente não compensa",
+   "A Spektr é nova no mercado, como sei se a empresa vai continuar existindo daqui a 2 anos?",
+   "Não confio em colocar um agente desconhecido rodando como NT AUTHORITY\\SYSTEM nos meus clientes",
+   "Tenho alguns servidores Linux e computadores Mac, uma ferramenta só para Windows me deixa descoberto",
+   "O plano básico de R$ 1.200 não tem acesso remoto, e sem acesso remoto eu não resolvo quase nada",
+   "E se o suporte falhar quando um servidor crítico parar no meio da tarde?"
+  ],
+  "habits": [
+   "você passa mais de 2 horas por dia no trânsito para atender chamados técnicos que poderiam ser remotos",
+   "seus técnicos reclamam diariamente que a ferramenta atual engasga ao abrir o terminal remoto",
+   "você recebe faturas de SaaS em dólar que variam todo mês no cartão de crédito da empresa",
+   "seus clientes cobram relatórios mensais de inventário e conformidade que você tem que montar no Word manualmente",
+   "você já teve problemas com clientes usando pen-drive não autorizado nas máquinas da empresa"
+  ]
+ },
+ "pitch": "Spektr RMM: Plataforma corporativa brasileira de gestão e monitoramento remoto para frotas Windows, com agente nativo em Go ultraleve (<15MB RAM e <0.1% CPU).\nPlano Intermediário (Destaque): R$ 2.400/mês para até 200 máquinas (R$ 12 por máquina/mês) + taxa de setup de implantação de R$ 4.500.\nO que entrega: Acesso remoto de sub-segundo (tela e terminal PowerShell silencioso), inventário em tempo real de hardware/software, bloqueio e rastreamento de USB, patch management do Windows Update, deploy silencioso de softwares e trilha imutável SHA-256 para conformidade LGPD.\nFaturamento 100% em Reais (R$) com emissão de NF-e, suporte técnico nacional em português e painel web responsivo com 2FA."
+}

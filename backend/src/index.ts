@@ -314,11 +314,12 @@ async function ensureSchema() {
 
   await db.execute(`
     INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
+      ('plan_starter', 'starter', 'Starter', 790.00, 50, '["machines","inventory","telemetry","map","terminal"]'),
       ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]'),
       ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
       ('plan_prem', 'premium', 'Premium', 4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
       ('plan_ent', 'enterprise', 'Enterprise', 0.00, 0, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
-    ON DUPLICATE KEY UPDATE name=VALUES(name)
+    ON DUPLICATE KEY UPDATE name=VALUES(name), price_monthly=VALUES(price_monthly), max_machines=VALUES(max_machines), features=VALUES(features)
   `).catch(() => {});
 
   await db.execute("UPDATE machines SET status='offline' WHERE status='online'").catch(() => {});
@@ -643,6 +644,25 @@ async function main() {
       }
     } catch (err) {
       app.log.error(`[LGPD] Expurgo falhou: ${err}`);
+    }
+  }, null, true, 'America/Sao_Paulo');
+
+  // Ghost Endpoints Protection (Orphan Purging): Auto-archive machines inactive for > 30 days
+  // Stops billing for decommissioned / discarded computers (critical MSP pain point)
+  new CronJob('0 4 * * *', async () => {
+    try {
+      const [res]: any = await db.execute(`
+        UPDATE machines
+        SET status='archived', deleted_at=NOW(), updated_at=NOW()
+        WHERE deleted_at IS NULL
+          AND status != 'archived'
+          AND last_seen < NOW() - INTERVAL 30 DAY
+      `);
+      if (res.affectedRows) {
+        app.log.info(`[GHOST_ENDPOINTS] Auto-arquivadas ${res.affectedRows} máquinas inativas há mais de 30 dias (faturamento cessado).`);
+      }
+    } catch (err) {
+      app.log.error(`[GHOST_ENDPOINTS] Falha no expurgo diário: ${err}`);
     }
   }, null, true, 'America/Sao_Paulo');
 

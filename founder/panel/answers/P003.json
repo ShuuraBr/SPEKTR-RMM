@@ -1,0 +1,13 @@
+{
+  "id": "P003",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "price",
+  "reason": "Isenção do setup de R$ 4.500 mais faturamento em Reais por R$ 2.160/mês no anual é uma economia gigantesca frente ao NinjaOne.",
+  "objection": "",
+  "would_change_my_mind": "",
+  "price_too_cheap": 1039.0,
+  "price_cheap": 2078.0,
+  "price_expensive": 4355.0,
+  "price_too_expensive": 7998.0
+}

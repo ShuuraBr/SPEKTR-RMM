@@ -1,28 +1,37 @@
 'use client';
 import { useState } from 'react';
-import { X, Check, Star, Zap, Crown, Building2 } from 'lucide-react';
+import { X, Check, Star, Zap, Crown, Building2, ShieldCheck, Sparkles } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
 
 const WHATSAPP_NUMBER = '5500000000000'; // Atualizar com número real
 const WHATSAPP_MSG = (plan: string, current: string) =>
-  encodeURIComponent(`Olá! Gostaria de solicitar alteração do plano ${current} para ${plan} no Spektr RMM.`);
+  encodeURIComponent(`Olá! Gostaria de solicitar adesão/alteração para o plano ${plan} no Spektr RMM com isenção de setup.`);
 
 const PLANS = [
   {
+    id: 'Starter', label: 'Starter', icon: Sparkles, color: '#10b981', price: 'R$ 790/mês',
+    devices: 'Até 50 máquinas',
+    features: ['Até 50 máquinas monitoradas','Inventário de hardware e software','Telemetria em tempo real','Mapa de ativos interativo','Terminal remoto em background'],
+  },
+  {
     id: 'Básico', label: 'Básico', icon: Star, color: '#6b7280', price: 'R$ 1.200/mês',
-    features: ['Inventário de máquinas','Inventário de hardware','Telemetria em tempo real','Mapa de ativos'],
+    devices: 'Até 100 máquinas',
+    features: ['Até 100 máquinas monitoradas','Inventário completo de hardware e software','Telemetria em tempo real','Mapa de ativos','Alertas de disco, CPU e offline'],
   },
   {
     id: 'Intermediário', label: 'Intermediário', icon: Zap, color: '#3b82f6', price: 'R$ 2.400/mês',
-    features: ['Tudo do Básico','Terminal remoto','Deploy de software','Scripts automáticos','Patches & updates','Controle de USB','Gerenciador de processos'],
+    devices: 'Até 200 máquinas',
+    features: ['Tudo do Básico','Terminal remoto','Deploy silencioso de software','Scripts automáticos PowerShell','Patches & Windows Update','Controle de USB','Gerenciador de processos'],
   },
   {
     id: 'Premium', label: 'Premium', icon: Crown, color: '#f59e0b', price: 'R$ 4.200/mês',
-    features: ['Tudo do Intermediário','Acesso visual remoto (RDP)','IA preditiva','Relatórios avançados','Auditoria imutável','Mecanismo de resiliência'],
+    devices: 'Até 300 máquinas',
+    features: ['Tudo do Intermediário','Acesso visual remoto (RDP)','IA preditiva de falhas','Relatórios avançados XLSX/PDF','Auditoria imutável LGPD','Mecanismo de resiliência'],
   },
   {
     id: 'Empresarial', label: 'Empresarial', icon: Building2, color: '#a855f7', price: 'Sob consulta',
-    features: ['Tudo do Premium','Multi-tenancy avançado','SLA dedicado','Suporte prioritário 24/7','Customizações sob medida','On-premise disponível'],
+    devices: 'Ilimitado (Multi-tenant)',
+    features: ['Tudo do Premium','Multi-tenancy com isolamento por filial','SLA dedicado 4h','Suporte prioritário 24/7','Customizações e White-label','On-premise disponível'],
   },
 ];
 
@@ -37,22 +46,44 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{background:'rgba(0,0,0,0.85)'}}>
-      <div className="w-full max-w-4xl rounded-2xl border border-gray-800 shadow-2xl overflow-hidden" style={{background:'#0a0f1e'}}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 overflow-y-auto" style={{background:'rgba(0,0,0,0.85)'}}>
+      <div className="w-full max-w-6xl rounded-2xl border border-gray-800 shadow-2xl overflow-hidden my-6" style={{background:'#0a0f1e'}}>
 
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
           <div>
-            <h2 className="text-white font-semibold text-lg">Planos disponíveis</h2>
-            <p className="text-gray-500 text-sm mt-0.5">
-              Plano atual: <span className="font-semibold" style={{color: PLANS.find(p=>p.id===currentPlan)?.color ?? '#6b7280'}}>{currentPlan}</span>
+            <div className="flex items-center gap-2">
+              <h2 className="text-white font-semibold text-lg">Planos Spektr RMM</h2>
+              <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                ⚡ Setup Zero no Anual
+              </span>
+            </div>
+            <p className="text-gray-400 text-xs mt-0.5">
+              Plano atual: <span className="font-semibold text-white">{currentPlan}</span> • Faturamento 100% em Reais com emissão de NF-e • Sem risco cambial
             </p>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-white transition-colors p-1">
-            <X size={18}/>
+            <X size={20}/>
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-3 p-5">
+        {/* Banner Promocional MSP Velocity & Garantia */}
+        <div className="px-6 py-3 bg-gradient-to-r from-blue-950/40 via-amber-950/20 to-emerald-950/40 border-b border-gray-800/80 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-amber-300">
+            <Sparkles size={14} className="text-amber-400 flex-shrink-0" />
+            <span><strong>Oferta Especial:</strong> Isenção total da taxa de setup de R$ 4.500 na contratação anual.</span>
+          </div>
+          <div className="flex items-center gap-4 text-gray-300">
+            <span className="flex items-center gap-1.5 text-emerald-400">
+              <ShieldCheck size={14} /> <strong>Garantia 30 Dias:</strong> Deslocamento Zero ou 100% reembolso
+            </span>
+            <span className="text-gray-500 hidden md:inline">|</span>
+            <span className="text-gray-400 hidden md:inline">
+              🛡️ Expurgo automático de endpoints inativos &gt; 30d (sem máquinas fantasmas)
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 p-5">
           {PLANS.map((plan) => {
             const Icon = plan.icon;
             const isCurrent = plan.id === currentPlan;
@@ -77,13 +108,14 @@ export default function PlanModal({ currentPlan, onClose, onPlanChanged }: {
                     )}
                   </div>
                   <div className="text-lg font-bold text-white">{plan.price}</div>
+                  <div className="text-[11px] text-gray-400 mt-1 font-medium">{plan.devices}</div>
                 </div>
 
                 <div className="p-4 flex-1 space-y-1.5">
                   {plan.features.map((feat, i) => (
                     <div key={i} className="flex items-start gap-1.5 text-xs">
                       <Check size={11} className="mt-0.5 flex-shrink-0" style={{color: plan.color}}/>
-                      <span className={i === 0 && plan.id !== 'Básico' ? 'text-gray-500' : 'text-gray-300'}>{feat}</span>
+                      <span className={i === 0 && plan.id !== 'Starter' && plan.id !== 'Básico' ? 'text-gray-400 font-medium' : 'text-gray-300'}>{feat}</span>
                     </div>
                   ))}
                 </div>

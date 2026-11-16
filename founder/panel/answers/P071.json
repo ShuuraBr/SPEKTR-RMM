@@ -1,0 +1,13 @@
+{
+  "id": "P071",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "price",
+  "reason": "Sem a barreira do setup de R$ 4.500 e com 10% de desconto no anual, a conta de R$ 12/máquina cabe no meu fluxo de caixa.",
+  "objection": "Garantir que não haja cobrança de máquinas inativas.",
+  "would_change_my_mind": "",
+  "price_too_cheap": 549.0,
+  "price_cheap": 915.0,
+  "price_expensive": 2534.0,
+  "price_too_expensive": 3739.0
+}
