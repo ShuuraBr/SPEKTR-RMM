@@ -1,7 +1,12 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Code, Plus, Play, Trash2, Edit, Clock, Monitor, CheckCircle, XCircle, Loader, ChevronDown, ChevronUp, Calendar, RefreshCw, X, Users } from 'lucide-react';
+import {
+  Code, Plus, Play, Trash2, Edit, Clock, Monitor, CheckCircle, XCircle,
+  Loader, ChevronDown, ChevronUp, Calendar, RefreshCw, X, Users,
+  Zap, Printer, Sparkles, Wifi, Wrench, Shield, Activity, Lock, Search, Filter, Eye
+} from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
+import { OFFICIAL_RECIPES, Recipe } from '@/lib/recipes';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -15,16 +20,21 @@ interface Group { id: string; name: string; member_count: number; }
 interface Schedule { id: string; script_id: string; name: string; schedule_type: string; interval_minutes: number; fixed_cron: string; target_type: string; group_name: string; enabled: number; last_run_at: string; next_run_at: string; script_name: string; shell: string; }
 interface Execution { id: string; machine_id: string; hostname: string; status: string; output: string; exit_code: number; started_at: string; finished_at: string; created_at: string; }
 
-type Tab = 'scripts' | 'schedules' | 'groups';
+type Tab = 'recipes' | 'scripts' | 'schedules' | 'groups';
 
 export default function ScriptsPage() {
   const { t } = useI18n();
-  const [tab, setTab]             = useState<Tab>('scripts');
+  const [tab, setTab]             = useState<Tab>('recipes');
   const [scripts, setScripts]     = useState<Script[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [groups, setGroups]       = useState<Group[]>([]);
   const [machines, setMachines]   = useState<Machine[]>([]);
   const [loading, setLoading]     = useState(false);
+
+  // Recipes search and category filter
+  const [recipeSearch, setRecipeSearch]     = useState('');
+  const [recipeCategory, setRecipeCategory] = useState<string>('all');
+  const [previewRecipe, setPreviewRecipe]   = useState<Recipe | null>(null);
 
   // Script form
   const [showScriptForm, setShowScriptForm] = useState(false);
@@ -36,6 +46,7 @@ export default function ScriptsPage() {
   const [runTargetType, setRunTargetType] = useState<'manual'|'group'>('manual');
   const [runMachineIds, setRunMachineIds] = useState<string[]>([]);
   const [runGroupId, setRunGroupId]       = useState('');
+  const [runningRecipeName, setRunningRecipeName] = useState<string | null>(null);
 
   // Schedule form
   const [showScheduleForm, setShowScheduleForm] = useState(false);
@@ -102,6 +113,77 @@ export default function ScriptsPage() {
     setExecutions(Array.isArray(data) ? data : []);
   };
 
+  // ── Receitas de 1 Clique ─────────────────────────────────────
+  const runRecipe = async (recipe: Recipe) => {
+    setRunningRecipeName(recipe.name);
+    try {
+      let targetScript = scripts.find(s => s.name === recipe.name);
+      if (!targetScript) {
+        const res = await authFetch(`${API}/api/scripts`, {
+          method: 'POST',
+          body: JSON.stringify({
+            name: recipe.name,
+            description: recipe.description,
+            shell: recipe.shell,
+            content: recipe.content,
+          }),
+        });
+        if (res.ok) {
+          const created = await res.json();
+          targetScript = {
+            id: created.id,
+            name: recipe.name,
+            description: recipe.description,
+            shell: recipe.shell,
+            content: recipe.content,
+            created_at: new Date().toISOString(),
+          };
+          setScripts(prev => [targetScript!, ...prev]);
+        }
+      }
+      if (targetScript) {
+        setRunScript(targetScript);
+      }
+    } finally {
+      setRunningRecipeName(null);
+    }
+  };
+
+  const customizeRecipe = (recipe: Recipe) => {
+    setScriptForm({
+      name: `${recipe.name} (Custom)`,
+      description: recipe.description,
+      shell: recipe.shell,
+      content: recipe.content,
+    });
+    setEditingScript(null);
+    setShowScriptForm(true);
+    setTab('scripts');
+  };
+
+  const getRecipeIcon = (iconName: string) => {
+    switch (iconName) {
+      case 'printer':   return <Printer size={16} className="text-amber-400"/>;
+      case 'sparkles':  return <Sparkles size={16} className="text-emerald-400"/>;
+      case 'wifi':      return <Wifi size={16} className="text-cyan-400"/>;
+      case 'wrench':    return <Wrench size={16} className="text-amber-400"/>;
+      case 'shield':    return <Shield size={16} className="text-blue-400"/>;
+      case 'activity':  return <Activity size={16} className="text-purple-400"/>;
+      case 'lock':      return <Lock size={16} className="text-rose-400"/>;
+      case 'clock':     return <Clock size={16} className="text-amber-400"/>;
+      default:          return <Zap size={16} className="text-amber-400"/>;
+    }
+  };
+
+  const filteredRecipes = OFFICIAL_RECIPES.filter(r => {
+    const matchesCat = recipeCategory === 'all' || r.category === recipeCategory;
+    const matchesSearch = !recipeSearch ||
+      r.name.toLowerCase().includes(recipeSearch.toLowerCase()) ||
+      r.description.toLowerCase().includes(recipeSearch.toLowerCase()) ||
+      r.categoryLabel.toLowerCase().includes(recipeSearch.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
+
   // ── Schedules ─────────────────────────────────────────────────
   const saveSchedule = async () => {
     if (!scheduleForm.script_id || !scheduleForm.name) return;
@@ -164,11 +246,127 @@ export default function ScriptsPage() {
 
       {/* Tabs */}
       <div className="flex gap-1 border-b border-gray-800">
-        {([['scripts',`Scripts (${scripts.length})`],['schedules',`Agendamentos (${schedules.length})`],['groups',`Grupos (${groups.length})`]] as [Tab,string][]).map(([k,l]) => (
+        {([
+          ['recipes', `⚡ Receitas Rápidas (${OFFICIAL_RECIPES.length})`],
+          ['scripts', `Scripts (${scripts.length})`],
+          ['schedules', `Agendamentos (${schedules.length})`],
+          ['groups', `Grupos (${groups.length})`]
+        ] as [Tab,string][]).map(([k,l]) => (
           <button key={k} onClick={() => setTab(k)}
             className={`px-4 py-2 text-sm transition-colors border-b-2 -mb-px ${tab===k?'border-amber-400 text-amber-400 font-medium':'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
         ))}
       </div>
+
+      {/* ── TAB RECEITAS DE 1 CLIQUE ── */}
+      {tab === 'recipes' && (
+        <div className="space-y-4">
+          {/* Barra de Filtros e Busca */}
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+            <div className="relative flex-1">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"/>
+              <input
+                type="text"
+                value={recipeSearch}
+                onChange={e => setRecipeSearch(e.target.value)}
+                placeholder="Buscar receita (ex: spooler, dns, temp, update, ram, usb)..."
+                className="w-full bg-gray-800/80 border border-gray-700/80 rounded-lg pl-9 pr-3 py-2 text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 text-xs">
+              {[
+                ['all', 'Todas'],
+                ['impressao', 'Impressão'],
+                ['desempenho', 'Desempenho'],
+                ['rede', 'Rede'],
+                ['sistema', 'Sistema'],
+                ['seguranca', 'Segurança']
+              ].map(([c, label]) => (
+                <button
+                  key={c}
+                  onClick={() => setRecipeCategory(c)}
+                  className={`px-3 py-1.5 rounded-lg border transition-colors whitespace-nowrap ${
+                    recipeCategory === c
+                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 font-medium'
+                      : 'bg-gray-800 border-gray-700 text-gray-400 hover:text-gray-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Grid de Receitas */}
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {filteredRecipes.map(recipe => (
+              <div
+                key={recipe.id}
+                className="bg-gray-900/90 border border-gray-800 hover:border-gray-700 rounded-xl p-4 flex flex-col justify-between transition-all hover:shadow-lg hover:shadow-amber-500/5 group"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-2">
+                      <div className="p-2 rounded-lg bg-gray-800/80 border border-gray-700/60 group-hover:border-amber-500/30 transition-colors">
+                        {getRecipeIcon(recipe.icon)}
+                      </div>
+                      <span className="text-[10px] font-medium tracking-wide uppercase px-2 py-0.5 rounded-full bg-gray-800 text-gray-400 border border-gray-700/50">
+                        {recipe.categoryLabel}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-gray-500 flex items-center gap-1 font-mono">
+                      <Clock size={11}/> {recipe.estimatedTime}
+                    </span>
+                  </div>
+
+                  <h3 className="text-sm font-semibold text-white mb-1.5 group-hover:text-amber-300 transition-colors">
+                    {recipe.name}
+                  </h3>
+                  <p className="text-xs text-gray-400 leading-relaxed line-clamp-3 mb-4">
+                    {recipe.description}
+                  </p>
+                </div>
+
+                <div className="pt-3 border-t border-gray-800/80 flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => setPreviewRecipe(recipe)}
+                    className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs text-gray-400 hover:text-gray-200 hover:bg-gray-800 rounded-lg transition-colors"
+                    title="Inspecionar código do script"
+                  >
+                    <Eye size={12}/> Código
+                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      onClick={() => customizeRecipe(recipe)}
+                      className="px-2.5 py-1.5 text-xs text-gray-400 hover:text-amber-400 hover:bg-gray-800 rounded-lg transition-colors"
+                      title="Criar cópia customizada"
+                    >
+                      Copiar
+                    </button>
+                    <button
+                      onClick={() => runRecipe(recipe)}
+                      disabled={runningRecipeName === recipe.name}
+                      className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-gray-950 font-bold rounded-lg text-xs transition-colors shadow-sm disabled:opacity-50"
+                    >
+                      {runningRecipeName === recipe.name ? (
+                        <Loader size={12} className="animate-spin"/>
+                      ) : (
+                        <Zap size={12}/>
+                      )}
+                      Executar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {filteredRecipes.length === 0 && (
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-10 text-center text-gray-500 text-xs">
+              Nenhuma receita encontrada para os filtros selecionados.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── TAB SCRIPTS ── */}
       {tab === 'scripts' && (
@@ -446,6 +644,35 @@ export default function ScriptsPage() {
               <button onClick={doRunScript} disabled={runTargetType==='manual'?runMachineIds.length===0:!runGroupId}
                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/30 text-emerald-400 rounded-lg disabled:opacity-40 transition-colors">
                 <Play size={13}/> Executar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Preview do Código da Receita */}
+      {previewRecipe && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm" onClick={() => setPreviewRecipe(null)}>
+          <div className="bg-gray-900 border border-gray-700 rounded-2xl p-6 w-full max-w-2xl shadow-2xl space-y-4" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-white font-semibold flex items-center gap-2">
+                  <Zap size={16} className="text-amber-400"/> {previewRecipe.name}
+                </h3>
+                <p className="text-xs text-gray-400 mt-0.5">{previewRecipe.description}</p>
+              </div>
+              <button onClick={() => setPreviewRecipe(null)} className="text-gray-500 hover:text-gray-300"><X size={16}/></button>
+            </div>
+            <pre className="bg-black/60 border border-gray-800 rounded-xl p-4 text-xs font-mono text-emerald-400 overflow-x-auto max-h-80 select-all leading-relaxed">
+              {previewRecipe.content}
+            </pre>
+            <div className="flex justify-end gap-2 pt-2">
+              <button onClick={() => setPreviewRecipe(null)} className="px-4 py-2 text-xs text-gray-400 bg-gray-800 rounded-lg hover:text-gray-200">Fechar</button>
+              <button onClick={() => { const r = previewRecipe; setPreviewRecipe(null); customizeRecipe(r); }}
+                className="px-4 py-2 text-xs text-gray-300 hover:text-white bg-gray-800 rounded-lg">Personalizar Script</button>
+              <button onClick={() => { const r = previewRecipe; setPreviewRecipe(null); runRecipe(r); }}
+                className="flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-amber-500 hover:bg-amber-400 text-gray-950 rounded-lg transition-colors">
+                <Zap size={12}/> Executar Receita
               </button>
             </div>
           </div>

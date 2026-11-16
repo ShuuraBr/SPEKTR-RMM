@@ -3707,6 +3707,17 @@ func decodeWindows(b []byte) string {
 
 var activeSessions = sync.Map{}
 
+// silentCommand spawns external processes with Windows flags to prevent
+// console window creation and eliminate any console flash on the interactive desktop.
+func silentCommand(name string, arg ...string) *exec.Cmd {
+	cmd := exec.Command(name, arg...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: 0x08000000, // CREATE_NO_WINDOW
+	}
+	return cmd
+}
+
 func (a *Agent) handleRemoteShell(sessionID, shell, mode, operatorName string) {
 	if mode == "authorized" {
 		result := windowsMessageBox(fmt.Sprintf("O operador %s solicita acesso ao terminal remoto.\n\nDeseja autorizar?", operatorName), "Spektr RMM")
@@ -3731,7 +3742,7 @@ func (a *Agent) executeCommand(sessionID, command string, sequence int) {
 	if shell != "powershell" {
 		psScript = `cmd /c "` + strings.ReplaceAll(command, `"`, `\"`) + `" 2>&1`
 	}
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
+	cmd := silentCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", psScript)
 	output, err := cmd.CombinedOutput()
 	duration := time.Since(start).Milliseconds()
 	exitCode := 0
@@ -3769,15 +3780,15 @@ func (a *Agent) handleDeploy(jobID, _, sourceURL, args string) {
 	var cmd *exec.Cmd
 	if ext == ".msi" {
 		if args != "" {
-			cmd = exec.Command("msiexec", "/i", filePath, "/quiet", "/norestart", args)
+			cmd = silentCommand("msiexec", "/i", filePath, "/quiet", "/norestart", args)
 		} else {
-			cmd = exec.Command("msiexec", "/i", filePath, "/quiet", "/norestart")
+			cmd = silentCommand("msiexec", "/i", filePath, "/quiet", "/norestart")
 		}
 	} else {
 		if args != "" {
-			cmd = exec.Command(filePath, strings.Fields(args)...)
+			cmd = silentCommand(filePath, strings.Fields(args)...)
 		} else {
-			cmd = exec.Command(filePath, "/S")
+			cmd = silentCommand(filePath, "/S")
 		}
 	}
 	err = cmd.Run()
@@ -4616,9 +4627,9 @@ func (a *Agent) handleRunScript(execID, shell, content string) {
 	start := time.Now()
 	var cmd *exec.Cmd
 	if shell == "powershell" {
-		cmd = exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", content)
+		cmd = silentCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", content)
 	} else {
-		cmd = exec.Command("cmd", "/C", content)
+		cmd = silentCommand("cmd", "/C", content)
 	}
 	output, err := cmd.CombinedOutput()
 	exitCode := 0
@@ -4631,7 +4642,7 @@ func (a *Agent) handleRunScript(execID, shell, content string) {
 	if exitCode != 0 {
 		status = "error"
 	}
-	a.send(map[string]interface{}{"type": "script_result", "payload": map[string]interface{}{"exec_id": execID, "status": status, "output": strings.TrimPrefix(decodeWindows(output), "ï»¿"), "exit_code": exitCode, "duration_ms": time.Since(start).Milliseconds()}})
+	a.send(map[string]interface{}{"type": "script_result", "payload": map[string]interface{}{"exec_id": execID, "status": status, "output": strings.TrimPrefix(decodeWindows(output), "\xef\xbb\xbf"), "exit_code": exitCode, "duration_ms": time.Since(start).Milliseconds()}})
 }
 
 // ── Patch management ──────────────────────────────────────────
@@ -4642,7 +4653,7 @@ $updates=Get-WindowsUpdate -ErrorAction SilentlyContinue
 $result=@()
 foreach($u in $updates){$result+=@{kb=($u.KBArticleIDs|Select-Object -First 1);title=$u.Title;severity=$u.MsrcSeverity;size_mb=[math]::Round($u.Size/1MB,2);category=($u.Categories|Select-Object -First 1 -ExpandProperty Name);is_mandatory=($u.IsMandatory -eq $true)}}
 $result|ConvertTo-Json -Depth 3`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd := silentCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	output, err := cmd.Output()
 	if err != nil {
 		return
@@ -4667,7 +4678,7 @@ func (a *Agent) handleInstallPatches(jobID string, kbNumbers []string) {
 $r=Install-WindowsUpdate -KBArticleID '%s' -AcceptAll -IgnoreReboot -ErrorAction SilentlyContinue
 $reboot=(Get-WURebootStatus -Silent -ErrorAction SilentlyContinue)
 @{success=($r -ne $null);reboot_required=($reboot -eq $true);output=($r|Out-String)}|ConvertTo-Json`, kb)
-		cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+		cmd := silentCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 		output, err := cmd.CombinedOutput()
 		exitCode := 0
 		if err != nil {
@@ -4702,7 +4713,7 @@ $reboot=(Get-WURebootStatus -Silent -ErrorAction SilentlyContinue)
 
 func collectGeoLocation() *GeoInfo {
 	script := `try{Add-Type -AssemblyName System.Device;$g=[System.Device.Location.GeoCoordinateWatcher]::new('High');$g.Start();$t=0;while($g.Status -ne 'Ready' -and $t -lt 30){Start-Sleep -ms 500;$t++};if(-not $g.Position.Location.IsUnknown){@{source='gps';lat=$g.Position.Location.Latitude;lon=$g.Position.Location.Longitude}|ConvertTo-Json}else{'{"source":"unavailable"}'};$g.Stop()}catch{'{"source":"error"}'}`
-	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd := silentCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", script)
 	if output, err := cmd.Output(); err == nil {
 		var r struct {
 			Source string  `json:"source"`
