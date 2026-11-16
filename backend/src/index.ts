@@ -314,8 +314,8 @@ async function ensureSchema() {
 
   await db.execute(`
     INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
-      ('plan_starter', 'starter', 'Starter', 790.00, 50, '["machines","inventory","telemetry","map","terminal"]'),
-      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]'),
+      ('plan_starter', 'starter', 'Starter', 790.00, 50, '["machines","inventory","telemetry"]'),
+      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry"]'),
       ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
       ('plan_prem', 'premium', 'Premium', 4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
       ('plan_ent', 'enterprise', 'Enterprise', 0.00, 0, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
