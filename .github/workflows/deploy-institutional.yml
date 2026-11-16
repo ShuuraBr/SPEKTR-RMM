@@ -17,7 +17,7 @@ jobs:
 
       - name: 📂 Sync files to Hostinger FTP
         if: env.HOSTINGER_FTP_SERVER != ''
-        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
         env:
           HOSTINGER_FTP_SERVER: ${{ secrets.HOSTINGER_FTP_SERVER }}
         with:
