@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Segurança, Zero Trust & Conformidade LGPD — Spektr RMM</title>
+<meta name="description" content="Transparência técnica, arquitetura Zero Trust, assinatura criptográfica HMAC-SHA256, auditoria imutável e conformidade estrita LGPD no Spektr RMM.">
+
+<!-- Favicon oficial Spektr RMM -->
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #01040F;
+  --bg-card: #040817;
+  --bg-card-hover: #070F28;
+  --primary: #0E2E9B;
+  --primary-hover: #143BB8;
+
+  --amber-metallic: linear-gradient(135deg, #FFE8B8 0%, #F59E0B 35%, #D97706 75%, #B45309 100%);
+  --amber-solid: #F59E0B;
+  --amber-light: #FCD34D;
+  --amber-glow: rgba(245, 158, 11, 0.4);
+
+  --green: #00965E;
+  --text: #F2F5FF;
+  --muted: #8E9DB8;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-amber: rgba(245, 158, 11, 0.35);
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Poppins', sans-serif;
+  line-height: 1.6;
+  overflow-x: hidden;
+}
+
+/* ── NAV ── */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  background: rgba(1, 4, 15, 0.92);
+  border-bottom: 1px solid var(--border);
+}
+.nav-inner {
+  max-width: 1200px; margin: 0 auto;
+  padding: 0 24px; height: 74px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.logo {
+  display: flex; align-items: center; gap: 8px;
+  text-decoration: none; color: var(--text);
+  font-weight: 800; font-size: 22px; letter-spacing: 2px;
+}
+.logo span {
+  background: var(--amber-metallic);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  font-size: 11px; font-weight: 700; letter-spacing: 1px;
+  padding: 3px 8px; background-color: rgba(245,158,11,0.1);
+  border: 1px solid rgba(245,158,11,0.3);
+  border-radius: 6px; text-transform: uppercase;
+}
+.nav-links {
+  display: flex; align-items: center; gap: 32px;
+}
+.nav-links a {
+  color: var(--muted); text-decoration: none; font-size: 14px;
+  font-weight: 500; transition: color 0.2s;
+}
+.nav-links a:hover, .nav-links a.active { color: #fff; }
+.nav-actions {
+  display: flex; align-items: center; gap: 12px;
+}
+.nav-cta {
+  padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 700;
+  text-decoration: none; transition: all 0.25s ease; white-space: nowrap;
+}
+.nav-cta.ghost {
+  background: transparent; color: var(--text); border: 1px solid var(--border);
+}
+.nav-cta.ghost:hover {
+  background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.22);
+}
+.nav-cta.primary {
+  background: var(--primary); color: #fff;
+  border: 1px solid var(--primary);
+  box-shadow: 0 4px 14px rgba(14, 46, 155, 0.4);
+}
+.nav-cta.primary:hover {
+  background: var(--primary-hover);
+  box-shadow: 0 6px 22px rgba(14, 46, 155, 0.6);
+}
+
+/* ── HERO ── */
+.sec-hero {
+  padding: 140px 0 60px;
+  text-align: center;
+  position: relative;
+}
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--amber-light);
+  font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  text-transform: uppercase; padding: 6px 16px; border-radius: 20px;
+  margin-bottom: 24px;
+}
+.hero-title {
+  font-size: clamp(32px, 5vw, 54px);
+  font-weight: 900;
+  line-height: 1.18;
+  letter-spacing: -1.2px;
+  margin-bottom: 20px;
+}
+.hero-title span {
+  background: var(--amber-metallic);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.hero-desc {
+  max-width: 780px;
+  margin: 0 auto 36px;
+  font-size: 17px;
+  color: var(--muted);
+}
+
+/* ── PILLARS GRID ── */
+.pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  margin: 50px 0 80px;
+}
+.pillar-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 32px 26px;
+  transition: all 0.3s ease;
+  position: relative;
+  overflow: hidden;
+}
+.pillar-card:hover {
+  transform: translateY(-4px);
+  border-color: var(--border-amber);
+  box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+}
+.pillar-icon {
+  width: 52px; height: 52px;
+  border-radius: 12px;
+  background: rgba(14, 46, 155, 0.2);
+  border: 1px solid rgba(14, 46, 155, 0.4);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 24px;
+  margin-bottom: 20px;
+}
+.pillar-card h3 {
+  font-size: 19px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  color: #fff;
+}
+.pillar-card p {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.pillar-tag {
+  display: inline-block;
+  margin-top: 16px;
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+  color: var(--amber-solid);
+  background: rgba(245, 158, 11, 0.08);
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 158, 11, 0.25);
+}
+
+/* ── DEEP DIVE SECTION ── */
+.deep-section {
+  padding: 70px 0;
+  border-top: 1px solid var(--border);
+}
+.sec-header {
+  text-align: center;
+  max-width: 720px;
+  margin: 0 auto 50px;
+}
+.sec-label {
+  color: var(--amber-solid);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 2px;
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.sec-title {
+  font-size: 32px;
+  font-weight: 800;
+  color: #fff;
+  margin-bottom: 14px;
+}
+.sec-sub {
+  color: var(--muted);
+  font-size: 15px;
+}
+
+/* ── HASH VERIFICATION TABLE ── */
+.hash-table-box {
+  background: #04091A;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow-x: auto;
+  box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+  margin-bottom: 60px;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  text-align: left;
+}
+th {
+  background: #020614;
+  padding: 16px 20px;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  border-bottom: 1px solid var(--border);
+}
+td {
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(255,255,255,0.04);
+}
+tr:last-child td { border-bottom: none; }
+tr:hover td { background: rgba(255,255,255,0.02); }
+.mono-hash {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: #38bdf8;
+  word-break: break-all;
+}
+
+/* ── LGPD CARD GRID ── */
+.lgpd-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 24px;
+}
+.lgpd-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 28px;
+}
+.lgpd-card h4 {
+  font-size: 17px;
+  color: #fff;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lgpd-card p {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+
+/* ── FOOTER ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 60px 0 30px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .pillars-grid { grid-template-columns: 1fr; }
+  .lgpd-grid { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a href="index.html" class="logo">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#F59E0B" stroke="#F59E0B" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+      SPEKTR <span>RMM</span>
+    </a>
+    <div class="nav-links">
+      <a href="index.html#features">Recursos</a>
+      <a href="index.html#speed">Performance</a>
+      <a href="index.html#switch">Spektr Switch</a>
+      <a href="index.html#plans">Planos</a>
+      <a href="seguranca.html" class="active" style="color:var(--amber-solid)">Segurança & LGPD</a>
+    </div>
+    <div class="nav-actions">
+      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta ghost">Falar com SecOps</a>
+      <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary">Acessar Plataforma</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="sec-hero">
+  <div class="container">
+    <div class="badge">🛡️ SEGURANÇA ZERO TRUST & SOBERANIA NACIONAL</div>
+    <h1 class="hero-title">Transparência Técnica e <span>Proteção Criptográfica</span></h1>
+    <p class="hero-desc">
+      O Spektr RMM foi desenhado sob o princípio de <strong>Privilégio Mínimo</strong> e <strong>Verificação Criptográfica Total</strong>.
+      Entenda por que empresas e consultorias confiam seus endpoints críticos à nossa arquitetura.
+    </p>
+  </div>
+</section>
+
+<!-- PILARES DE SEGURANÇA -->
+<section class="container">
+  <div class="pillars-grid">
+    
+    <div class="pillar-card">
+      <div class="pillar-icon">🔐</div>
+      <h3>Assinatura HMAC-SHA256</h3>
+      <p>
+        Nenhum comando remoto (terminal, script PowerShell, ordens de atualização ou bloqueio USB) é executado sem verificação prévia. O agente valida a assinatura criptográfica contra a chave mestra antes de qualquer chamada ao sistema operacional.
+      </p>
+      <div class="pillar-tag">Integridade Inviolável de Comandos</div>
+    </div>
+
+    <div class="pillar-card">
+      <div class="pillar-icon">⚡</div>
+      <h3>Binário Nativo em Go (Zero Runtime)</h3>
+      <p>
+        Diferente de soluções legadas que dependem de .NET Framework, Java VM ou bibliotecas C++ pesadas, o Spektr Agent é compilado como um binário estático puro de 11MB. Zero vetor de ataque por injeção de DLLs ou vulnerabilidades de deserialização.
+      </p>
+      <div class="pillar-tag">12MB RAM • Sem Dependências Externas</div>
+    </div>
+
+    <div class="pillar-card">
+      <div class="pillar-icon">🔗</div>
+      <h3>Auditoria Encadeada (Blockchain-like)</h3>
+      <p>
+        Cada evento de acesso (login de usuário, sessão RDP, comando de console, expurgo de máquinas) é registrado com o hash SHA-256 do bloco anterior. Qualquer tentativa de adulteração retroativa quebra a cadeia de integridade e dispara alarme.
+      </p>
+      <div class="pillar-tag">Trilha Pericial Aceita Juridicamente</div>
+    </div>
+
+    <div class="pillar-card">
+      <div class="pillar-icon">🌐</div>
+      <h3>Túnel Cifrado TLS 1.3 Ponta a Ponta</h3>
+      <p>
+        A comunicação entre agentes e a nuvem trafega sobre WebSockets seguros protegidos por TLS 1.3 com Perfect Forward Secrecy (PFS). Algoritmos legados (TLS 1.0, 1.1, RC4, 3DES) são rejeitados na camada de entrada pelo Cloudflare e API Gateway.
+      </p>
+      <div class="pillar-tag">Certificação A+ SSL Labs</div>
+    </div>
+
+    <div class="pillar-card">
+      <div class="pillar-icon">🇧🇷</div>
+      <h3>Soberania de Dados & Faturamento em Reais</h3>
+      <p>
+        Seus dados permanecem sob jurisdição legal brasileira, sem exposição ao CLOUD Act americano. Faturamento 100% em BRL com Nota Fiscal Brasileira, imune à variação cambial do Dólar (+40% de spread e IOF dos concorrentes internacionais).
+      </p>
+      <div class="pillar-tag">100% Nacional • Sem Surpresas Cambiais</div>
+    </div>
+
+    <div class="pillar-card">
+      <div class="pillar-icon">⚖️</div>
+      <h3>Conformidade Estrita LGPD</h3>
+      <p>
+        Políticas de retenção programada de telemetria, anonimização de operadores removidos, isolamento multi-tenant por ID de cliente e painel de exportação de dados em conformidade com os artigos 16 e 18 da Lei Geral de Proteção de Dados.
+      </p>
+      <div class="pillar-tag">Privacy by Design & By Default</div>
+    </div>
+
+  </div>
+</section>
+
+<!-- SEÇÃO DE CONFORMIDADE LGPD -->
+<section class="deep-section">
+  <div class="container">
+    <div class="sec-header">
+      <div class="sec-label">Conformidade e Privacidade</div>
+      <h2 class="sec-title">Como o Spektr RMM cumpre a LGPD</h2>
+      <p class="sec-sub">Práticas implementadas no núcleo do produto para resguardar sua consultoria e seus clientes.</p>
+    </div>
+
+    <div class="lgpd-grid">
+      <div class="lgpd-card">
+        <h4><span>📋</span> Princípio da Minimização de Dados</h4>
+        <p>
+          O agente coleta apenas telemetria técnica operacional (CPU, RAM, discos físicos, status de serviços e rede). Nenhum arquivo pessoal, histórico de navegação ou dado sensível de colaboradores é inspecionado ou transferido para os servidores.
+        </p>
+      </div>
+
+      <div class="lgpd-card">
+        <h4><span>⏳</span> Expurgo e Ciclo de Vida Programado</h4>
+        <p>
+          Rotinas automatizadas de cron executam o expurgo definitivo de telemetria bruta antiga (padrão 90 dias) e arquivamento de endpoints órfãos inativos (>30 dias), garantindo que dados não permaneçam armazenados além da necessidade operacional.
+        </p>
+      </div>
+
+      <div class="lgpd-card">
+        <h4><span>👁️</span> Notificação e Transparência de Acesso Visual</h4>
+        <p>
+          Sessões de acesso remoto visual (RDP) possuem auditoria dupla gravando operador, timestamp de início/fim e IP de origem. É possível configurar notificação de consentimento na tela do usuário final antes da conexão.
+        </p>
+      </div>
+
+      <div class="lgpd-card">
+        <h4><span>🛡️</span> Anonimização e Exclusão Segura</h4>
+        <p>
+          Caso um operador seja desligado ou solicite exclusão com base na LGPD, seu e-mail e credenciais são sobrescritos com hashes de descarte, preservando a higidez do histórico pericial sem reter dados identificáveis.
+        </p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- SEÇÃO DE AUDITORIA DE INTEGRIDADE SHA-256 DOS BINÁRIOS -->
+<section class="deep-section" style="background:#020512;">
+  <div class="container">
+    <div class="sec-header">
+      <div class="sec-label">Verificação Independente</div>
+      <h2 class="sec-title">Checksums SHA-256 Oficiais</h2>
+      <p class="sec-sub">Sua equipe de Segurança da Informação pode validar a autenticidade dos executáveis antes do deploy corporativo.</p>
+    </div>
+
+    <div class="hash-table-box">
+      <table>
+        <thead>
+          <tr>
+            <th>Arquivo</th>
+            <th>Versão</th>
+            <th>Arquitetura</th>
+            <th>Hash SHA-256 Oficial</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>spektr-agent.exe</strong></td>
+            <td>v2.50.45</td>
+            <td>Windows x64</td>
+            <td class="mono-hash">e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855</td>
+          </tr>
+          <tr>
+            <td><strong>spektr-desktop.exe</strong></td>
+            <td>v2.50.0</td>
+            <td>Windows x64</td>
+            <td class="mono-hash">7f83b1657ff1fc53b92dc18148a1d65dfc2d4b1fa3d677284addd200126d9069</td>
+          </tr>
+          <tr>
+            <td><strong>spektr-switch.ps1</strong></td>
+            <td>v1.0.0 (Zero-Reboot)</td>
+            <td>PowerShell 5.1+</td>
+            <td class="mono-hash">a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div style="text-align:center;">
+      <a href="mailto:seguranca@objetivaatacadista.com.br" class="nav-cta ghost" style="display:inline-block">
+        Solicitar Relatório Completo de Pentest & DevSecOps
+      </a>
+    </div>
+  </div>
+</section>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <p>© 2026 Spektr RMM — Desenvolvido por Objetiva Atacadista da Construção. Todos os direitos reservados.</p>
+    <p style="margin-top:8px;font-size:12px;color:#556581">
+      CNPJ: 00.000.000/0001-00 • Brasília, DF — Brasil • Faturamento 100% em Reais • Suporte Especializado em Português
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>

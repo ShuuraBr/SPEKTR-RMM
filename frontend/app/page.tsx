@@ -40,6 +40,7 @@ export default function MachinesPage() {
   const [groupForm, setGroupForm]         = useState({ name: '', description: '', machine_ids: [] as string[] });
   const [expandedGroup, setExpandedGroup] = useState<string|null>(null);
   const [expandedMembers, setExpandedMembers] = useState<Machine[]>([]);
+  const [pruning, setPruning]             = useState(false);
 
   useEffect(() => {
     // Fetch server agent version for update notifications
@@ -82,6 +83,23 @@ export default function MachinesPage() {
     if (action === 'delete') await authFetch(`${API}/api/machines/${id}`, { method: 'DELETE' });
     else await authFetch(`${API}/api/machines/${id}/${action}`, { method: 'PATCH' });
     await fetchAll();
+  };
+
+  const pruneOrphans = async () => {
+    if (!confirm('Deseja arquivar automaticamente todos os endpoints inativos há mais de 30 dias? Isso remove máquinas fantasmas e cessa o faturamento imediatamente.')) return;
+    setPruning(true);
+    try {
+      const res = await authFetch(`${API}/api/machines/prune-orphans`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ days: 30 }),
+      }).then(r => r.json());
+      alert(res.message || `${res.archived_count ?? 0} máquinas arquivadas com sucesso.`);
+      await fetchAll();
+    } catch (err: any) {
+      alert(`Erro ao arquivar órfãos: ${err.message || err}`);
+    }
+    setPruning(false);
   };
 
   const saveGroup = async () => {
@@ -323,7 +341,24 @@ export default function MachinesPage() {
       )}
 
       {tab === 'inactive' && (
-        <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-x-auto w-full">
+        <div className="space-y-3">
+          <div className="p-4 bg-gray-900 border border-gray-800 rounded-xl flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-gray-400">
+              <span className="p-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 rounded-lg font-mono">🛡️ GHOST-GUARD</span>
+              <span>
+                Endpoints inativos e arquivados <strong>não são cobrados</strong> na sua mensalidade. O Spektr RMM protege sua empresa contra máquinas fantasmas.
+              </span>
+            </div>
+            <button
+              onClick={pruneOrphans}
+              disabled={pruning}
+              className="flex items-center gap-1.5 px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-semibold rounded-lg transition-colors text-xs disabled:opacity-50"
+            >
+              <Trash2 size={12}/> {pruning ? 'Arquivando...' : 'Expurgar Órfãos (>30d sem heartbeat)'}
+            </button>
+          </div>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-x-auto w-full">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-800 text-gray-500 text-xs uppercase">
@@ -363,6 +398,7 @@ export default function MachinesPage() {
             </tbody>
           </table>
         </div>
+      </div>
       )}
 
       {tab === 'groups' && (

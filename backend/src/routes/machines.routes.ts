@@ -165,6 +165,75 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
+  app.post('/api/machines/:id/archive', { preHandler: requireAuth }, async (req: any) => {
+    const { id } = req.params;
+    await db.execute("UPDATE machines SET status='archived',deleted_at=NOW(),updated_at=NOW() WHERE id=?", [id]);
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'archive_machine',
+      resource: id,
+      details: { reason: 'manual_archive_ghost_protection' },
+      ip: req.ip,
+    });
+    return { ok: true, id, status: 'archived' };
+  });
+
+  app.post('/api/machines/:id/unarchive', { preHandler: requireAuth }, async (req: any) => {
+    const { id } = req.params;
+    await db.execute("UPDATE machines SET status='offline',deleted_at=NULL,updated_at=NOW() WHERE id=?", [id]);
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'unarchive_machine',
+      resource: id,
+      details: { reason: 'manual_unarchive' },
+      ip: req.ip,
+    });
+    return { ok: true, id, status: 'offline' };
+  });
+
+  // Expurgo e arquivamento manual de endpoints órfãos / inativos (>30 dias) para cessar faturamento
+  app.get('/api/machines/orphans-preview', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const days = Math.max(1, Number(req.query?.days ?? 30));
+    const [rows]: any = await db.execute(`
+      SELECT id, hostname, os_name, status, last_seen, TIMESTAMPDIFF(DAY, last_seen, NOW()) as days_inactive
+      FROM machines
+      WHERE deleted_at IS NULL AND status != 'archived' AND (last_seen < NOW() - INTERVAL ? DAY OR last_seen IS NULL)
+        ${cid ? 'AND client_id=?' : ''}
+      ORDER BY last_seen ASC
+    `, cid ? [days, cid] : [days]);
+    return { days_threshold: days, count: rows.length, orphans: rows };
+  });
+
+  app.post('/api/machines/prune-orphans', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const days = Math.max(1, Number(req.body?.days ?? 30));
+    const [res]: any = await db.execute(`
+      UPDATE machines
+      SET status='archived', deleted_at=NOW(), updated_at=NOW()
+      WHERE deleted_at IS NULL AND status != 'archived' AND (last_seen < NOW() - INTERVAL ? DAY OR last_seen IS NULL)
+        ${cid ? 'AND client_id=?' : ''}
+    `, cid ? [days, cid] : [days]);
+
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'prune_orphans',
+      resource: 'machines',
+      details: { days_threshold: days, archived_count: res.affectedRows ?? 0 },
+      ip: req.ip,
+    });
+
+    return {
+      ok: true,
+      archived_count: res.affectedRows ?? 0,
+      days_threshold: days,
+      message: `${res.affectedRows ?? 0} máquinas órfãs arquivadas com sucesso. Faturamento cessado para esses endpoints.`
+    };
+  });
+
   app.delete('/api/machines/:id', { preHandler: requireAuth }, async (req: any) => {
     await db.execute("UPDATE machines SET deleted_at=NOW(),updated_at=NOW() WHERE id=?", [req.params.id]);
     return { ok: true };

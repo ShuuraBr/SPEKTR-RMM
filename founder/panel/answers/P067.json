@@ -1,0 +1,13 @@
+{
+  "id": "P067",
+  "buys": true,
+  "purchases_first_month": 1,
+  "reason_code": "trust",
+  "reason": "Com 14 dias de piloto gratuito para testar em 15 máquinas isoladas e garantia total de 30 dias, o risco financeiro e operacional foi a zero.",
+  "objection": "Ainda vou colocar o tráfego do agente sob análise no Wireshark durante o piloto.",
+  "would_change_my_mind": "Disponibilizar o hash oficial de release e documentação detalhada das portas WSS.",
+  "price_too_cheap": 926.0,
+  "price_cheap": 1543.0,
+  "price_expensive": 3034.0,
+  "price_too_expensive": 5140.0
+}

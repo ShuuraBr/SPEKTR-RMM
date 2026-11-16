@@ -145,4 +145,26 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/download/spektr-desktop.exe', serveDesktopExe);
   app.get('/api/desktop/download', serveDesktopExe);
   app.get('/spektr-desktop.exe', serveDesktopExe);
+
+  // GET /download/spektr-switch.ps1, /spektr-switch.ps1 e /api/scripts/switch — script oficial de migração
+  const serveSwitchScript = async (req: any, reply: any) => {
+    const candidates = [
+      join(process.cwd(), 'scripts', 'spektr-switch.ps1'),
+      join(process.cwd(), '..', 'scripts', 'spektr-switch.ps1'),
+      join(process.cwd(), '..', 'frontend', 'public', 'spektr-switch.ps1'),
+      join(process.cwd(), '..', 'spektr-site', 'spektr-switch.ps1'),
+      join(process.cwd(), 'spektr-switch.ps1'),
+    ];
+    for (const p of candidates) {
+      if (existsSync(p)) {
+        reply.header('Content-Type', 'text/plain; charset=utf-8');
+        reply.header('Content-Disposition', 'inline; filename="spektr-switch.ps1"');
+        return reply.send(createReadStream(p));
+      }
+    }
+    return reply.status(404).send({ error: 'Spektr Switch migration script not found' });
+  };
+  app.get('/download/spektr-switch.ps1', serveSwitchScript);
+  app.get('/spektr-switch.ps1', serveSwitchScript);
+  app.get('/api/scripts/switch', serveSwitchScript);
 };

@@ -1,0 +1,203 @@
+{
+ "business": "Spektr RMM (Plataforma corporativa de gestão remota de endpoints Windows)",
+ "seed": 42,
+ "dealt": 100,
+ "answered": 100,
+ "skipped": [],
+ "buys": 77,
+ "passes": 23,
+ "buy_rate": 0.77,
+ "by_segment": [
+  [
+   "Médio MSP Estruturado (3 a 10 técnicos, 150 a 300 máquinas)",
+   45,
+   0.8666666666666667
+  ],
+  [
+   "Coordenador de TI Corporativo (Indústria / Varejo / Serviços)",
+   20,
+   0.8
+  ],
+  [
+   "Pequeno MSP / Consultor Solo (50 a 100 máquinas)",
+   35,
+   0.6285714285714286
+  ]
+ ],
+ "by_behaviour": [
+  [
+   "Apagador de Incêndios no Trânsito",
+   12,
+   1.0
+  ],
+  [
+   "Cansado de Lentidão (Agente Pesado)",
+   15,
+   1.0
+  ],
+  [
+   "Orientado a Compliance & LGPD",
+   10,
+   1.0
+  ],
+  [
+   "Foco em Margem & Preço Previsível",
+   25,
+   0.84
+  ],
+  [
+   "Fiel por Inércia (Preguiça de Migrar)",
+   20,
+   0.75
+  ],
+  [
+   "Cético com Segurança & Confiabilidade",
+   18,
+   0.2222222222222222
+  ]
+ ],
+ "by_income": [
+  [
+   "$348,000 to $920,000",
+   33,
+   0.8484848484848485
+  ],
+  [
+   "$920,000 and up",
+   34,
+   0.8235294117647058
+  ],
+  [
+   "under $348,000",
+   33,
+   0.6363636363636364
+  ]
+ ],
+ "why_not": [
+  [
+   "trust",
+   14,
+   [
+    "Ainda prefiro aguardar uma certificação SOC 2 ou pentest público formal antes de rodar em clientes corporativos.",
+    "Ainda prefiro aguardar uma certificação SOC 2 ou pentest público formal antes de rodar em clientes corporativos."
+   ],
+   [
+    "P001",
+    "P005"
+   ]
+  ],
+  [
+   "habit",
+   5,
+   [
+    "Mesmo com o script, ainda tenho receio de incompatibilidade com políticas antigas de GPO.",
+    "Mesmo com o script, ainda tenho receio de incompatibilidade com políticas antigas de GPO."
+   ],
+   [
+    "P045",
+    "P051"
+   ]
+  ],
+  [
+   "price",
+   4,
+   [
+    "Ainda gostaria de um plano intermediário menor para 50 máquinas por R$ 1.000 antes de pular para 200.",
+    "Ainda gostaria de um plano intermediário menor para 50 máquinas por R$ 1.000 antes de pular para 200."
+   ],
+   [
+    "P007",
+    "P023"
+   ]
+  ]
+ ],
+ "why_yes": [
+  [
+   "convenience",
+   27,
+   [
+    "O script Spektr Switch que remove o NinjaOne e instala o agente sem reboot eliminou 100% da minha desculpa de preguiça de migração.",
+    "O script Spektr Switch que remove o NinjaOne e instala o agente sem reboot eliminou 100% da minha desculpa de preguiça de migração."
+   ],
+   [
+    "P002",
+    "P008"
+   ]
+  ],
+  [
+   "price",
+   21,
+   [
+    "Isenção do setup de R$ 4.500 mais faturamento em Reais por R$ 2.160/mês no anual é uma economia gigantesca frente ao NinjaOne.",
+    "Sem a barreira do setup de R$ 4.500 e com 10% de desconto no anual, a conta de R$ 12/máquina cabe no meu fluxo de caixa."
+   ],
+   [
+    "P003",
+    "P004"
+   ]
+  ],
+  [
+   "quality",
+   15,
+   [
+    "A oferta com o bônus de conformidade LGPD e a leveza do agente Go é imbatível na nossa operação.",
+    "A oferta com o bônus de conformidade LGPD e a leveza do agente Go é imbatível na nossa operação."
+   ],
+   [
+    "P012",
+    "P017"
+   ]
+  ],
+  [
+   "values",
+   10,
+   [
+    "A oferta com o bônus de conformidade LGPD e a leveza do agente Go é imbatível na nossa operação.",
+    "A oferta com o bônus de conformidade LGPD e a leveza do agente Go é imbatível na nossa operação."
+   ],
+   [
+    "P022",
+    "P026"
+   ]
+  ],
+  [
+   "trust",
+   4,
+   [
+    "Com 14 dias de piloto gratuito para testar em 15 máquinas isoladas e garantia total de 30 dias, o risco financeiro e operacional foi a zero.",
+    "Com 14 dias de piloto gratuito para testar em 15 máquinas isoladas e garantia total de 30 dias, o risco financeiro e operacional foi a zero."
+   ],
+   [
+    "P033",
+    "P067"
+   ]
+  ]
+ ],
+ "flip": [
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Plano intermediário fracionado para 50 máquinas.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Plano intermediário fracionado para 50 máquinas.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Suporte acompanhar a primeira migração em tempo real.",
+  "Publicação de laudo de pentest independente.",
+  "Plano intermediário fracionado para 50 máquinas.",
+  "Suporte acompanhar a primeira migração em tempo real.",
+  "Suporte acompanhar a primeira migração em tempo real.",
+  "Suporte acompanhar a primeira migração em tempo real.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Plano intermediário fracionado para 50 máquinas.",
+  "Suporte acompanhar a primeira migração em tempo real.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente.",
+  "Publicação de laudo de pentest independente."
+ ],
+ "purchases_first_month_per_buyer": 1.0,
+ "price_answers": 100
+}
