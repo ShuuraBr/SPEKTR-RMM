@@ -25,6 +25,18 @@ import {
   ResilienceRuleSchema,
 } from '../lib/context';
 
+async function assertMachineOwnership(machineId: string, user: any, reply: any): Promise<boolean> {
+  if (user?.role === 'superadmin') return true;
+  const cid = user?.client_id;
+  if (!cid) return true;
+  const [rows]: any = await db.execute('SELECT id FROM machines WHERE id=? AND client_id=?', [machineId, cid]);
+  if (!rows || !rows.length) {
+    reply.status(403).send({ error: 'Acesso negado: endpoint não pertence à sua organização' });
+    return false;
+  }
+  return true;
+}
+
 export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   // MÁQUINAS (tenant-aware)
@@ -109,26 +121,23 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [machines] = await db.execute(`SELECT * FROM machines WHERE id=? ${cid ? 'AND client_id=?' : ''}`, cid ? [id, cid] : [id]) as any;
     if (!machines.length) return reply.status(404).send({ error: 'Not found' });
-    const [cpu] = await db.execute('SELECT * FROM cpu_inventory WHERE machine_id=?', [id]) as any;
-    const [bios] = await db.execute('SELECT * FROM bios_inventory WHERE machine_id=?', [id]) as any;
-    const [board] = await db.execute('SELECT * FROM baseboard_inventory WHERE machine_id=?', [id]) as any;
-    const [ram] = await db.execute('SELECT * FROM ram_inventory WHERE machine_id=? ORDER BY slot', [id]) as any;
-    const [disks] = await db.execute('SELECT * FROM disk_inventory WHERE machine_id=? ORDER BY size_gb DESC', [id]) as any;
-    const [gpus] = await db.execute('SELECT * FROM gpu_inventory WHERE machine_id=?', [id]) as any;
-    const [network] = await db.execute('SELECT * FROM network_inventory WHERE machine_id=?', [id]) as any;
-    const [software] = await db.execute('SELECT * FROM software_inventory WHERE machine_id=? ORDER BY name', [id]) as any;
+    const [
+      [cpu], [bios], [board], [ram], [disks], [gpus], [network], [software], [latestTel]
+    ]: any = await Promise.all([
+      db.execute('SELECT * FROM cpu_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT * FROM bios_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT * FROM baseboard_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT * FROM ram_inventory WHERE machine_id=? ORDER BY slot', [id]),
+      db.execute('SELECT * FROM disk_inventory WHERE machine_id=? ORDER BY size_gb DESC', [id]),
+      db.execute('SELECT * FROM gpu_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT * FROM network_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT * FROM software_inventory WHERE machine_id=? ORDER BY name', [id]),
+      db.execute('SELECT uptime_hours, recorded_at FROM telemetry WHERE machine_id=? AND uptime_hours IS NOT NULL ORDER BY recorded_at DESC LIMIT 1', [id]).catch(() => [[]]),
+    ]);
     const m = machines[0];
-
-    // Buscar telemetria mais recente para uptime_hours
-    try {
-      const [latestTel] = await db.execute(
-        'SELECT uptime_hours, recorded_at FROM telemetry WHERE machine_id=? AND uptime_hours IS NOT NULL ORDER BY recorded_at DESC LIMIT 1',
-        [id]
-      ) as any;
-      if (latestTel && latestTel.length && latestTel[0].uptime_hours != null) {
-        m.uptime_hours = latestTel[0].uptime_hours;
-      }
-    } catch {}
+    if (latestTel && latestTel.length && latestTel[0].uptime_hours != null) {
+      m.uptime_hours = latestTel[0].uptime_hours;
+    }
 
     let volumes: any[] = [];
     if (m.volumes) {
