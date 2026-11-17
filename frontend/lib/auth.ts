@@ -1,13 +1,16 @@
 // frontend/lib/auth.ts
 
 export function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_API_URL) {
+    return process.env.NEXT_PUBLIC_API_URL;
+  }
   if (typeof window !== 'undefined') {
     const host = window.location.hostname;
     if (host.includes('objetivaatacadista.com.br')) {
-      return 'https://apispektr.objetivaatacadista.com.br';
+      return 'https://api-spektr.objetivaatacadista.com.br';
     }
   }
-  return process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
+  return 'http://localhost:3001';
 }
 
 const API = getApiBase();
@@ -48,7 +51,9 @@ export async function authFetch(path: string, opts: RequestInit = {}): Promise<R
   if (!path.startsWith('http')) {
     url = `${apiBase}${path.startsWith('/') ? '' : '/'}${path}`;
   } else if (path.includes('localhost:3001') && typeof window !== 'undefined' && window.location.hostname.includes('objetivaatacadista.com.br')) {
-    url = path.replace('http://localhost:3001', 'https://apispektr.objetivaatacadista.com.br');
+    url = path.replace('http://localhost:3001', 'https://api-spektr.objetivaatacadista.com.br');
+  } else if (path.includes('apispektr.objetivaatacadista.com.br')) {
+    url = path.replace('apispektr.objetivaatacadista.com.br', 'api-spektr.objetivaatacadista.com.br');
   }
 
   const res = await fetch(url, {

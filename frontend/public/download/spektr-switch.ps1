@@ -10,7 +10,7 @@
 
 .PARAMETER ServerUrl
     URL do servidor central da API Spektr RMM.
-    Padrão: https://apispektr.objetivaatacadista.com.br
+    Padrão: https://api-spektr.objetivaatacadista.com.br
 
 .PARAMETER TenantToken
     Chave ou Token de registro do cliente (tenant) para vincular a máquina automaticamente.
@@ -31,7 +31,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$ServerUrl = "https://apispektr.objetivaatacadista.com.br",
+    [string]$ServerUrl = "https://api-spektr.objetivaatacadista.com.br",
     [string]$TenantToken = "agent",
     [string]$AgentDownloadUrl = "https://spektr.objetivaatacadista.com.br/download/spektr-agent.exe",
     [switch]$KeepCompetitors = $false

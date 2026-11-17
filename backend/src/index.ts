@@ -391,7 +391,7 @@ async function main() {
       status: 'online',
       version: AGENT_VERSION,
       timestamp: new Date().toISOString(),
-      service: 'apispektr.objetivaatacadista.com.br',
+      service: 'api-spektr.objetivaatacadista.com.br',
       endpoints: {
         health: '/health',
         agent_version: '/api/agent/version',

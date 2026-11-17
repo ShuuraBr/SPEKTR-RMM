@@ -14,11 +14,11 @@ import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils'
 import ConfirmDialog from '@/components/ConfirmDialog';
 import { useI18n, Language } from '@/lib/i18n';
 
-const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
-
 // ── Auth helpers ───────────────────────────────────────────
-import { authFetch, apiFetch } from '@/lib/auth';
+import { authFetch, apiFetch, getApiBase } from '@/lib/auth';
 // ────────────────────────────────────────────────────────────
+
+const API = getApiBase();
 
 const PLAN_LABEL: Record<string, string> = {
   basico: 'Básico', basic: 'Básico',
