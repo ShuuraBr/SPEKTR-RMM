@@ -355,6 +355,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   // Reinicialização segura do agente com assinatura Zero Trust HMAC
   app.post('/api/machines/:id/restart', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!await assertMachineOwnership(req.params.id, req.user, reply)) return;
     const socket = agentSockets.get(req.params.id);
     if (!socket) return reply.code(404).send({ error: 'Agente offline' });
     const signed = signCommand('restart_service', {});
@@ -364,6 +365,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   // Reinicialização segura da máquina (Windows) com assinatura Zero Trust HMAC
   app.post('/api/machines/:id/reboot-system', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!await assertMachineOwnership(req.params.id, req.user, reply)) return;
     const socket = agentSockets.get(req.params.id);
     if (!socket) return reply.code(404).send({ error: 'Agente offline' });
     const signed = signCommand('reboot_machine', { reason: 'Reboot preventivo solicitado pelo administrador via Spektr RMM' });
@@ -376,6 +378,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.post('/api/machines/:id/terminal/start', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(TerminalStartSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { shell, mode, operator_name } = v.data;
@@ -409,6 +412,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/terminal/command', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(TerminalCommandSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, command, sequence } = v.data;
@@ -428,6 +432,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/terminal/end', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(TerminalEndSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id } = v.data;
@@ -481,6 +486,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.post('/api/machines/:id/rdp/start', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(RdpStartSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { mode, operator_name, monitor_idx, scale } = v.data;
@@ -524,6 +530,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/rdp/input', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(RdpInputSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, input_type, data } = v.data;
@@ -537,6 +544,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/rdp/clipboard/get', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(RdpClipboardGetSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id } = v.data;
@@ -550,6 +558,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/rdp/clipboard/set', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(RdpClipboardSetSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, text } = v.data;
@@ -562,6 +571,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/api/machines/:id/rdp/stop', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!await assertMachineOwnership(req.params.id, req.user, reply)) return;
     const v = validate(RdpStopSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id: stopSid } = v.data;
@@ -587,6 +597,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/rdp/monitor', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(RdpMonitorSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, monitor_idx } = v.data;
@@ -642,6 +653,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.get('/api/machines/:id/processes', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     try {
       const result = await agentRequest(id, 'get_processes', {}, 20000);
       return reply.send(result);
@@ -652,6 +664,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/api/machines/:id/processes/:pid', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id, pid } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     try {
       const result = await agentRequest(id, 'kill_process', { pid: Number(pid) }, 10000);
       await insertAudit({
@@ -673,6 +686,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.get('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     try {
       const [rows]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=? ORDER BY name', [id]);
       return reply.send(rows);
@@ -683,6 +697,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/api/machines/:id/resilience', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     const v = validate(ResilienceRuleSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { name, service_name, auto_restart } = v.data;
@@ -710,6 +725,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
 
   app.delete('/api/machines/:id/resilience/:ruleId', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id, ruleId } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
     await db.execute('DELETE FROM resilience_rules WHERE id=? AND machine_id=?', [ruleId, id]);
     const socket = agentSockets.get(id);
     if (socket) {

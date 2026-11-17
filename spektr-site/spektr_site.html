@@ -57,19 +57,22 @@ nav {
   position: fixed; top: 0; left: 0; right: 0; z-index: 100;
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
-  background: rgba(1, 4, 15, 0.88);
+  background: rgba(1, 4, 15, 0.92);
   border-bottom: 1px solid var(--border);
   transition: all 0.3s ease;
 }
 .nav-inner {
-  max-width: 1200px; margin: 0 auto;
-  padding: 0 24px; height: 74px;
+  max-width: 1480px; margin: 0 auto;
+  padding: 0 28px; height: 74px;
   display: flex; align-items: center; justify-content: space-between;
+  gap: 16px;
 }
 .logo {
   display: flex; align-items: center; gap: 8px;
   text-decoration: none; color: var(--text);
-  font-weight: 800; font-size: 22px; letter-spacing: 2px;
+  font-weight: 800; font-size: 21px; letter-spacing: 2px;
+  flex-shrink: 0;
+  margin-right: 18px;
 }
 .logo span {
   background: var(--amber-metallic);
@@ -79,20 +82,24 @@ nav {
   padding: 3px 8px; background-color: rgba(245,158,11,0.1);
   border: 1px solid rgba(245,158,11,0.3);
   border-radius: 6px; text-transform: uppercase;
+  white-space: nowrap;
 }
 .nav-links {
-  display: flex; align-items: center; gap: 32px;
+  display: flex; align-items: center; gap: 20px;
+  flex-shrink: 1;
 }
 .nav-links a {
-  color: var(--muted); text-decoration: none; font-size: 14px;
+  color: var(--muted); text-decoration: none; font-size: 13.5px;
   font-weight: 500; transition: color 0.2s;
+  white-space: nowrap;
 }
 .nav-links a:hover { color: var(--text); }
 .nav-actions {
-  display: flex; align-items: center; gap: 12px;
+  display: flex; align-items: center; gap: 10px;
+  flex-shrink: 0;
 }
 .nav-cta {
-  padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 700;
+  padding: 8px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 700;
   text-decoration: none; transition: all 0.25s ease; white-space: nowrap;
 }
 .nav-cta.ghost {
@@ -493,15 +500,95 @@ nav {
 }
 
 /* ── PLANS & BOTÕES PADRONIZADOS ── */
+.plans-container {
+  max-width: 1540px;
+  margin: 0 auto;
+  padding: 0 24px;
+  position: relative;
+  z-index: 2;
+}
+.billing-switcher-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 10px auto 36px;
+  gap: 12px;
+}
+.billing-switcher {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(7, 15, 40, 0.9);
+  border: 1.5px solid rgba(245, 158, 11, 0.4);
+  padding: 6px;
+  border-radius: 50px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  gap: 6px;
+}
+.billing-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 20px;
+  border-radius: 40px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-family: 'Poppins', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.25s ease;
+  white-space: nowrap;
+}
+.billing-toggle-btn:hover {
+  color: #fff;
+}
+.billing-toggle-btn.active {
+  background: var(--amber-metallic);
+  color: #01040F;
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: 0 4px 18px var(--amber-glow);
+}
+.billing-discount-badge {
+  background: #01040F;
+  color: #FCD34D;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 3px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  letter-spacing: 0.5px;
+}
+.billing-toggle-btn.active .billing-discount-badge {
+  background: #040817;
+  color: #FCD34D;
+  border-color: rgba(245, 158, 11, 0.6);
+}
+.billing-hint {
+  font-size: 13px;
+  color: #FCD34D;
+  text-align: center;
+  max-width: 720px;
+  line-height: 1.5;
+}
+.billing-hint strong {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: var(--amber-solid);
+}
+
 .plans-grid {
-  display: grid; grid-template-columns: repeat(5, 1fr);
-  gap: 16px; align-items: stretch;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(270px, 1fr));
+  gap: 20px;
+  align-items: stretch;
 }
 .plan-card {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 30px 24px;
+  padding: 26px 18px;
   display: flex; flex-direction: column;
   transition: all 0.3s ease;
   position: relative;
@@ -525,35 +612,47 @@ nav {
   border-radius: 14px; letter-spacing: 1px;
   box-shadow: 0 4px 15px var(--amber-glow);
 }
-.plan-header { margin-bottom: 24px; }
+.plan-header { margin-bottom: 20px; }
 .plan-name { font-size: 20px; font-weight: 800; margin-bottom: 6px; }
-.plan-tagline { font-size: 13px; color: var(--muted); min-height: 38px; }
-.plan-price { margin: 18px 0 6px; }
+.plan-tagline { font-size: 12.5px; color: var(--muted); min-height: 38px; line-height: 1.45; }
+.plan-price { margin: 16px 0 4px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px; }
 .plan-price .amount {
-  font-size: 34px; font-weight: 900; color: #fff;
+  font-size: 30px; font-weight: 900; color: #fff;
   font-family: 'JetBrains Mono', monospace;
 }
-.plan-price .period { font-size: 13px; color: var(--muted); margin-left: 4px; }
-.plan-setup { font-size: 12px; color: var(--amber-light); font-weight: 600; min-height: 18px; }
+.plan-price .period { font-size: 12px; color: var(--muted); }
+.plan-setup {
+  font-size: 12px;
+  color: var(--amber-light);
+  font-weight: 700;
+  min-height: 20px;
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.plan-setup.zero {
+  color: #10b981;
+}
 .plan-devices {
-  margin-top: 14px; padding: 7px 10px; border-radius: 6px;
+  margin-top: 12px; padding: 6px 10px; border-radius: 6px;
   background: rgba(255,255,255,0.03); font-size: 12px; font-weight: 600;
   border: 1px solid rgba(255,255,255,0.06);
 }
 .plan-features {
   flex: 1; border-top: 1px solid var(--border);
-  padding-top: 20px; margin-bottom: 24px;
+  padding-top: 18px; margin-bottom: 22px;
 }
 .plan-features h4 {
   font-size: 11px; text-transform: uppercase; letter-spacing: 1px;
   color: var(--muted); margin-bottom: 12px;
 }
 .plan-feat {
-  display: flex; gap: 9px; align-items: flex-start;
-  font-size: 13px; margin-bottom: 9px; line-height: 1.45;
+  display: flex; gap: 8px; align-items: flex-start;
+  font-size: 12.5px; margin-bottom: 9px; line-height: 1.4;
 }
-.plan-feat .ok { color: var(--green); font-weight: bold; }
-.plan-feat .no { color: var(--muted); opacity: 0.4; font-weight: bold; }
+.plan-feat .ok { color: var(--green); font-weight: bold; flex-shrink: 0; }
+.plan-feat .no { color: var(--muted); opacity: 0.4; font-weight: bold; flex-shrink: 0; }
 
 /* ── BOTÕES PADRONIZADOS EM ÂMBAR METÁLICO (ITEM 2 & 3) ── */
 .plan-cta {
@@ -592,6 +691,68 @@ nav {
   border-color: rgba(255, 255, 255, 0.3);
   transform: translateY(-2px);
   box-shadow: 0 6px 20px var(--amber-glow);
+}
+
+/* ── Smart Billing Guard Banner (Anti-Máquinas Fantasma) ── */
+.billing-guard-banner {
+  max-width: 1200px;
+  margin: 36px auto 0;
+  background: linear-gradient(135deg, rgba(14, 46, 155, 0.18) 0%, rgba(245, 158, 11, 0.09) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius);
+  padding: 24px 30px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  transition: border-color 0.3s ease;
+}
+.billing-guard-banner:hover {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+.guard-icon {
+  font-size: 34px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.guard-content {
+  flex: 1;
+}
+.guard-content h4 {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #FCD34D;
+  margin: 0 0 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guard-content p {
+  font-size: 13.5px;
+  color: #CBD5E1;
+  line-height: 1.6;
+  margin: 0;
+}
+.guard-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #000928;
+  background: var(--amber-metallic);
+  padding: 6px 14px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.3);
+}
+@media (max-width: 768px) {
+  .billing-guard-banner {
+    flex-direction: column;
+    text-align: left;
+    align-items: flex-start;
+    padding: 20px;
+    gap: 14px;
+  }
 }
 
 /* ── FAQ ── */
@@ -768,23 +929,22 @@ footer {
 }
 
 /* ── RESPONSIVE ADAPTATIONS (DESKTOP, TABLET, MOBILE) ── */
-@media (max-width: 1200px) {
-  .plans-grid { grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 1280px) {
+  .plans-grid { grid-template-columns: repeat(2, 1fr); gap: 18px; }
 }
 
-@media (max-width: 1024px) {
-  .plans-grid { grid-template-columns: repeat(2, 1fr); gap: 16px; }
-  .features-grid { grid-template-columns: repeat(2, 1fr); gap: 20px; }
-  .speed-grid { grid-template-columns: 1fr; }
-  .hero-content-wide { max-width: 100%; }
-}
-
-@media (max-width: 900px) {
-  .nav-inner { padding: 0 16px; height: 68px; }
+@media (max-width: 1140px) {
+  .nav-inner { padding: 0 18px; height: 68px; }
   .mobile-menu { top: 68px; max-height: calc(100vh - 68px); }
   .nav-links { display: none; }
   .nav-actions { display: none; }
   .nav-toggle { display: flex; }
+}
+
+@media (max-width: 1024px) {
+  .features-grid { grid-template-columns: repeat(2, 1fr); gap: 20px; }
+  .speed-grid { grid-template-columns: 1fr; }
+  .hero-content-wide { max-width: 100%; }
 }
 
 @media (max-width: 768px) {
@@ -807,6 +967,8 @@ footer {
 
   .plans-grid { grid-template-columns: 1fr; max-width: 440px; margin: 0 auto; gap: 20px; }
   .plan-card { padding: 24px 18px; }
+  .billing-switcher { flex-direction: column; width: 100%; max-width: 380px; border-radius: 18px; }
+  .billing-toggle-btn { width: 100%; justify-content: center; }
   .features-grid { grid-template-columns: 1fr; gap: 16px; }
   .feature-card { padding: 22px 18px; }
 
@@ -829,7 +991,7 @@ footer {
   .container { padding: 0 16px; }
   .logo { font-size: 19px; }
   .logo span { font-size: 9px; padding: 2px 6px; }
-  .mock-stats { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .mock-stats { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; }
   .mock-stat { padding: 8px 4px; }
   .mock-stat-val { font-size: 18px; }
   .plan-price .amount { font-size: 28px; }
@@ -1048,63 +1210,63 @@ footer {
     <div class="speed-grid">
       <!-- Spektr Agent -->
       <div class="speed-card highlight">
-        <div class="speed-badge spektr">⚡ SPEKTR RMM (GO PURO COMPILADO)</div>
+        <div class="speed-badge spektr" data-i18n="speedBadgeSpektr">⚡ SPEKTR RMM (GO PURO COMPILADO)</div>
         <div class="speed-title">Spektr Agent v2.50</div>
-        <div class="speed-sub">Compilado estático x64. Sem runtimes externos ou injeções pesadas.</div>
+        <div class="speed-sub" data-i18n="speedSpektrSub">Compilado estático x64. Sem runtimes externos ou injeções pesadas.</div>
         <div class="metric-row">
-          <span class="metric-name">Consumo de Memória RAM</span>
-          <span class="metric-val green">12 MB a 16 MB</span>
+          <span class="metric-name" data-i18n="metricRam">Consumo de Memória RAM</span>
+          <span class="metric-val green" data-i18n="metricRamSpektr">12 MB a 16 MB</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Uso Médio de CPU</span>
-          <span class="metric-val green">&lt; 0.3% (imperceptível)</span>
+          <span class="metric-name" data-i18n="metricCpu">Uso Médio de CPU</span>
+          <span class="metric-val green" data-i18n="metricCpuSpektr">&lt; 0.3% (imperceptível)</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Runtimes Necessários</span>
-          <span class="metric-val green">Zero (.NET/Java não requeridos)</span>
+          <span class="metric-name" data-i18n="metricRuntimes">Runtimes Necessários</span>
+          <span class="metric-val green" data-i18n="metricRuntimesSpektr">Zero (.NET/Java não requeridos)</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Impacto no Boot do Windows</span>
-          <span class="metric-val green">300 milissegundos</span>
+          <span class="metric-name" data-i18n="metricBoot">Impacto no Boot do Windows</span>
+          <span class="metric-val green" data-i18n="metricBootSpektr">300 milissegundos</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Atualização Remota</span>
-          <span class="metric-val green">Instantânea sem Reboot</span>
+          <span class="metric-name" data-i18n="metricUpdate">Atualização Remota</span>
+          <span class="metric-val green" data-i18n="metricUpdateSpektr">Instantânea sem Reboot</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Tamanho do Binário</span>
-          <span class="metric-val green">11.1 MB (Instalador único)</span>
+          <span class="metric-name" data-i18n="metricSize">Tamanho do Binário</span>
+          <span class="metric-val green" data-i18n="metricSizeSpektr">11.1 MB (Instalador único)</span>
         </div>
       </div>
 
       <!-- Concorrentes Legados -->
       <div class="speed-card">
-        <div class="speed-badge legacy">⚠️ CONCORRENTES LEGADOS (.NET / JAVA)</div>
+        <div class="speed-badge legacy" data-i18n="speedBadgeLegacy">⚠️ CONCORRENTES LEGADOS (.NET / JAVA)</div>
         <div class="speed-title">NinjaOne, Datto & Kaseya</div>
-        <div class="speed-sub">Agentes pesados baseados em múltiplos serviços e runtimes legados.</div>
+        <div class="speed-sub" data-i18n="speedLegacySub">Agentes pesados baseados em múltiplos serviços e runtimes legados.</div>
         <div class="metric-row">
-          <span class="metric-name">Consumo de Memória RAM</span>
-          <span class="metric-val red">180 MB a 350 MB</span>
+          <span class="metric-name" data-i18n="metricRam">Consumo de Memória RAM</span>
+          <span class="metric-val red" data-i18n="metricRamLegacy">180 MB a 350 MB</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Uso Médio de CPU</span>
-          <span class="metric-val red">5% a 15% (picos frequentes)</span>
+          <span class="metric-name" data-i18n="metricCpu">Uso Médio de CPU</span>
+          <span class="metric-val red" data-i18n="metricCpuLegacy">5% a 15% (picos frequentes)</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Runtimes Necessários</span>
-          <span class="metric-val red">.NET Framework, Java VM, MSVC++</span>
+          <span class="metric-name" data-i18n="metricRuntimes">Runtimes Necessários</span>
+          <span class="metric-val red" data-i18n="metricRuntimesLegacy">.NET Framework, Java VM, MSVC++</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Impacto no Boot do Windows</span>
-          <span class="metric-val red">15 a 30 segundos</span>
+          <span class="metric-name" data-i18n="metricBoot">Impacto no Boot do Windows</span>
+          <span class="metric-val red" data-i18n="metricBootLegacy">15 a 30 segundos</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Atualização Remota</span>
-          <span class="metric-val red">Exige reinicialização frequente</span>
+          <span class="metric-name" data-i18n="metricUpdate">Atualização Remota</span>
+          <span class="metric-val red" data-i18n="metricUpdateLegacy">Exige reinicialização frequente</span>
         </div>
         <div class="metric-row">
-          <span class="metric-name">Tamanho do Instalador</span>
-          <span class="metric-val red">80 MB a 180 MB</span>
+          <span class="metric-name" data-i18n="metricSize">Tamanho do Instalador</span>
+          <span class="metric-val red" data-i18n="metricSizeLegacy">80 MB a 180 MB</span>
         </div>
       </div>
     </div>
@@ -1125,18 +1287,18 @@ footer {
 
       <div class="cmd-box">
         <span id="cmdSwitch">irm https://spektr.objetivaatacadista.com.br/download/spektr-switch.ps1 | iex</span>
-        <button class="cmd-copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('cmdSwitch').innerText); alert('Comando copiado para a área de transferência!');">
+        <button class="cmd-copy-btn" onclick="navigator.clipboard.writeText(document.getElementById('cmdSwitch').innerText); alert('Comando copiado para a área de transferência!');" data-i18n="btnCopyCmd">
           📋 Copiar Comando
         </button>
       </div>
 
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; margin-top:20px;">
         <div style="display:flex; align-items:center; gap:20px; font-size:13px; color:var(--muted);">
-          <span>✓ Remoção silenciosa de agentes antigos</span>
-          <span>✓ Instalação Zero-Reboot</span>
-          <span>✓ Download seguro TLS 1.3</span>
+          <span data-i18n="switchCheck1">✓ Remoção silenciosa de agentes antigos</span>
+          <span data-i18n="switchCheck2">✓ Instalação Zero-Reboot</span>
+          <span data-i18n="switchCheck3">✓ Download seguro TLS 1.3</span>
         </div>
-        <a href="spektr-switch.ps1" download="spektr-switch.ps1" class="nav-cta ghost" style="font-size:12px; padding:8px 16px;">
+        <a href="spektr-switch.ps1" download="spektr-switch.ps1" class="nav-cta ghost" style="font-size:12px; padding:8px 16px;" data-i18n="btnDownloadScript">
           ⬇ Baixar Script (.ps1)
         </a>
       </div>
@@ -1146,68 +1308,64 @@ footer {
 
 <!-- PLANS COM BOTÕES PADRONIZADOS EM ÂMBAR METÁLICO -->
 <section class="section" id="plans" style="padding-top:0">
-  <div class="container">
+  <div class="plans-container">
     
     <!-- BANNER PROMO: OFERTA MSP VELOCITY -->
     <div class="promo-banner">
       <div>
-        <div class="promo-title">⚡ OFERTA MSP VELOCITY: SETUP ZERO NO PLANO ANUAL</div>
-        <div class="promo-sub">
+        <div class="promo-title" data-i18n="promoTitle">⚡ OFERTA MSP VELOCITY: SETUP ZERO NO PLANO ANUAL</div>
+        <div class="promo-sub" data-i18n="promoSub">
           Isenção total da taxa de implantação de <strong>R$ 4.500</strong> na contratação anual + Garantia Deslocamento Zero de 30 Dias.
         </div>
       </div>
       <div class="promo-tags">
-        <div class="promo-tag">🛡️ 100% de Reembolso em 30 Dias</div>
-        <div class="promo-tag">🚫 Sem Cobrança de Máquinas Fantasmas</div>
-        <div class="promo-tag">🇧🇷 100% em Reais com NF-e</div>
+        <div class="promo-tag" data-i18n="promoTag1">🛡️ 100% de Reembolso em 30 Dias</div>
+        <div class="promo-tag" data-i18n="promoTag2">🚫 Sem Cobrança de Máquinas Fantasmas</div>
+        <div class="promo-tag" data-i18n="promoTag3">🇧🇷 100% em Reais com NF-e</div>
       </div>
     </div>
 
     <div class="section-label" data-i18n="plansSectionLabel">Planos e Preços</div>
     <h2 class="section-title" data-i18n="plansSectionTitle">Visibilidade. Controle. Inteligência.</h2>
-    <p class="section-sub" data-i18n="plansSectionSub">Cinco planos com progressão clara de valor. Comece no Starter e escale conforme seu parque cresce.</p>
+    <p class="section-sub" data-i18n="plansSectionSub">Quatro planos corporativos com progressão clara de valor. Comece no Básico e escale conforme seu parque cresce.</p>
     
-    <div class="plans-grid">
-
-      <!-- Starter (Novo) -->
-      <div class="plan-card">
-        <div class="plan-header">
-          <div class="plan-name" style="color:#10b981;" data-i18n="planStarterName">Starter</div>
-          <div class="plan-tagline" data-i18n="planStarterTagline">Plano de entrada para pequenas consultorias e MSPs.</div>
-          <div class="plan-price"><span class="amount" id="price-starter">R$790</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-starter">Setup Zero no Anual</div>
-          <div class="plan-devices" data-i18n="planStarterDevices">📦 Até 50 máquinas</div>
-        </div>
-        <div class="plan-features">
-          <h4 data-i18n="planIncluded">Incluído</h4>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter1">Agente instalado em até 50 máquinas</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter2">Inventário completo de hardware e software</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter3">Telemetria em tempo real: CPU, RAM e disco</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter4">Mapa interativo de ativos georreferenciados</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fStarter5">Terminal remoto silencioso em background</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f4">Dashboard web responsivo com 2FA</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f5">Alertas por e-mail (disco crítico, CPU, offline)</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f8">Suporte por e-mail em até 24h</span></div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoRdp">Acesso remoto visual</span></div>
-          <div class="plan-feat"><span class="no">—</span><span style="opacity:.5" data-i18n="fNoAi">IA preditiva</span></div>
-        </div>
-        <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Starter" class="plan-cta secondary" data-i18n="ctaPilot">Iniciar Piloto Grátis</a>
+    <!-- SELETOR INTERATIVO: ANUAL VS MENSAL & ISENÇÃO DE SETUP -->
+    <div class="billing-switcher-wrap">
+      <div class="billing-switcher" role="radiogroup" aria-label="Ciclo de Faturamento">
+        <button type="button" class="billing-toggle-btn active" id="btn-billing-annual" onclick="setBillingCycle('annual')" aria-checked="true">
+          <span data-i18n="billingAnnual">⚡ Faturamento Anual</span>
+          <span class="billing-discount-badge" data-i18n="billingDiscountBadge">10% OFF + Setup Grátis</span>
+        </button>
+        <button type="button" class="billing-toggle-btn" id="btn-billing-monthly" onclick="setBillingCycle('monthly')" aria-checked="false">
+          <span data-i18n="billingMonthly">📅 Faturamento Mensal</span>
+        </button>
       </div>
+      <p class="billing-hint" id="billing-hint">
+        Economize 10% em todas as mensalidades e ganhe <strong>isenção total da taxa de setup</strong> contratando o plano anual.
+      </p>
+    </div>
+
+    <div class="plans-grid">
 
       <!-- Básico -->
       <div class="plan-card">
         <div class="plan-header">
           <div class="plan-name" data-i18n="planBasicName">Básico</div>
-          <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa. O plano de entrada ideal.</div>
-          <div class="plan-price"><span class="amount" id="price-basic">R$1.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-basic">Setup Zero no Anual</div>
+          <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa para parques de até 100 máquinas.</div>
+          <div class="plan-price">
+            <span class="amount" id="price-basic">R$1.080</span>
+            <span class="period" id="period-basic" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-basic">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planBasicDevices">📦 Até 100 máquinas</div>
         </div>
         <div class="plan-features">
           <h4 data-i18n="planIncluded">Incluído</h4>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f1">Agente instalado em até 100 máquinas</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f2">Inventário completo de hardware e software</span></div>
-          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f3">Telemetria básica: CPU, RAM e disco</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f3">Telemetria em tempo real: CPU, RAM e disco</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fMap">Mapa interativo de ativos georreferenciados</span></div>
+          <div class="plan-feat"><span class="ok">✓</span><span data-i18n="fTerminal">Terminal remoto silencioso em background</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f4">Dashboard web responsivo com 2FA</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f5">Alertas por e-mail (disco crítico, CPU, offline)</span></div>
           <div class="plan-feat"><span class="ok">✓</span><span data-i18n="f6">Retenção de 30 dias de histórico</span></div>
@@ -1226,8 +1384,11 @@ footer {
         <div class="plan-header">
           <div class="plan-name" data-i18n="planInterName">Intermediário</div>
           <div class="plan-tagline" data-i18n="planInterTagline">Controle total. O plano que elimina deslocamentos.</div>
-          <div class="plan-price"><span class="amount" id="price-intermediate">R$2.400</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-intermediate">Setup Zero no Anual</div>
+          <div class="plan-price">
+            <span class="amount" id="price-intermediate">R$2.160</span>
+            <span class="period" id="period-intermediate" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-intermediate">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planInterDevices">📦 Até 200 máquinas</div>
         </div>
         <div class="plan-features">
@@ -1252,8 +1413,11 @@ footer {
         <div class="plan-header">
           <div class="plan-name" data-i18n="planPremName">Premium</div>
           <div class="plan-tagline" data-i18n="planPremTagline">Inteligência preditiva. Falhas antecipadas.</div>
-          <div class="plan-price"><span class="amount" id="price-premium">R$4.200</span><span class="period" data-i18n="planPeriod">/mês</span></div>
-          <div class="plan-setup" id="setup-premium">Setup Zero no Anual</div>
+          <div class="plan-price">
+            <span class="amount" id="price-premium">R$3.780</span>
+            <span class="period" id="period-premium" data-i18n="planPeriodAnnual">/mês no anual</span>
+          </div>
+          <div class="plan-setup zero" id="setup-premium">⚡ Setup ZERO (Isenção Total)</div>
           <div class="plan-devices" data-i18n="planPremDevices">📦 Até 300 dispositivos</div>
         </div>
         <div class="plan-features">
@@ -1276,7 +1440,10 @@ footer {
         <div class="plan-header">
           <div class="plan-name" data-i18n="planEmpName">Empresarial</div>
           <div class="plan-tagline" data-i18n="planEmpTagline">Grandes operações. Totalmente customizado.</div>
-          <div class="plan-price"><span class="amount" id="price-enterprise" style="font-size:22px" data-i18n="planEmpPrice">Sob consulta</span></div>
+          <div class="plan-price">
+            <span class="amount" id="price-enterprise" style="font-size:22px" data-i18n="planEmpPrice">Sob consulta</span>
+            <span class="period" id="period-enterprise"></span>
+          </div>
           <div class="plan-setup" id="setup-enterprise" data-i18n="planEmpSetup">Setup sob consulta</div>
           <div class="plan-devices" data-i18n="planEmpDevices">📦 Ilimitado — MSPs e corporações</div>
         </div>
@@ -1294,6 +1461,18 @@ footer {
         </div>
         <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Empresarial" class="plan-cta secondary" data-i18n="ctaExpert">Falar com especialista</a>
       </div>
+    </div>
+
+    <!-- BANNER GARANTIA SMART BILLING GUARD (ANTI-MÁQUINA FANTASMA) -->
+    <div class="billing-guard-banner">
+      <div class="guard-icon">🛡️</div>
+      <div class="guard-content">
+        <h4 data-i18n="guardTitle">Garantia Anti-Máquina Fantasma (Smart Billing Guard)</h4>
+        <p data-i18n="guardText">
+          Ao contrário de concorrentes que continuam faturando endpoints descartados ou esquecidos, o Spektr RMM possui auditoria autônoma diária: máquinas inativas há mais de 30 dias são arquivadas automaticamente e retiradas da sua fatura. <strong>Você só paga pelo que realmente está ativo e gerando valor.</strong>
+        </p>
+      </div>
+      <div class="guard-badge" data-i18n="guardBadge">100% TRANSPARENTE</div>
     </div>
   </div>
 </section>
@@ -1603,44 +1782,60 @@ const I18N = {
     speedSectionLabel: "BENCHMARK DE PERFORMANCE",
     speedSectionTitle: "Agente Go Nativo (12MB) vs RMMs Legados (180MB+)",
     speedSectionSub: "Enquanto agentes concorrentes baseados em .NET Framework e Java deixam as máquinas dos clientes lentas, o Spektr Agent opera de forma invisível e ultraleve.",
+    speedBadgeSpektr: "⚡ SPEKTR RMM (GO PURO COMPILADO)",
+    speedSpektrSub: "Compilado estático x64. Sem runtimes externos ou injeções pesadas.",
+    speedBadgeLegacy: "⚠️ CONCORRENTES LEGADOS (.NET / JAVA)",
+    speedLegacySub: "Agentes pesados baseados em múltiplos serviços e runtimes legados.",
+    metricRam: "Consumo de Memória RAM",
+    metricCpu: "Uso Médio de CPU",
+    metricRuntimes: "Runtimes Necessários",
+    metricBoot: "Impacto no Boot do Windows",
+    metricUpdate: "Atualização Remota",
+    metricSize: "Tamanho do Binário",
+    metricRamSpektr: "12 MB a 16 MB",
+    metricCpuSpektr: "< 0.3% (imperceptível)",
+    metricRuntimesSpektr: "Zero (.NET/Java não requeridos)",
+    metricBootSpektr: "300 milissegundos",
+    metricUpdateSpektr: "Instantânea sem Reboot",
+    metricSizeSpektr: "11.1 MB (Instalador único)",
+    metricRamLegacy: "180 MB a 350 MB",
+    metricCpuLegacy: "5% a 15% (picos frequentes)",
+    metricRuntimesLegacy: ".NET Framework, Java VM, MSVC++",
+    metricBootLegacy: "15 a 30 segundos",
+    metricUpdateLegacy: "Exige reinicialização frequente",
+    metricSizeLegacy: "80 MB a 180 MB",
+
     switchSectionLabel: "MIGRAÇÃO AUTOMATIZADA",
     switchSectionTitle: "Spektr Switch: Troque de RMM em 1 Linha de PowerShell",
     switchSectionSub: "Elimine o atrito manual de migração. O script spektr-switch.ps1 desinstala silenciosamente NinjaOne, Datto, Atera, AnyDesk ou TeamViewer e ativa o Spektr Agent imediatamente, sem reiniciar a máquina e sem interromper o usuário.",
+    btnCopyCmd: "📋 Copiar Comando",
+    switchCheck1: "✓ Remoção silenciosa de agentes antigos",
+    switchCheck2: "✓ Instalação Zero-Reboot",
+    switchCheck3: "✓ Download seguro TLS 1.3",
+    btnDownloadScript: "⬇ Baixar Script (.ps1)",
 
-    // Features Section
-    featSectionLabel: "Funcionalidades",
-    featSectionTitle: "Tudo que seu TI precisa,<br>em uma única plataforma",
-    featSectionSub: "Do inventário à IA preditiva, o Spektr RMM entrega visibilidade total, controle remoto e inteligência proativa.",
-    feat1Title: "Inventário Completo",
-    feat1Desc: "Hardware e software de cada máquina: CPU, RAM com tipo DDR, discos (SSD/HDD/NVMe), GPU, rede, áudio, impressoras e mais de 146 programas instalados.",
-    feat2Title: "Telemetria em Tempo Real",
-    feat2Desc: "CPU, RAM, tráfego de rede e I/O de disco atualizados a cada 60 segundos via WebSocket. Gráficos históricos para análise de tendências.",
-    feat3Title: "IA Preditiva de Falhas",
-    feat3Desc: "Motor autônomo (Claude/Gemini) analisa temperatura, desgaste de disco e padrões de uso para prever falhas antes de acontecerem.",
-    feat4Title: "Controle de USB",
-    feat4Desc: "Bloqueie e desbloqueie portas USB remotamente em qualquer máquina do parque com um clique, via comando WebSocket instantâneo.",
-    feat5Title: "Audit Trail Imutável",
-    feat5Desc: "Toda ação administrativa registrada com hash de integridade SHA-256. Conformidade LGPD garantida com trilha inviolável de auditoria.",
-    feat6Title: "Hash de Hardware",
-    feat6Desc: "Alerta imediato se qualquer componente for trocado sem autorização. BIOS, placa-mãe, CPU, RAM e discos monitorados por fingerprint único.",
-    feat7Title: "Políticas de Automação",
-    feat7Desc: "Crie regras de alerta, bloqueios automáticos e scripts agendados por grupo de máquinas. Motor de execução silenciosa sem intervenção do usuário.",
-    feat8Title: "Multi-tenant para MSPs",
-    feat8Desc: "Gerencie múltiplos clientes de um único painel com ambientes isolados. White-label completo com identidade visual do seu MSP.",
-    feat9Title: "Agente Leve em Go",
-    feat9Desc: "Binário único de menos de 10MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.",
+    // Promo Banner
+    promoTitle: "⚡ OFERTA MSP VELOCITY: SETUP ZERO NO PLANO ANUAL",
+    promoSub: "Isenção total da taxa de implantação de <strong>R$ 4.500</strong> na contratação anual + Garantia Deslocamento Zero de 30 Dias.",
+    promoTag1: "🛡️ 100% de Reembolso em 30 Dias",
+    promoTag2: "🚫 Sem Cobrança de Máquinas Fantasmas",
+    promoTag3: "🇧🇷 100% em Reais com NF-e",
 
     // Plans Section
     plansSectionLabel: "Planos e Preços",
     plansSectionTitle: "Visibilidade. Controle. Inteligência.",
-    plansSectionSub: "Cinco planos com progressão clara de valor. Comece no Starter e escale conforme o seu parque cresce.",
+    plansSectionSub: "Quatro planos corporativos com progressão clara de valor. Comece no Básico e escale conforme o seu parque cresce.",
+    guardTitle: "Garantia Anti-Máquina Fantasma (Smart Billing Guard)",
+    guardText: "Ao contrário de concorrentes que continuam faturando endpoints descartados ou esquecidos, o Spektr RMM possui auditoria autônoma diária: máquinas inativas há mais de 30 dias são arquivadas automaticamente e retiradas da sua fatura. Você só paga pelo que realmente está ativo e gerando valor.",
+    guardBadge: "100% TRANSPARENTE",
+    billingAnnual: "⚡ Faturamento Anual",
+    billingDiscountBadge: "10% OFF + Setup Grátis",
+    billingMonthly: "📅 Faturamento Mensal",
     planPeriod: "/mês",
+    planPeriodAnnual: "/mês no anual",
     planIncluded: "Incluído",
-    planStarterName: "Starter",
-    planStarterTagline: "Plano de entrada para pequenas consultorias e MSPs.",
-    planStarterDevices: "📦 Até 50 máquinas",
     planBasicName: "Básico",
-    planBasicTagline: "Visibilidade completa. O plano de entrada ideal.",
+    planBasicTagline: "Visibilidade completa para parques de até 100 máquinas.",
     planBasicDevices: "📦 Até 100 máquinas",
     planInterName: "Intermediário",
     planInterTagline: "Controle total. O plano que elimina deslocamentos.",
@@ -1663,14 +1858,11 @@ const I18N = {
     ctaExpert: "Falar com especialista",
 
     // Plan Features
-    fStarter1: "Agente instalado em até 50 máquinas",
-    fStarter2: "Inventário completo de hardware e software",
-    fStarter3: "Telemetria em tempo real: CPU, RAM e disco",
-    fStarter4: "Mapa interativo de ativos georreferenciados",
-    fStarter5: "Terminal remoto silencioso em background",
     f1: "Agente instalado em até 100 máquinas",
     f2: "Inventário completo de hardware e software",
-    f3: "Telemetria básica: CPU, RAM e disco",
+    f3: "Telemetria em tempo real: CPU, RAM e disco",
+    fMap: "Mapa interativo de ativos georreferenciados",
+    fTerminal: "Terminal remoto silencioso em background",
     f4: "Dashboard web responsivo com 2FA",
     f5: "Alertas por e-mail (disco crítico, CPU, offline)",
     f6: "Retenção de 30 dias de histórico",
@@ -1758,44 +1950,60 @@ const I18N = {
     speedSectionLabel: "PERFORMANCE BENCHMARK",
     speedSectionTitle: "Native Go Agent (12MB) vs Legacy RMMs (180MB+)",
     speedSectionSub: "While legacy competitors built on .NET and Java slow down user endpoints, Spektr Agent runs whisper-quiet with virtually zero footprint.",
+    speedBadgeSpektr: "⚡ SPEKTR RMM (PURE COMPILED GO)",
+    speedSpektrSub: "Static x64 binary. No external runtimes or heavy injections.",
+    speedBadgeLegacy: "⚠️ LEGACY COMPETITORS (.NET / JAVA)",
+    speedLegacySub: "Bloated agents requiring multiple legacy services and runtimes.",
+    metricRam: "RAM Memory Usage",
+    metricCpu: "Average CPU Usage",
+    metricRuntimes: "Required Runtimes",
+    metricBoot: "Windows Boot Impact",
+    metricUpdate: "Remote Auto-Update",
+    metricSize: "Binary File Size",
+    metricRamSpektr: "12 MB to 16 MB",
+    metricCpuSpektr: "< 0.3% (whisper-quiet)",
+    metricRuntimesSpektr: "Zero (.NET/Java not required)",
+    metricBootSpektr: "300 milliseconds",
+    metricUpdateSpektr: "Instant Zero-Reboot",
+    metricSizeSpektr: "11.1 MB (Single installer)",
+    metricRamLegacy: "180 MB to 350 MB",
+    metricCpuLegacy: "5% to 15% (frequent spikes)",
+    metricRuntimesLegacy: ".NET Framework, Java VM, MSVC++",
+    metricBootLegacy: "15 to 30 seconds",
+    metricUpdateLegacy: "Requires frequent reboots",
+    metricSizeLegacy: "80 MB to 180 MB",
+
     switchSectionLabel: "AUTOMATED MIGRATION",
     switchSectionTitle: "Spektr Switch: Replace Your RMM in 1 Line of PowerShell",
     switchSectionSub: "Zero migration friction. The spektr-switch.ps1 script silently uninstalls NinjaOne, Datto, Atera, AnyDesk, or TeamViewer and deploys Spektr instantly with Zero Reboot.",
+    btnCopyCmd: "📋 Copy Command",
+    switchCheck1: "✓ Silent removal of legacy agents",
+    switchCheck2: "✓ Zero-Reboot deployment",
+    switchCheck3: "✓ Secure TLS 1.3 download",
+    btnDownloadScript: "⬇ Download Script (.ps1)",
 
-    // Features Section
-    featSectionLabel: "Features",
-    featSectionTitle: "Everything your IT needs,<br>in a single platform",
-    featSectionSub: "From inventory to predictive AI, Spektr RMM delivers total visibility, remote control, and proactive intelligence.",
-    feat1Title: "Complete Inventory",
-    feat1Desc: "Hardware & software inventory for each machine: CPU, DDR RAM, disks (SSD/HDD/NVMe), GPU, network, audio, printers, and 140+ installed programs.",
-    feat2Title: "Real-Time Telemetry",
-    feat2Desc: "CPU, RAM, network traffic, and disk I/O refreshed every 60s via WebSocket. Rich historical telemetry charts for trend detection.",
-    feat3Title: "Predictive AI Failure Engine",
-    feat3Desc: "Autonomous engine (Claude/Gemini) analyzes thermals, disk wear, and behavioral patterns to predict hardware failure before incidents occur.",
-    feat4Title: "Remote USB Control",
-    feat4Desc: "Remotely lock and unlock USB mass storage ports across any machine fleet with a single click via instant WebSocket commands.",
-    feat5Title: "Immutable Audit Trail",
-    feat5Desc: "Every administrative action is cryptographically recorded with SHA-256 chain integrity, ensuring complete compliance and legal auditability.",
-    feat6Title: "Hardware Fingerprint Hash",
-    feat6Desc: "Instant security alert if any hardware component is replaced without authorization. BIOS, motherboard, CPU, RAM, and disks monitored.",
-    feat7Title: "Automation Policies",
-    feat7Desc: "Define custom alerting rules, automatic policy locks, and scheduled PowerShell scripts per machine group without user intervention.",
-    feat8Title: "Multi-Tenant for MSPs",
-    feat8Desc: "Manage multiple client organizations from a single pane of glass with isolated data partitions and complete white-label branding.",
-    feat9Title: "Ultra-Lightweight Go Agent",
-    feat9Desc: "Single native binary under 10MB. Zero external runtimes, zero performance drag, built-in store-and-forward offline telemetry queue.",
+    // Promo Banner
+    promoTitle: "⚡ MSP VELOCITY OFFER: ZERO SETUP ON ANNUAL PLAN",
+    promoSub: "Full waiver of the <strong>$880</strong> onboarding fee on annual agreements + 30-Day Zero-Displacement Guarantee.",
+    promoTag1: "🛡️ 100% 30-Day Money-Back Guarantee",
+    promoTag2: "🚫 No Ghost Endpoint Billing",
+    promoTag3: "💼 Transparent Fixed Billing",
 
     // Plans Section
     plansSectionLabel: "Plans & Pricing",
     plansSectionTitle: "Visibility. Control. Intelligence.",
-    plansSectionSub: "Five tiers with transparent value progression. Start with Starter and scale seamlessly as your fleet expands.",
+    plansSectionSub: "Four enterprise tiers with transparent value progression. Start with Basic and scale seamlessly as your fleet expands.",
+    guardTitle: "Anti-Ghost Machine Guarantee (Smart Billing Guard)",
+    guardText: "Unlike competitors who keep billing for discarded or decommissioned endpoints, Spektr RMM runs daily autonomous audits: machines inactive for over 30 days are automatically archived and removed from your invoice. You only pay for what is actually active and delivering value.",
+    guardBadge: "100% TRANSPARENT",
+    billingAnnual: "⚡ Annual Billing",
+    billingDiscountBadge: "10% OFF + Free Setup",
+    billingMonthly: "📅 Monthly Billing",
     planPeriod: "/mo",
+    planPeriodAnnual: "/mo billed annually",
     planIncluded: "Included",
-    planStarterName: "Starter",
-    planStarterTagline: "Entry tier for small MSPs and IT consulting firms.",
-    planStarterDevices: "📦 Up to 50 endpoints",
     planBasicName: "Basic",
-    planBasicTagline: "Complete visibility. The ideal starting point.",
+    planBasicTagline: "Full visibility for fleets of up to 100 devices.",
     planBasicDevices: "📦 Up to 100 endpoints",
     planInterName: "Intermediate",
     planInterTagline: "Total control. Eliminates costly on-site visits.",
@@ -1818,17 +2026,16 @@ const I18N = {
     ctaExpert: "Talk to an expert",
 
     // Plan Features
-    fStarter1: "Agent deployed on up to 50 devices",
-    fStarter2: "Complete hardware & software inventory",
-    fStarter3: "Real-time telemetry: CPU, RAM and disk",
-    fStarter4: "Interactive geolocation asset map",
-    fStarter5: "Silent background remote terminal",
     f1: "Agent deployed on up to 100 devices",
     f2: "Complete hardware & software inventory",
     f3: "Core telemetry: CPU, RAM and disk",
+    fMap: "Interactive geolocation asset map",
+    fTerminal: "Silent background remote terminal",
     f4: "Responsive web dashboard with 2FA",
     f5: "Email alerts (critical disk, CPU, offline)",
     f6: "30-day telemetry history retention",
+    f7: "Monthly health executive report (PDF)",
+    f8: "Email support within 24h",
     f7: "Monthly health executive report (PDF)",
     f8: "Email support within 24h",
     fNoRdp: "Remote access",
@@ -1913,9 +2120,44 @@ const I18N = {
     speedSectionLabel: "BENCHMARK DE RENDIMIENTO",
     speedSectionTitle: "Agente Go Nativo (12MB) vs RMMs Heredados (180MB+)",
     speedSectionSub: "Mientras los agentes competidores basados en .NET y Java ralentizan los equipos de los usuarios, Spektr Agent opera de forma silenciosa e imperceptible.",
+    speedBadgeSpektr: "⚡ SPEKTR RMM (GO PURO COMPILADO)",
+    speedSpektrSub: "Compilado estático x64. Sin runtimes externos ni inyecciones pesadas.",
+    speedBadgeLegacy: "⚠️ COMPETIDORES HEREDADOS (.NET / JAVA)",
+    speedLegacySub: "Agentes pesados basados en múltiples servicios y runtimes heredados.",
+    metricRam: "Consumo de Memoria RAM",
+    metricCpu: "Uso Medio de CPU",
+    metricRuntimes: "Runtimes Requeridos",
+    metricBoot: "Impacto en el Boot de Windows",
+    metricUpdate: "Actualización Remota",
+    metricSize: "Tamaño del Binario",
+    metricRamSpektr: "12 MB a 16 MB",
+    metricCpuSpektr: "< 0.3% (imperceptible)",
+    metricRuntimesSpektr: "Cero (.NET/Java no requeridos)",
+    metricBootSpektr: "300 milisegundos",
+    metricUpdateSpektr: "Instantánea sin Reinicio",
+    metricSizeSpektr: "11.1 MB (Instalador único)",
+    metricRamLegacy: "180 MB a 350 MB",
+    metricCpuLegacy: "5% a 15% (picos frecuentes)",
+    metricRuntimesLegacy: ".NET Framework, Java VM, MSVC++",
+    metricBootLegacy: "15 a 30 segundos",
+    metricUpdateLegacy: "Requiere reinicios frecuentes",
+    metricSizeLegacy: "80 MB a 180 MB",
+
     switchSectionLabel: "MIGRACIÓN AUTOMATIZADA",
     switchSectionTitle: "Spektr Switch: Cambie de RMM en 1 Línea de PowerShell",
     switchSectionSub: "Cero fricción de migración. El script spektr-switch.ps1 desinstala de forma silenciosa NinjaOne, Datto, Atera, AnyDesk o TeamViewer y despliega Spektr de inmediato sin reinicio.",
+    btnCopyCmd: "📋 Copiar Comando",
+    switchCheck1: "✓ Desinstalación silenciosa de agentes antiguos",
+    switchCheck2: "✓ Instalación Zero-Reboot",
+    switchCheck3: "✓ Descarga segura TLS 1.3",
+    btnDownloadScript: "⬇ Descargar Script (.ps1)",
+
+    // Promo Banner
+    promoTitle: "⚡ OFERTA MSP VELOCITY: SETUP CERO EN PLAN ANUAL",
+    promoSub: "Exención total de la tarifa de setup de <strong>€820</strong> en plan anual + Garantía Desplazamiento Cero de 30 Días.",
+    promoTag1: "🛡️ 100% Reembolso en 30 Días",
+    promoTag2: "🚫 Sin Cobro de Máquinas Fantasmas",
+    promoTag3: "💶 Facturación Transparente",
 
     // Features Section
     featSectionLabel: "Funcionalidades",
@@ -1943,14 +2185,18 @@ const I18N = {
     // Plans Section
     plansSectionLabel: "Planes y Precios",
     plansSectionTitle: "Visibilidad. Control. Inteligencia.",
-    plansSectionSub: "Cinco planes con clara progresión de valor. Comience con Starter y escale según crezca su parque de equipos.",
+    plansSectionSub: "Cuatro planes corporativos con clara progresión de valor. Comience con Básico y escale según crezca su parque de equipos.",
+    guardTitle: "Garantía Anti-Máquina Fantasma (Smart Billing Guard)",
+    guardText: "A diferencia de la competencia que sigue facturando equipos descartados o en desuso, Spektr RMM cuenta con auditoría autónoma diaria: las máquinas inactivas por más de 30 días se archivan automáticamente y se retiran de su factura. Solo paga por lo que realmente está activo.",
+    guardBadge: "100% TRANSPARENTE",
+    billingAnnual: "⚡ Facturación Anual",
+    billingDiscountBadge: "10% OFF + Setup Gratis",
+    billingMonthly: "📅 Facturación Mensual",
     planPeriod: "/mes",
+    planPeriodAnnual: "/mes facturado anual",
     planIncluded: "Incluido",
-    planStarterName: "Starter",
-    planStarterTagline: "Plan de entrada para consultorías y pequeños MSPs.",
-    planStarterDevices: "📦 Hasta 50 equipos",
     planBasicName: "Básico",
-    planBasicTagline: "Visibilidad completa. El plan de entrada ideal.",
+    planBasicTagline: "Visibilidad completa para parques de hasta 100 máquinas.",
     planBasicDevices: "📦 Hasta 100 máquinas",
     planInterName: "Intermedio",
     planInterTagline: "Control total. Elimina desplazamientos físicos.",
@@ -1973,14 +2219,11 @@ const I18N = {
     ctaExpert: "Hablar con especialista",
 
     // Plan Features
-    fStarter1: "Agente instalado en hasta 50 equipos",
-    fStarter2: "Inventario exhaustivo de hardware y software",
-    fStarter3: "Telemetría en tiempo real: CPU, RAM y disco",
-    fStarter4: "Mapa interactivo de activos georreferenciados",
-    fStarter5: "Terminal remoto silencioso en background",
     f1: "Agente instalado en hasta 100 equipos",
     f2: "Inventario exhaustivo de hardware y software",
-    f3: "Telemetría básica: CPU, RAM y disco",
+    f3: "Telemetría en tiempo real: CPU, RAM y disco",
+    fMap: "Mapa interactivo de activos georreferenciados",
+    fTerminal: "Terminal remoto silencioso en background",
     f4: "Panel web responsive con autenticación 2FA",
     f5: "Alertas por email (disco crítico, CPU, offline)",
     f6: "Retención histórica de 30 días",
@@ -2043,50 +2286,140 @@ const I18N = {
   }
 };
 
-// ── 3. CURRENCIES: BRL (R$), USD ($) E ESPANHA EM EURO (€) ──────────────────
-const CURRENCIES = {
+// ── 3. PRICING & FATURAMENTO ANUAL VS MENSAL (COM ISENÇÃO TOTAL DE SETUP NO ANUAL) ──
+let currentBillingCycle = 'annual';
+let currentCurrency = 'BRL';
+
+const PRICING_DATA = {
   BRL: {
     symbol: "R$",
-    starter: { price: "R$790", setup: "Setup Zero no Anual" },
-    basic: { price: "R$1.200", setup: "Setup Zero no Anual" },
-    intermediate: { price: "R$2.400", setup: "Setup Zero no Anual" },
-    premium: { price: "R$4.200", setup: "Setup Zero no Anual" },
+    annual: {
+      basic: { price: "R$1.080", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      intermediate: { price: "R$2.160", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      premium: { price: "R$3.780", setup: "⚡ Setup ZERO (Isenção Total)", period: "/mês no anual" },
+      enterprise: { price: "Sob consulta", setup: "Setup sob consulta", period: "" },
+      hint: "Economize 10% em todas as mensalidades e ganhe <strong>isenção total da taxa de setup</strong> contratando o plano anual."
+    },
+    monthly: {
+      basic: { price: "R$1.200", setup: "+ R$ 2.500 setup único", period: "/mês" },
+      intermediate: { price: "R$2.400", setup: "+ R$ 4.500 setup único", period: "/mês" },
+      premium: { price: "R$4.200", setup: "+ R$ 7.000 setup único", period: "/mês" },
+      enterprise: { price: "Sob consulta", setup: "Setup sob consulta", period: "" },
+      hint: "No faturamento mensal tradicional, a taxa de setup de implantação é cobrada na ativação."
+    }
   },
   USD: {
     symbol: "$",
-    starter: { price: "$150", setup: "Free Setup on Annual" },
-    basic: { price: "$240", setup: "Free Setup on Annual" },
-    intermediate: { price: "$480", setup: "Free Setup on Annual" },
-    premium: { price: "$840", setup: "Free Setup on Annual" },
+    annual: {
+      basic: { price: "$216", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      intermediate: { price: "$432", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      premium: { price: "$756", setup: "⚡ ZERO Setup Fee (Free)", period: "/mo billed annually" },
+      enterprise: { price: "Custom Quote", setup: "Setup upon request", period: "" },
+      hint: "Save 10% on monthly subscriptions and enjoy <strong>full setup fee waiver</strong> with annual billing."
+    },
+    monthly: {
+      basic: { price: "$240", setup: "+ $480 one-time setup", period: "/mo" },
+      intermediate: { price: "$480", setup: "+ $880 one-time setup", period: "/mo" },
+      premium: { price: "$840", setup: "+ $1,350 one-time setup", period: "/mo" },
+      enterprise: { price: "Custom Quote", setup: "Setup upon request", period: "" },
+      hint: "On standard monthly billing, a one-time onboarding and setup fee applies upon activation."
+    }
   },
   EUR: {
     symbol: "€",
-    starter: { price: "€140", setup: "Setup Gratis en Anual" },
-    basic: { price: "€220", setup: "Setup Gratis en Anual" },
-    intermediate: { price: "€440", setup: "Setup Gratis en Anual" },
-    premium: { price: "€780", setup: "Setup Gratis en Anual" },
+    annual: {
+      basic: { price: "€198", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      intermediate: { price: "€396", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      premium: { price: "€702", setup: "⚡ Setup GRATIS (Exención Total)", period: "/mes facturado anual" },
+      enterprise: { price: "Bajo consulta", setup: "Setup bajo consulta", period: "" },
+      hint: "Ahorre un 10% en todas las mensualidades y obtenga <strong>exención total de la tarifa de setup</strong> con el plan anual."
+    },
+    monthly: {
+      basic: { price: "€220", setup: "+ €450 setup único", period: "/mes" },
+      intermediate: { price: "€440", setup: "+ €820 setup único", period: "/mes" },
+      premium: { price: "€780", setup: "+ €1.280 setup único", period: "/mes" },
+      enterprise: { price: "Bajo consulta", setup: "Setup bajo consulta", period: "" },
+      hint: "En facturación mensual estándar, se aplica una tarifa única de implementación y setup al inicio."
+    }
   }
 };
 
-function applyCurrency(curr) {
-  const c = CURRENCIES[curr] || CURRENCIES.BRL;
-  const pSt = document.getElementById('price-starter');
-  const sSt = document.getElementById('setup-starter');
+function renderPricing() {
+  const currData = PRICING_DATA[currentCurrency] || PRICING_DATA.BRL;
+  const planData = currData[currentBillingCycle] || currData.annual;
+
   const pB = document.getElementById('price-basic');
   const sB = document.getElementById('setup-basic');
+  const perB = document.getElementById('period-basic');
+
   const pI = document.getElementById('price-intermediate');
   const sI = document.getElementById('setup-intermediate');
+  const perI = document.getElementById('period-intermediate');
+
   const pP = document.getElementById('price-premium');
   const sP = document.getElementById('setup-premium');
+  const perP = document.getElementById('period-premium');
 
-  if (pSt) pSt.innerText = c.starter.price;
-  if (sSt) sSt.innerText = c.starter.setup;
-  if (pB) pB.innerText = c.basic.price;
-  if (sB) sB.innerText = c.basic.setup;
-  if (pI) pI.innerText = c.intermediate.price;
-  if (sI) sI.innerText = c.intermediate.setup;
-  if (pP) pP.innerText = c.premium.price;
-  if (sP) sP.innerText = c.premium.setup;
+  const pE = document.getElementById('price-enterprise');
+  const sE = document.getElementById('setup-enterprise');
+
+  const hintEl = document.getElementById('billing-hint');
+
+  if (pB) pB.innerText = planData.basic.price;
+  if (sB) {
+    sB.innerHTML = planData.basic.setup;
+    if (currentBillingCycle === 'annual') sB.classList.add('zero');
+    else sB.classList.remove('zero');
+  }
+  if (perB) perB.innerText = planData.basic.period;
+
+  if (pI) pI.innerText = planData.intermediate.price;
+  if (sI) {
+    sI.innerHTML = planData.intermediate.setup;
+    if (currentBillingCycle === 'annual') sI.classList.add('zero');
+    else sI.classList.remove('zero');
+  }
+  if (perI) perI.innerText = planData.intermediate.period;
+
+  if (pP) pP.innerText = planData.premium.price;
+  if (sP) {
+    sP.innerHTML = planData.premium.setup;
+    if (currentBillingCycle === 'annual') sP.classList.add('zero');
+    else sP.classList.remove('zero');
+  }
+  if (perP) perP.innerText = planData.premium.period;
+
+  if (pE && planData.enterprise) pE.innerText = planData.enterprise.price;
+  if (sE && planData.enterprise) sE.innerText = planData.enterprise.setup;
+
+  if (hintEl) hintEl.innerHTML = planData.hint;
+}
+
+function setBillingCycle(cycle) {
+  currentBillingCycle = cycle;
+  const btnAnnual = document.getElementById('btn-billing-annual');
+  const btnMonthly = document.getElementById('btn-billing-monthly');
+
+  if (btnAnnual && btnMonthly) {
+    if (cycle === 'annual') {
+      btnAnnual.classList.add('active');
+      btnAnnual.setAttribute('aria-checked', 'true');
+      btnMonthly.classList.remove('active');
+      btnMonthly.setAttribute('aria-checked', 'false');
+    } else {
+      btnMonthly.classList.add('active');
+      btnMonthly.setAttribute('aria-checked', 'true');
+      btnAnnual.classList.remove('active');
+      btnAnnual.setAttribute('aria-checked', 'false');
+    }
+  }
+
+  renderPricing();
+}
+
+function applyCurrency(curr) {
+  currentCurrency = curr;
+  renderPricing();
 }
 
 function applyLanguage(lang) {
