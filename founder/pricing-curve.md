@@ -13,4 +13,4 @@
 
 Median answers: too cheap $926.00, a bargain $1582.00, getting expensive $3053.00, too expensive $4603.00.
 
-Your current price, $2400.00, is **inside** the acceptable range.
+Your current price, $2160.00, is **inside** the acceptable range.

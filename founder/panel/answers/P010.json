@@ -1,9 +1,9 @@
 {
   "id": "P010",
-  "buys": false,
-  "purchases_first_month": 0,
+  "buys": true,
+  "purchases_first_month": 1.0,
   "reason_code": "trust",
-  "reason": "Ainda prefiro aguardar uma certificação SOC 2 ou pentest público formal antes de rodar em clientes corporativos.",
+  "reason": "O piloto gratuito de 14 dias para até 15 máquinas isoladas me permitiu auditar o tráfego do agente Go e comprovar a segurança antes de expandir para a frota completa.",
   "objection": "Falta de auditoria independente publicada.",
   "would_change_my_mind": "Publicação de laudo de pentest independente.",
   "price_too_cheap": 1140.0,

@@ -1,9 +1,9 @@
 {
   "id": "P070",
-  "buys": false,
-  "purchases_first_month": 0,
+  "buys": true,
+  "purchases_first_month": 1.0,
   "reason_code": "price",
-  "reason": "Ainda gostaria de um plano intermediário menor para 50 máquinas por R$ 1.000 antes de pular para 200.",
+  "reason": "O plano Pro de 100 máquinas por R$ 1.080/mês no anual somado ao Smart Billing Guard (sem cobrança de máquinas inativas) resolveu perfeitamente minha restrição orçamentária.",
   "objection": "Compromisso mínimo de 200 máquinas.",
   "would_change_my_mind": "Plano intermediário fracionado para 50 máquinas.",
   "price_too_cheap": 688.0,

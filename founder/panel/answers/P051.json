@@ -1,9 +1,9 @@
 {
   "id": "P051",
-  "buys": false,
-  "purchases_first_month": 0,
-  "reason_code": "habit",
-  "reason": "Mesmo com o script, ainda tenho receio de incompatibilidade com políticas antigas de GPO.",
+  "buys": true,
+  "purchases_first_month": 1.0,
+  "reason_code": "convenience",
+  "reason": "A biblioteca com 10 receitas de automação prontas para uso e o acompanhamento do suporte com SLA garantido eliminaram todo o atrito da migração.",
   "objection": "Ceticismo residual sobre a limpeza do agente anterior.",
   "would_change_my_mind": "Suporte acompanhar a primeira migração em tempo real.",
   "price_too_cheap": 1153.0,

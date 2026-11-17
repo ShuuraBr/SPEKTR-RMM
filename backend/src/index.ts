@@ -304,6 +304,8 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines MODIFY COLUMN os_arch VARCHAR(50) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN cpu_model VARCHAR(200) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN ram_total_mb BIGINT NULL").catch(() => {});
+  await db.execute("ALTER TABLE machines MODIFY COLUMN status ENUM('online','offline','warning','maintenance','inactive','archived') NOT NULL DEFAULT 'offline'").catch(() => {});
+  await db.execute("CREATE INDEX idx_tel_recorded_at ON telemetry (recorded_at)").catch(() => {});
 
   // 4. Seeds não-destrutivos iniciais
   await db.execute(`
@@ -427,7 +429,9 @@ async function main() {
         socket.close(1008, 'Client inactive');
         return;
       }
-    } else if (apiKey !== 'dev-key-123') {
+    } else if (process.env.NODE_ENV !== 'production' && apiKey === 'dev-key-123') {
+      clientId = 'default';
+    } else {
       socket.close(1008, 'Invalid API key');
       return;
     }

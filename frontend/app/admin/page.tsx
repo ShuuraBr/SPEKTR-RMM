@@ -8,6 +8,7 @@ import {
   TrendingUp, Monitor, AlertTriangle, CheckCircle2,
   Building2, Key, UserPlus, DollarSign, Calendar,
   Wifi, WifiOff, Pencil, Trash2, ArrowLeft,
+  Terminal, Zap, FileCode,
 } from 'lucide-react';
 import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -515,6 +516,12 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                     Comando: <span className="font-mono text-gray-500">spektr-agent.exe --install --key={k.key_value} --server=http://IP:3001</span>
                     <CopyBtn text={`spektr-agent.exe --install --key=${k.key_value} --server=http://SEU_IP:3001`}/>
                   </p>
+                  <div className="text-[11px] text-gray-500 mt-1.5 flex items-center justify-between pt-1.5 border-t border-gray-800/80">
+                    <span className="flex items-center gap-1 text-amber-400">
+                      <Zap size={11}/> Spektr Switch (Migração de RMM):
+                    </span>
+                    <CopyBtn text={`powershell -ExecutionPolicy Bypass -Command "$t='${k.key_value}'; irm https://spektr.objetivaatacadista.com.br/download/spektr-switch.ps1 -OutFile $env:TEMP\\switch.ps1; & $env:TEMP\\switch.ps1 -TenantToken $t"`}/>
+                  </div>
                 </div>
               ))}
               {(data.keys ?? []).length === 0 && <p className="text-sm text-gray-600 text-center py-4">Nenhuma chave.</p>}
@@ -818,6 +825,45 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
                   </p>
                 </div>
               </div>
+
+              {/* Spektr Switch: Migração Automática de Outros RMMs */}
+              {selectedKey && (
+                <div className="bg-gradient-to-br from-amber-500/10 via-gray-900 to-gray-900 border border-amber-500/30 rounded-xl p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                      <Zap size={14} className="text-amber-400" />
+                      Spektr Switch — Migração Zero-Reboot (1 Clique)
+                    </p>
+                    <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded-full font-medium">
+                      Multi-RMM
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-gray-400 leading-relaxed">
+                    Desinstala silenciosamente <strong>NinjaOne, Datto RMM, Atera, AnyDesk e TeamViewer</strong> e instala o Spektr nesta organização sem reiniciar o Windows.
+                  </p>
+                  <div>
+                    <p className="text-[11px] text-gray-500 mb-1 flex items-center gap-1">
+                      <Terminal size={11} /> Comando PowerShell (Copiar & Colar):
+                    </p>
+                    <div className="flex items-center gap-2 bg-black/60 border border-gray-800 rounded-lg px-2.5 py-1.5">
+                      <span className="flex-1 text-[11px] font-mono text-emerald-400 truncate">
+                        {`powershell -ExecutionPolicy Bypass -Command "$t='${selectedKey.key_value}'; irm https://spektr.objetivaatacadista.com.br/download/spektr-switch.ps1 -OutFile $env:TEMP\\switch.ps1; & $env:TEMP\\switch.ps1 -TenantToken $t"`}
+                      </span>
+                      <CopyBtn text={`powershell -ExecutionPolicy Bypass -Command "$t='${selectedKey.key_value}'; irm https://spektr.objetivaatacadista.com.br/download/spektr-switch.ps1 -OutFile $env:TEMP\\switch.ps1; & $env:TEMP\\switch.ps1 -TenantToken $t"`} />
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-1 text-[11px] text-gray-500">
+                    <span>✓ Compatível com GPO e AD</span>
+                    <a
+                      href="/download/spektr-switch.ps1"
+                      download="spektr-switch.ps1"
+                      className="text-amber-400 hover:underline flex items-center gap-1"
+                    >
+                      <Download size={11} /> Baixar script (.ps1)
+                    </a>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </div>

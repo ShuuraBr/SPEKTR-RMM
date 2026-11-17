@@ -89,7 +89,7 @@ CREATE TABLE IF NOT EXISTS machines (
   isp               VARCHAR(255) NULL,
   volumes           LONGTEXT     NULL,
   license           LONGTEXT     NULL,
-  status            ENUM('online','offline','warning','maintenance','inactive') NOT NULL DEFAULT 'offline',
+  status            ENUM('online','offline','warning','maintenance','inactive','archived') NOT NULL DEFAULT 'offline',
   uptime_hours      INT UNSIGNED NULL,
   created_at        DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   updated_at        DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -272,6 +272,7 @@ CREATE TABLE IF NOT EXISTS telemetry (
   recorded_at       DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (id),
   INDEX idx_tel_machine_time (machine_id, recorded_at),
+  INDEX idx_tel_recorded_at (recorded_at),
   INDEX idx_tel_temp (cpu_temp_c),
   INDEX idx_tel_ram (ram_usage_pct)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
