@@ -888,6 +888,7 @@ export default function AdminPage() {
   const [filterPlan, setFilterPlan] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [showNew, setShowNew] = useState(false);
   const [selectedClient, setSelectedClient] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
@@ -901,15 +902,40 @@ export default function AdminPage() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const [d, c, p] = await Promise.all([
+      const [dashRes, clientsRes, plansRes] = await Promise.allSettled([
         apiFetch<any>('/api/admin/dashboard'),
         apiFetch<any[]>('/api/admin/clients'),
         apiFetch<any[]>('/api/admin/plans'),
       ]);
-      setDash(d); setClients(c); setPlans(p);
+
+      if (dashRes.status === 'fulfilled' && dashRes.value) {
+        setDash(dashRes.value);
+      } else {
+        console.error('Falha ao carregar dashboard admin:', dashRes.status === 'rejected' ? dashRes.reason : 'Vazio');
+      }
+
+      if (clientsRes.status === 'fulfilled') {
+        setClients(clientsRes.value || []);
+      } else {
+        console.error('Falha ao carregar clientes:', clientsRes.status === 'rejected' ? clientsRes.reason : 'Vazio');
+      }
+
+      if (plansRes.status === 'fulfilled') {
+        setPlans(plansRes.value || []);
+      } else {
+        console.error('Falha ao carregar planos:', plansRes.status === 'rejected' ? plansRes.reason : 'Vazio');
+      }
+
+      if (dashRes.status === 'rejected' && clientsRes.status === 'rejected') {
+        const errMsg = (dashRes as PromiseRejectedResult).reason?.message || 'Falha de comunicação com a API / Banco de dados.';
+        setLoadError(errMsg);
+        if (errMsg.includes('401') || errMsg.includes('403')) router.push('/login');
+      }
     } catch (e: any) {
-      console.error(e);
+      console.error('Erro ao carregar dados admin:', e);
+      setLoadError(e?.message || 'Erro de conexão com a API.');
       if (e.message?.includes('401') || e.message?.includes('403')) router.push('/login');
     }
     setLoading(false);
@@ -1014,17 +1040,51 @@ const filtered = clients.filter((c: any) => {
 
         {/* Content */}
         <main className="flex-1 overflow-y-auto">
-          {loading && <div className="flex items-center justify-center h-48 text-gray-600 text-sm">Carregando…</div>}
+          {loading && (
+            <div className="flex flex-col items-center justify-center h-64 text-gray-500 gap-3">
+              <RefreshCw size={24} className="animate-spin text-amber-400" />
+              <span className="text-sm">Carregando métricas e dados do sistema…</span>
+            </div>
+          )}
+
+          {!loading && loadError && (
+            <div className="p-6 m-6 bg-red-500/10 border border-red-500/30 rounded-2xl flex items-start gap-4">
+              <AlertTriangle size={24} className="text-red-400 flex-shrink-0 mt-0.5" />
+              <div className="space-y-1 flex-1">
+                <p className="text-sm font-bold text-white">Falha na sincronização com o banco de dados / API</p>
+                <p className="text-xs text-gray-400 leading-relaxed">
+                  Não foi possível obter resposta completa do backend ({API}). Verifique se a aplicação Node.js do backend está em execução no painel da Hostinger e se as credenciais do MySQL estão corretas.
+                </p>
+                <p className="text-[11px] font-mono text-red-400 pt-1">Detalhe técnico: {loadError}</p>
+                <div className="pt-2">
+                  <button
+                    onClick={() => loadAll()}
+                    className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-black text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
+                  >
+                    <RefreshCw size={13} /> Tentar Reconectar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* ── DASHBOARD ── */}
-          {!loading && tab === 'dashboard' && dash && (
+          {!loading && tab === 'dashboard' && (
             <div className="p-6 space-y-6">
-              <h1 className="text-xl font-bold text-white">Dashboard</h1>
+              <div className="flex items-center justify-between">
+                <h1 className="text-xl font-bold text-white">Dashboard SuperAdmin</h1>
+                <button
+                  onClick={() => loadAll()}
+                  className="px-3 py-1 bg-gray-900 border border-gray-800 hover:border-gray-700 text-xs text-gray-400 hover:text-white rounded-lg flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw size={12} /> Atualizar Dados
+                </button>
+              </div>
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                <KpiCard icon={Building2}   label="Total Clientes"   value={dash.clients?.total ?? 0}         sub={`${dash.clients?.active ?? 0} ativos`} color="amber"/>
-                <KpiCard icon={Monitor}     label="Máquinas"         value={dash.machines?.total ?? 0}        sub={`${dash.machines?.online ?? 0} online`} color="sky"/>
-                <KpiCard icon={TrendingUp}  label="MRR"              value={`R$ ${fmt(dash.revenue?.mrr ?? 0)}`} color="emerald"/>
-                <KpiCard icon={AlertTriangle} label="Inadimplentes"  value={dash.overdue?.count ?? 0}         color="red"/>
+                <KpiCard icon={Building2}   label="Total Clientes"   value={dash?.clients?.total ?? clients?.length ?? 0} sub={`${dash?.clients?.active ?? clients?.filter((c: any) => c.is_active)?.length ?? 0} ativos`} color="amber"/>
+                <KpiCard icon={Monitor}     label="Máquinas"         value={dash?.machines?.total ?? 0}        sub={`${dash?.machines?.online ?? 0} online`} color="sky"/>
+                <KpiCard icon={TrendingUp}  label="MRR"              value={`R$ ${fmt(dash?.revenue?.mrr ?? 0)}`} color="emerald"/>
+                <KpiCard icon={AlertTriangle} label="Inadimplentes"  value={dash?.overdue?.count ?? 0}         color="red"/>
               </div>
               <div>
                 <h2 className="text-sm font-semibold text-gray-400 mb-3">Clientes recentes</h2>
@@ -1036,11 +1096,11 @@ const filtered = clients.filter((c: any) => {
                       ))}
                     </tr></thead>
                     <tbody>
-                      {(dash.recent_clients ?? []).map((c: any) => (
+                      {(dash?.recent_clients ?? clients?.slice(0, 6) ?? []).map((c: any) => (
                         <tr key={c.id} onClick={() => setSelectedClient(c.id)}
                           className="border-b border-gray-800/50 hover:bg-gray-800/50 cursor-pointer transition-colors">
                           <td className="px-4 py-3 text-sm text-gray-200">{c?.name ?? '—'}</td>
-                          <td className="px-4 py-3 text-sm text-gray-400">{c.email}</td>
+                          <td className="px-4 py-3 text-sm text-gray-400">{c.contact_email || c.email || '—'}</td>
                           <td className="px-4 py-3"><Badge plan={c.plan}/></td>
                           <td className="px-4 py-3 text-sm text-amber-400">R$ {fmt(c.monthly_value)}</td>
                           <td className="px-4 py-3">
@@ -1050,6 +1110,13 @@ const filtered = clients.filter((c: any) => {
                           </td>
                         </tr>
                       ))}
+                      {(dash?.recent_clients ?? clients ?? []).length === 0 && (
+                        <tr>
+                          <td colSpan={5} className="px-4 py-6 text-center text-xs text-gray-500">
+                            Nenhum cliente cadastrado no momento.
+                          </td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>

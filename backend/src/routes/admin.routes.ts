@@ -27,26 +27,67 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // SUPER ADMIN — Dashboard Metrics
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/dashboard', { preHandler: requireSuperAdmin }, async () => {
-    const [[clients]] = await db.execute(`
-      SELECT COUNT(*) as total, SUM(is_active=1) as active, SUM(is_active=0) as inactive
-      FROM clients
-    `) as any;
-    const [[machines]] = await db.execute(`
-      SELECT COUNT(*) as total, SUM(status='online') as online
-      FROM machines WHERE deleted_at IS NULL
-    `) as any;
-    const [[revenue]] = await db.execute(`
-      SELECT COALESCE(SUM(monthly_value), 0) as mrr
-      FROM clients WHERE is_active=1
-    `) as any;
-    const [[overdue]] = await db.execute(`
-      SELECT COUNT(DISTINCT client_id) as count
-      FROM client_payments WHERE status='overdue'
-    `) as any;
-    const [recent] = await db.execute(`
-      SELECT id, name, contact_email as email, is_active, plan, monthly_value, created_at
-      FROM clients ORDER BY created_at DESC LIMIT 6
-    `) as any;
+    let clients = { total: 0, active: 0, inactive: 0 };
+    try {
+      const [[res]] = await db.execute(`
+        SELECT COUNT(*) as total, SUM(is_active=1) as active, SUM(is_active=0) as inactive
+        FROM clients
+      `) as any;
+      if (res) clients = res;
+    } catch (_) {}
+
+    let machines = { total: 0, online: 0 };
+    try {
+      const [[res]] = await db.execute(`
+        SELECT COUNT(*) as total, SUM(status='online') as online
+        FROM machines WHERE deleted_at IS NULL
+      `) as any;
+      if (res) machines = res;
+    } catch {
+      try {
+        const [[res]] = await db.execute(`
+          SELECT COUNT(*) as total, SUM(status='online') as online
+          FROM machines
+        `) as any;
+        if (res) machines = res;
+      } catch (_) {}
+    }
+
+    let revenue = { mrr: 0 };
+    try {
+      const [[res]] = await db.execute(`
+        SELECT COALESCE(SUM(monthly_value), 0) as mrr
+        FROM clients WHERE is_active=1
+      `) as any;
+      if (res) revenue = res;
+    } catch (_) {}
+
+    let overdue = { count: 0 };
+    try {
+      const [[res]] = await db.execute(`
+        SELECT COUNT(DISTINCT client_id) as count
+        FROM client_payments WHERE status='overdue'
+      `) as any;
+      if (res) overdue = res;
+    } catch (_) {}
+
+    let recent: any[] = [];
+    try {
+      const [res] = await db.execute(`
+        SELECT id, name, contact_email as email, is_active, plan, monthly_value, created_at
+        FROM clients ORDER BY created_at DESC LIMIT 6
+      `) as any;
+      if (res) recent = res;
+    } catch {
+      try {
+        const [res] = await db.execute(`
+          SELECT id, name, contact_email as email, is_active, plan, created_at
+          FROM clients ORDER BY created_at DESC LIMIT 6
+        `) as any;
+        if (res) recent = res;
+      } catch (_) {}
+    }
+
     return { clients, machines, revenue, overdue, recent_clients: recent };
   });
 
@@ -54,19 +95,37 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // SUPER ADMIN — Clientes
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/clients', { preHandler: requireSuperAdmin }, async () => {
-    const [rows] = await db.execute(`
-      SELECT
-        c.id, c.name, c.contact_email, c.contact_phone, c.cnpj,
-        c.plan, c.is_active, c.monthly_value, c.payment_day, c.payment_method,
-        c.contract_start, c.contract_end, c.responsible_name, c.responsible_phone,
-        c.notes, c.created_at,
-        (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.deleted_at IS NULL)             AS machines_count,
-        (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online' AND m.deleted_at IS NULL) AS machines_online,
-        (SELECT COUNT(*) FROM client_payments cp WHERE cp.client_id=c.id AND cp.status='overdue')      AS payments_overdue
-      FROM clients c
-      ORDER BY c.is_active DESC, c.name ASC
-    `) as any;
-    return rows;
+    try {
+      const [rows] = await db.execute(`
+        SELECT
+          c.id, c.name, c.contact_email, c.contact_phone, c.cnpj,
+          c.plan, c.is_active, c.monthly_value, c.payment_day, c.payment_method,
+          c.contract_start, c.contract_end, c.responsible_name, c.responsible_phone,
+          c.notes, c.created_at,
+          (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.deleted_at IS NULL)             AS machines_count,
+          (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online' AND m.deleted_at IS NULL) AS machines_online,
+          (SELECT COUNT(*) FROM client_payments cp WHERE cp.client_id=c.id AND cp.status='overdue')      AS payments_overdue
+        FROM clients c
+        ORDER BY c.is_active DESC, c.name ASC
+      `) as any;
+      return rows;
+    } catch (_) {
+      try {
+        const [rows] = await db.execute(`
+          SELECT
+            c.id, c.name, c.contact_email, c.contact_phone, c.cnpj,
+            c.plan, c.is_active, c.created_at,
+            (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id)             AS machines_count,
+            (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online') AS machines_online,
+            0 AS payments_overdue
+          FROM clients c
+          ORDER BY c.is_active DESC, c.name ASC
+        `) as any;
+        return rows;
+      } catch {
+        return [];
+      }
+    }
   });
 
   app.get('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {

@@ -43,22 +43,48 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.get('/api/machines', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
-    const [rows] = await db.execute(`
-      SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
-      FROM machines WHERE deleted_at IS NULL AND status!='inactive' ${cid ? 'AND client_id=?' : ''}
-      ORDER BY last_seen DESC
-    `, cid ? [cid] : []);
-    return rows;
+    try {
+      const [rows] = await db.execute(`
+        SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
+        FROM machines WHERE deleted_at IS NULL AND status!='inactive' ${cid ? 'AND client_id=?' : ''}
+        ORDER BY last_seen DESC
+      `, cid ? [cid] : []);
+      return rows;
+    } catch (_) {
+      try {
+        const [rows] = await db.execute(`
+          SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
+          FROM machines WHERE status!='inactive' ${cid ? 'AND client_id=?' : ''}
+          ORDER BY last_seen DESC
+        `, cid ? [cid] : []);
+        return rows;
+      } catch {
+        return [];
+      }
+    }
   });
 
   app.get('/api/machines/inactive', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
-    const [rows] = await db.execute(`
-      SELECT id,hostname,os_name,cpu_model,ram_total_mb,status,last_seen,deleted_at,created_at
-      FROM machines WHERE (status='inactive' OR deleted_at IS NOT NULL) ${cid ? 'AND client_id=?' : ''}
-      ORDER BY updated_at DESC
-    `, cid ? [cid] : []);
-    return rows;
+    try {
+      const [rows] = await db.execute(`
+        SELECT id,hostname,os_name,cpu_model,ram_total_mb,status,last_seen,deleted_at,created_at
+        FROM machines WHERE (status='inactive' OR deleted_at IS NOT NULL) ${cid ? 'AND client_id=?' : ''}
+        ORDER BY updated_at DESC
+      `, cid ? [cid] : []);
+      return rows;
+    } catch (_) {
+      try {
+        const [rows] = await db.execute(`
+          SELECT id,hostname,os_name,cpu_model,ram_total_mb,status,last_seen,created_at
+          FROM machines WHERE status='inactive' ${cid ? 'AND client_id=?' : ''}
+          ORDER BY updated_at DESC
+        `, cid ? [cid] : []);
+        return rows;
+      } catch {
+        return [];
+      }
+    }
   });
 
   app.get('/api/machines/locations', { preHandler: requireAuth }, async (req: any) => {

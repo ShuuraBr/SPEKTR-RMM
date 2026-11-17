@@ -276,6 +276,17 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machine_group_members CONVERT TO CHARACTER SET utf8mb4").catch(() => {});
 
   // 3. Garantir colunas adicionais
+  await db.execute("ALTER TABLE machines ADD COLUMN deleted_at DATETIME(6) NULL").catch(() => {});
+  await db.execute("ALTER TABLE users ADD COLUMN deleted_at DATETIME(6) NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN deleted_at DATETIME(6) NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN monthly_value DECIMAL(10,2) NULL DEFAULT 0").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN payment_day TINYINT UNSIGNED NULL DEFAULT 10").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN payment_method VARCHAR(30) NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN contract_start DATE NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN contract_end DATE NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN responsible_name VARCHAR(255) NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN responsible_phone VARCHAR(20) NULL").catch(() => {});
+  await db.execute("ALTER TABLE clients ADD COLUMN notes TEXT NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN agent_update_target VARCHAR(20) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN agent_version VARCHAR(20) NULL").catch(() => {});
