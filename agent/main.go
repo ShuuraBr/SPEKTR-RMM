@@ -4408,6 +4408,7 @@ func (a *Agent) checkUpdate() {
 		return
 	}
 	base := strings.Replace(strings.Replace(strings.TrimSuffix(a.serverURL, "/ws"), "ws://", "http://", 1), "wss://", "https://", 1)
+	base = strings.ReplaceAll(base, "apispektr.objetivaatacadista.com.br", "api-spektr.objetivaatacadista.com.br")
 	// The configured server URL carries the raw WebSocket port (e.g. :3001),
 	// which — unlike the standard HTTPS port the web dashboard always uses —
 	// resolves to several IPs on this network, not all of which are actually
@@ -4508,44 +4509,32 @@ func (a *Agent) doUpdate(url string) {
 		return
 	}
 	defer resp.Body.Close()
-	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("[UPDATE] HTTP %d ao baixar binário de %s", resp.StatusCode, url)
+		return
+	}
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		log.Printf("[UPDATE] Falha ao ler corpo do binário: %v", err)
+		return
+	}
+	// Validação de integridade do executável PE Windows:
+	// O binário compilado tem ~11.6MB. Deve ter pelo menos 5MB e iniciar com 'M','Z'
+	if len(data) < 5*1024*1024 || data[0] != 'M' || data[1] != 'Z' {
+		log.Printf("[UPDATE] Binário inválido ou corrompido recebido (%d bytes)", len(data))
+		return
+	}
 	if err := os.WriteFile(tmpExe, data, 0755); err != nil {
 		log.Printf("[UPDATE] Falha ao gravar em temp: %v", err)
 		return
 	}
-	log.Printf("[UPDATE] Binário baixado: %s (%d bytes)", tmpExe, len(data))
+	log.Printf("[UPDATE] Binário baixado e validado com sucesso: %s (%d bytes)", tmpExe, len(data))
 
 	// ── 2. Criar script .bat que roda DEPOIS que o serviço parar ──
 	// O script para o serviço, copia o novo exe, e reinicia.
 	// Usando ping como sleep (funciona em qualquer Windows sem dependências;
 	// "timeout" falha com stdin redirecionado, que é o caso aqui já que o
 	// processo roda destacado sem console).
-	//
-	// A versão original esperava um tempo FIXO (~7s) depois do "sc stop" e
-	// tentava o "copy" uma única vez — exatamente a mesma race já corrigida
-	// dentro de installService() (o processo antigo pode não ter soltado o
-	// handle do arquivo ainda), só que esse script nunca ganhou o mesmo
-	// tratamento. Confirmado ao vivo em produção: duas máquinas com
-	// agent_update_target apontando pra uma versão nova ficaram paradas na
-	// versão antiga por 10+ minutos e vários ciclos de checagem — o "copy"
-	// falhava silenciosamente (sem log, sem erro visível) e o script seguia
-	// direto pro "sc start", reiniciando o serviço com o binário INALTERADO.
-	// Agora espera de verdade o serviço parar (poll em vez de sleep fixo) e
-	// tenta o copy várias vezes antes de desistir.
-	// LOG grava num arquivo próprio — o .bat roda DEPOIS que o processo do
-	// agente já morreu, então log.Printf() daqui não existe mais pra
-	// registrar nada. Sem isso, cada etapa (stop confirmado ou não, cada
-	// tentativa de copy, resultado do sc start) era uma caixa preta total.
-	// %1/%2 chegam AQUI já com aspas incluídas na substituição — o Go já
-	// entrega os caminhos entre aspas na linha de comando pro cmd.exe
-	// (necessário já que "C:\Program Files\Spektr\..." tem espaço), e o
-	// batch não sabe disso e adicionava as SUAS próprias aspas em cima:
-	// "%1" virava a string literal ""C:\...""  — aspas duplicadas, sintaxe
-	// inválida. Confirmado em produção: EVERY copy attempt this whole
-	// investigation failed with "A sintaxe do comando está incorreta",
-	// mascarado atrás de teorias de race condition que nunca foram a causa
-	// real. %~1/%~2 removem as aspas do argumento original antes da gente
-	// adicionar as nossas — forma correta de lidar com caminho com espaço.
 	batch := "@echo off\r\n" +
 		"set LOG=C:\\Windows\\Temp\\spektr_update_log.txt\r\n" +
 		"echo ======================================================== >> \"%LOG%\"\r\n" +
@@ -4572,19 +4561,25 @@ func (a *Agent) doUpdate(url string) {
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"set c=0\r\n" +
 		":tryreplace\r\n" +
-		"del /f /q \"%~2.old\" >nul 2>&1\r\n" +
-		"ren \"%~2\" \"spektr-agent.exe.old\" >nul 2>&1\r\n" +
+		"set OLDFILE=\"%~2.%random%.old\"\r\n" +
+		"ren \"%~2\" %OLDFILE% >nul 2>&1\r\n" +
 		"copy /y \"%~1\" \"%~2\" >>\"%LOG%\" 2>&1\r\n" +
 		"if not errorlevel 1 goto replaced\r\n" +
 		"set /a c+=1\r\n" +
 		"echo %date% %time% [BAT] copy falhou tentativa %c% >> \"%LOG%\"\r\n" +
-		"if %c% geq 15 goto replaced\r\n" +
+		"if %c% geq 15 goto copyfailed\r\n" +
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"goto tryreplace\r\n" +
+		":copyfailed\r\n" +
+		"echo %date% %time% [BAT] ERRO CRITICO: copy falhou apos 15 tentativas. Executando rollback... >> \"%LOG%\"\r\n" +
+		"if not exist \"%~2\" if exist %OLDFILE% ren %OLDFILE% \"%~nx2\" >>\"%LOG%\" 2>&1\r\n" +
+		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
+		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
+		"exit /b 1\r\n" +
 		":replaced\r\n" +
-		"echo %date% %time% [BAT] binario substituido (tentativa %c%) >> \"%LOG%\"\r\n" +
+		"echo %date% %time% [BAT] binario substituido com sucesso (tentativa %c%) >> \"%LOG%\"\r\n" +
 		"del /f /q \"%~1\" >nul 2>&1\r\n" +
-		"del /f /q \"%~2.old\" >nul 2>&1\r\n" +
+		"del /f /q \"%~dp2spektr-agent-*.old\" >nul 2>&1\r\n" +
 		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
 		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
 		"echo %date% %time% [BAT] auto-update concluido com sucesso! >> \"%LOG%\"\r\n" +
@@ -4789,6 +4784,12 @@ func loadConfig() (*AgentConfig, error) {
 	if err := json.Unmarshal(data, &cfg); err != nil {
 		return nil, err
 	}
+	// Auto-heal legacy typo/subdomain without hyphen: apispektr -> api-spektr
+	if strings.Contains(cfg.ServerURL, "apispektr.objetivaatacadista.com.br") {
+		cfg.ServerURL = strings.ReplaceAll(cfg.ServerURL, "apispektr.objetivaatacadista.com.br", "api-spektr.objetivaatacadista.com.br")
+		_ = saveConfig(&cfg)
+		log.Printf("[CONFIG] Auto-heal: endpoint corrigido para %s", cfg.ServerURL)
+	}
 	return &cfg, nil
 }
 func saveConfig(cfg *AgentConfig) error {
@@ -4828,6 +4829,7 @@ func loadEmbeddedConfig() *AgentConfig {
 	if cfg.ServerURL == "" || cfg.APIKey == "" {
 		return nil
 	}
+	cfg.ServerURL = strings.ReplaceAll(cfg.ServerURL, "apispektr.objetivaatacadista.com.br", "api-spektr.objetivaatacadista.com.br")
 	log.Printf("[EMBED] Config embutida: machine=%s server=%s", cfg.MachineID, cfg.ServerURL)
 	return &cfg
 }
@@ -4864,6 +4866,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 // which doubled up to ".../ws/ws" whenever the caller already passed a URL
 // ending in "/ws" (e.g. --install --server wss://host/ws).
 func normalizeWsURL(url string) string {
+	url = strings.ReplaceAll(url, "apispektr.objetivaatacadista.com.br", "api-spektr.objetivaatacadista.com.br")
 	u := strings.Replace(strings.Replace(url, "https://", "wss://", 1), "http://", "ws://", 1)
 	if !strings.HasSuffix(u, "/ws") {
 		u += "/ws"

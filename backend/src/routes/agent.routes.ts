@@ -38,10 +38,14 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   // VERSION CHECK
   // ══════════════════════════════════════════════════════════════
   app.get('/api/agent/version', async (req: any) => {
-    const host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    let host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    if (host.includes('objetivaatacadista.com.br')) {
+      host = 'api-spektr.objetivaatacadista.com.br';
+    }
+    const proto = host.includes('objetivaatacadista.com.br') ? 'https' : ((req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http');
     return {
       version: AGENT_VERSION,
-      download_url: `${req.protocol}://${host}/api/agent/download`,
+      download_url: `${proto}://${host}/api/agent/download`,
     };
   });
 
@@ -78,9 +82,10 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const key = (keys as any[])[0];
-    const proto = (req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http';
-    const host = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
-    const wsURL = `${proto}://${host}`.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws';
+    const rawHost = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    const safeHost = rawHost.includes('objetivaatacadista.com.br') ? 'api-spektr.objetivaatacadista.com.br' : rawHost;
+    const proto = rawHost.includes('objetivaatacadista.com.br') ? 'https' : ((req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http');
+    const wsURL = `${proto}://${safeHost}`.replace('https://', 'wss://').replace('http://', 'ws://') + '/ws';
 
     // Config JSON que será embutida no binário
     const embeddedCfg = JSON.stringify({
