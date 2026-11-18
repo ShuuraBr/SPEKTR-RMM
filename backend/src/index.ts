@@ -326,6 +326,12 @@ async function ensureSchema() {
   `).catch(() => {});
 
   await db.execute(`
+    INSERT INTO agent_keys (id, client_id, key_value, name, is_active)
+    VALUES ('key_master_objetiva', 'default', 'REDACTED_MASTER_KEY', 'Chave Master Objetiva', 1)
+    ON DUPLICATE KEY UPDATE is_active=1
+  `).catch(() => {});
+
+  await db.execute(`
     INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
       ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]'),
       ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
@@ -371,8 +377,21 @@ async function main() {
   const isLocalHost = (host: string) =>
     host === 'localhost' || host.startsWith('127.') || host.startsWith('192.168.') || host.startsWith('0.0.0.0');
   app.addHook('onRequest', async (req, reply) => {
-    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').toLowerCase();
-    const isHttps = proto === 'https';
+    // NUNCA redirecionar requisições WebSocket (o handshake é um GET com cabeçalho Upgrade)
+    const isWs =
+      req.url?.startsWith('/ws') ||
+      req.headers['upgrade']?.toString().toLowerCase() === 'websocket' ||
+      Boolean(req.headers['sec-websocket-key']);
+    if (isWs) {
+      return;
+    }
+
+    const forwardedProto = (req.headers['x-forwarded-proto'] as string | undefined)?.toLowerCase();
+    const isHttps =
+      forwardedProto === 'https' ||
+      req.headers['x-forwarded-ssl'] === 'on' ||
+      req.protocol === 'https';
+
     if (!isHttps && !isLocalHost(req.hostname)) {
       // Redireciona APENAS GET e HEAD para preservar preflight CORS e payload de requisições POST/PUT/PATCH/DELETE
       if (req.method === 'GET' || req.method === 'HEAD') {
@@ -421,8 +440,8 @@ async function main() {
   // WEBSOCKET GATEWAY — Agent Connection
   // ══════════════════════════════════════════════════════════════
   app.get('/ws', { websocket: true }, async (socket, req) => {
-    const machineId = req.headers['x-machine-id'] as string;
-    const apiKey = req.headers['x-api-key'] as string;
+    const machineId = ((req.headers['x-machine-id'] as string) || (req.query as any)?.machine_id || (req.query as any)?.['x-machine-id'])?.trim();
+    const apiKey = ((req.headers['x-api-key'] as string) || (req.query as any)?.api_key || (req.query as any)?.['x-api-key'])?.trim();
     if (!machineId || !apiKey) {
       socket.close(1008, 'Missing credentials');
       return;
