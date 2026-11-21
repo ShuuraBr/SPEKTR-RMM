@@ -1,168 +1,227 @@
-# ⚡ Spektr RMM — Remote Monitoring & Management
+# Spektr RMM — Remote Monitoring & Management Enterprise
 
-> **Plataforma Proprietária de Monitoramento, Gestão de Ativos, Telemetria e Suporte Remoto**  
-> **Objetiva Atacadista da Construção** | Versão 2.50.45 (Fastify 5 / Next.js / Go Agent)
+> **Plataforma corporativa proprietária de monitoramento remoto de ativos, telemetria contínua, acesso e suporte remoto, IA preditiva e gerenciamento de parque computacional da Objetiva Atacadista da Construção.**
 
----
-
-## 📌 1. Visão Geral & Capacidades do Sistema
-
-O **Spektr RMM** é a solução definitiva de monitoramento e gestão remota de estações de trabalho e servidores Windows da **Objetiva Atacadista da Construção**. Desenvolvido com foco estrito em **latência zero, consumo enxuto de recursos (< 20MB de RAM no cliente) e resiliência total contra quedas de rede**.
-
-### Principais Módulos Operacionais:
-1. **Inventário Completo de Hardware e Software**:
-   - Detecção profunda via WMI e Windows API: Placa-mãe, modelo de CPU, pentes de memória RAM (DDR4/DDR5), GPUs ativas, discos (SMART, espaço, modelo) e relação de todos os softwares instalados com versão.
-2. **Telemetria Contínua de Sub-Segundo**:
-   - Coleta e transmissão em tempo real: Uso de CPU (%), temperatura, consumo de RAM (MB), tráfego de rede (KB/s upload/download), velocidade de I/O de disco e usuário conectado na console ativa.
-3. **Resiliência Offline (Store-and-Forward SQLite)**:
-   - Se a máquina perder a conexão com a internet, todos os eventos de telemetria, logs e mudanças são retidos localmente em banco SQLite seguro (`spektr_buffer.db`). Assim que a rota se restabelece, a fila é descarregada sem perda de dados.
-4. **Terminal PowerShell & Execução Remota de Scripts**:
-   - Acesso interativo a terminal silencioso em tempo real com privilégios de `SYSTEM` ou de usuário logado.
-5. **Deploy Silencioso de Aplicativos (.exe / .msi)**:
-   - Instalação remota em lote de pacotes corporativos sem interrupção do operador.
-6. **Gerenciamento de Atualizações do Windows (Patch Management)**:
-   - Escaneamento de vulnerabilidades, listagem de KBs pendentes e instalação forçada de correções críticas.
-7. **Controle de Bloqueio de USB & Dispositivos Móveis**:
-   - Aplicação instantânea de políticas de restrição de pendrives e mídias removíveis para proteção contra exfiltração de dados (LGPD).
-8. **Motor de IA Preditiva & Saúde de Ativos**:
-   - Worker autônomo em background que analisa degradação de discos, picos anômalos de temperatura e prevê manutenções corretivas antes da parada da máquina.
+[![Status](https://img.shields.io/badge/Status-Produção%20Ativa-00965E?style=flat-square)](https://spektr.objetivaatacadista.com.br)
+[![Frontend](https://img.shields.io/badge/Frontend-spektr.objetivaatacadista.com.br-0E2E9B?style=flat-square)](https://spektr.objetivaatacadista.com.br)
+[![API Backend](https://img.shields.io/badge/API-api--spektr.objetivaatacadista.com.br-blueviolet?style=flat-square)](https://api-spektr.objetivaatacadista.com.br)
+[![Agente Windows](https://img.shields.io/badge/Agente%20Windows-Go%20v2.50.45.0-00ADD8?style=flat-square&logo=go)](agent/)
+[![Fastify](https://img.shields.io/badge/Fastify-5.7.2-000000?style=flat-square&logo=fastify)](https://fastify.dev)
+[![Next.js](https://img.shields.io/badge/Next.js-16.4.6-000000?style=flat-square&logo=next.js)](https://nextjs.org)
+[![React](https://img.shields.io/badge/React-19.2.8-61DAFB?style=flat-square&logo=react)](https://react.dev)
+[![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql)](https://mysql.com)
+[![Redis](https://img.shields.io/badge/Redis-IoRedis-DC382D?style=flat-square&logo=redis)](https://redis.io)
 
 ---
 
-## 🏗️ 2. Arquitetura Multi-Camadas
+## 1. Visão Geral & Propósito
 
-```mermaid
-flowchart TD
-    subgraph ClientEndpoints ["Parque de Máquinas Clientes (Windows 10/11 / Server)"]
-        AgentSvc["spektr-agent.exe (Windows Service - Go)"]
-        WatchdogSvc["spektr-watchdog.exe (Auto-Recuperação)"]
-        LocalBuffer[("spektr_buffer.db (SQLite Offline Buffer)")]
-        AgentSvc <--> WatchdogSvc
-        AgentSvc <--> LocalBuffer
-    end
+O **Spektr RMM** é a solução de telemetria e gestão de infraestrutura de TI da **Objetiva Atacadista da Construção**. 
 
-    subgraph EdgeGateway ["Borda & DNS Seguro (Hostinger CDN / Cloudflare)"]
-        EdgeWSS["WSS Gateway (wss://api-spektr.objetivaatacadista.com.br/ws)"]
-        EdgeHTTPS["REST API & Downloads (https://api-spektr.objetivaatacadista.com.br)"]
-        EdgeDash["Painel Web (https://spektr.objetivaatacadista.com.br)"]
-    end
+Projetado para substituir ferramentas legadas e caras de mercado (como TeamViewer, AnyDesk, Datto e NinjaRMM), o Spektr combina um agente leve de baixo consumo em Go instalado nas estações de trabalho e servidores com um backend assíncrono em Fastify e um dashboard executivo em Next.js.
 
-    subgraph BackendCore ["Backend API & Micro-Kernel (Fastify 5)"]
-        WSGateway["Fastify WebSocket Gateway (/ws)"]
-        RESTRouter["Rotas Modulares (Machines, Scripts, Patches, USB)"]
-        AuthModule["Zero-Trust Auth (API Keys + JWT + 2FA)"]
-        AIWorker["AI Predictive Worker (Google Gemini / OpenAI)"]
-    end
+### Principais Recursos & Capacidades:
+1. **Agente Windows Nativo em Go (v2.50.45.0)**:
+   * Consumo mínimo de hardware (< 20MB de RAM e < 0.5% de CPU).
+   * Coleta profunda de hardware e SO via WMI (CPU, RAM, Discos, GPUs, Temperatura, Processos ativos).
+   * Comunicação contínua via WebSocket criptografado (`wss://api-spektr.objetivaatacadista.com.br/ws`).
+   * **Mecanismo Store-and-Forward**: Armazenamento local em SQLite caso a internet caia, descarregando os dados automaticamente assim que a conexão é restabelecida sem perda de histórico.
+2. **Suporte & Desktop Remoto Seguro**:
+   * Captura de tela em tempo real e controle remoto sem dependência de DLLs pesadas ou VNC de terceiros.
+   * Utilização de chamadas Win32 nativas (`WTSQueryUserToken`, `CreateProcessAsUser`) para operar mesmo em telas de bloqueio do Windows (Session 1 / UAC).
+3. **IA Preditiva de Falhas de TI (`ai-worker.ts`)**:
+   * Worker autônomo com suporte multimodelo (Anthropic Claude, Google Gemini e OpenAI).
+   * Análise proativa de anomalias de hardware (ex: disco rígido atingindo 95% de capacidade ou perda súbita de pacotes na filial).
+4. **Governança & Rastreabilidade de Chaves**:
+   * Validação rígida de integridade por chave mestre (`agent_keys`).
 
-    subgraph StorageLayer ["Persistência & Cache Distribuído"]
-        MySQLCore[("MySQL 8.0 Particionado<br/>(u437346867_spektr)")]
-        RedisCache[("Redis (TTL Cache & Brokers Online)")]
-    end
+---
 
-    AgentSvc -->|WSS Persistente + Handshake X-API-Key| EdgeWSS
-    AgentSvc -->|Download de Auto-Update /api/agent/version| EdgeHTTPS
-    EdgeWSS --> WSGateway
-    EdgeHTTPS --> RESTRouter
-    EdgeDash --> RESTRouter
-    WSGateway <--> RedisCache
-    WSGateway --> MySQLCore
-    RESTRouter --> MySQLCore
-    AIWorker --> MySQLCore
+## 2. Arquitetura da Solução
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                             ESTAÇÕES & SERVIDORES WINDOWS                        │
+└──────────────────────────────────────────────────────────────────────────────────┘
+   [spektr-agent.exe (Go v2.50.45.0)] ─── Windows Service (SpektrAgent)
+         │
+         ├── WMI Engine: Monitoramento de CPU, RAM, SMART de Discos, Rede
+         ├── SQLite Local Buffer: Fila de contingência store-and-forward
+         └── Win32 Screen Capture: Desktop remoto em tempo real
+         │
+         ▼ [Conexão Persistente WebSocket com TLS 1.3]
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                       BACKEND FASTIFY & WORKERS (Porta 3001/3002)                │
+└──────────────────────────────────────────────────────────────────────────────────┘
+   [api-spektr.objetivaatacadista.com.br]
+         │
+         ├── Router HTTP Fastify 5 + WebSockets (@fastify/websocket em /ws)
+         ├── Validação de Master Keys (agent_keys) e Zod Schemas
+         ├── Redis Pub/Sub (IoRedis) para distribuição horizontal de eventos
+         │
+         ├── Workers em Background:
+         │   └── ai-worker.ts (Análise Preditiva de Incidentes com LLMs)
+         │
+         └── MySQL 8.0 Database (Particionamento temporal de métricas)
+                                              │
+                                              ▼
+┌──────────────────────────────────────────────────────────────────────────────────┐
+│                      FRONTEND NEXT.JS 16 (Porta 3000)                            │
+└──────────────────────────────────────────────────────────────────────────────────┘
+   [spektr.objetivaatacadista.com.br]
+         │
+         ├── Next.js 16 + React 19 + TanStack Query
+         ├── Grid de Máquinas (Online / Offline / Alertas Críticos)
+         ├── Painel de Telemetria com Recharts (Gráficos em tempo real)
+         ├── Terminal Web e Visualizador de Tela Remoto (Canvas interativo)
+         └── Relatórios Executivos em PDF e Excel (JSPDF + SheetJS)
 ```
 
 ---
 
-## 🛠️ 3. Componentes do Monorepo
+## 3. Tecnologias, Linguagens & Versões
 
-| Subdiretório | Tecnologia | Finalidade |
-| :--- | :--- | :--- |
-| **`agent/`** | Golang 1.23+ / Windows API | Agente nativo Windows compilação leve, sem runtime externo, execução como serviço (`SpektrAgent`). |
-| **`backend/`** | Fastify 5 / TypeScript / Node 20 | Gateway de alto desempenho, servidor WebSocket, rotas de comando e workers assíncronos. |
-| **`frontend/`** | Next.js / Tailwind CSS / Leaflet | Dashboard administrativo web responsivo com mapa de calor geográfico de máquinas. |
-| **`backend/agent-binary/`** | Binários Compilados (.exe) | Repositório de executáveis servidos para download direto e auto-atualização silenciosa. |
+### Agente Windows (`/agent`):
+* **Linguagem**: Go (Golang) `1.21+`
+* **Arquitetura**: x86_64 Windows Service nativo (`golang.org/x/sys/windows`)
+* **Persistência Local**: SQLite store-and-forward
+* **Comunicação**: Gorilla WebSocket com TLS e reconexão exponencial com jitter
 
----
+### Backend API & Workers (`/backend`):
+* **Framework**: Fastify `^5.7.2`
+* **Linguagem**: TypeScript `^5.3.3` (executado via `ts-node` em dev / compilado em prod)
+* **WebSockets**: `@fastify/websocket ^11.3.0`
+* **Cache & Filas**: Redis (`ioredis ^6.0.0` e `@upstash/redis ^1.38.2`)
+* **Banco de Dados**: MySQL 8.0 (`mysql2 ^3.23.4`)
+* **Segurança**: `@fastify/helmet`, `@fastify/rate-limit`, `jose ^6.2.10`, `bcrypt ^6.0.0`
+* **Inteligência Artificial**: Anthropic Claude (`^0.120.0`), Google Gemini (`^0.24.1`), OpenAI (`^4.28.4`)
 
-## ⚙️ 4. Variáveis de Ambiente do Backend
-
-No ambiente de produção na Hostinger, as variáveis são injetadas diretamente pelo ambiente do servidor (sem necessidade de arquivo `.env` físico):
-
-| Variável | Obrigatória | Descrição / Exemplo |
-| :--- | :---: | :--- |
-| `DB_HOST` | **Sim** | Host da instância MySQL (ex: `127.0.0.1` ou host interno Hostinger). |
-| `DB_PORT` | **Sim** | Porta do MySQL (padrão: `3306`). |
-| `DB_USER` | **Sim** | Usuário com permissões completas no banco. |
-| `DB_PASSWORD` | **Sim** | Senha de acesso ao banco de dados. |
-| `DB_NAME` | **Sim** | Nome do banco: `u437346867_spektr`. |
-| `REDIS_URL` | Opcional | URL de conexão Redis para estados de presença em tempo real. |
-| `JWT_SECRET` | **Sim** | Segredo para emissão dos tokens JWT dos operadores do painel. |
-| `AGENT_VERSION` | **Sim** | Versão atual do agente em produção (ex: `2.50.45`). |
-| `CORS_ORIGIN` | **Sim** | Origens permitidas: `https://spektr.objetivaatacadista.com.br`. |
-| `GEMINI_API_KEY` | Opcional | Chave para os workers de inteligência preditiva e análise de telemetria. |
+### Frontend Dashboard (`/frontend`):
+* **Framework**: Next.js `16.4.6`
+* **Biblioteca UI**: React `19.2.8`
+* **Estilização**: Tailwind CSS `^4` + Shadcn UI
+* **Gerenciamento de Estado**: TanStack React Query `^5.101.4`
+* **Gráficos**: Recharts `^3.8.1`
+* **Mapas**: MapLibre GL `^6.17.0`
 
 ---
 
-## 🚀 5. Compilação do Agente Windows (Go)
+## 4. Estrutura de Diretórios Detalhada
 
-Para compilar o agente localmente com metadados de versão oficiais embutidos:
+```
+SPEKTR-RMM/
+│
+├── agent/                      # Código-fonte do Agente Windows em Go
+│   ├── main.go                 # Ponto de entrada, loop de serviço, WMI e WebSocket
+│   ├── go.mod                  # Declaração de dependências Go
+│   └── spektr-agent.exe        # Binário compilado final (v2.50.45.0)
+│
+├── backend/                    # API Fastify e Workers de IA
+│   ├── src/
+│   │   ├── index.ts            # Ponto de entrada Fastify, rotas HTTP e handler /ws
+│   │   ├── routes/             # Rotas de telemetria, autenticação e dispositivos
+│   │   ├── services/           # Lógica de banco, Redis e validação de chaves
+│   │   ├── workers/            # Processamento de IA preditiva (ai-worker.ts)
+│   │   └── scripts/            # Seed de administradores e chaves mestras
+│   ├── package.json            # Dependências da API
+│   └── tsconfig.json           # Configurações do compilador TypeScript
+│
+├── frontend/                   # Dashboard administrativo em Next.js
+│   ├── src/                    # Código-fonte do dashboard
+│   │   ├── app/                # Next.js App Router (páginas e layouts)
+│   │   ├── components/         # Componentes Shadcn, gráficos Recharts e modais
+│   │   └── hooks/              # Hooks do TanStack Query para atualização automática
+│   ├── package.json            # Dependências do frontend
+│   └── next.config.ts          # Configurações do Next.js
+│
+├── db/                         # Schemas e scripts de migração MySQL
+│   └── schema.sql              # DDL de dispositivos, métricas, alertas e agent_keys
+│
+├── docs/                       # Documentação técnica e manuais corporativos
+├── docker-compose.yml          # Orquestração local de contêineres (MySQL + Redis)
+├── Makefile                    # Automação de compilação do agente e deploy
+└── README.md                   # Este manual oficial de arquitetura e operação
+```
 
+---
+
+## 5. Como Compilar & Instalar o Agente Windows
+
+### Compilação do Agente (Windows com Go 1.21+):
 ```powershell
-# 1. Navegue até a pasta do agente
 cd "H:\00 - HTML\SPEKTR-RMM\agent"
-
-# 2. Gere o recurso com informações de versão (goversioninfo)
-goversioninfo
-
-# 3. Compile o executável otimizado (sem símbolos de debug para redução de tamanho)
-go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent.exe .
+go mod tidy
+go build -ldflags="-s -w -H=windowsgui" -o spektr-agent.exe .
 ```
 
-O binário resultante será gravado diretamente em `backend/agent-binary/spektr-agent.exe` pronto para ser servido pela API.
-
----
-
-## 💻 6. Instalação e Comandos do Agente na Máquina Cliente
-
-Para instalar o agente silenciosamente em um computador Windows:
-
+### Instalação como Serviço do Windows:
+Abra o PowerShell como **Administrador** e execute:
 ```powershell
-# Instalação como Serviço do Windows
-spektr-agent.exe --install --server https://api-spektr.objetivaatacadista.com.br --key REDACTED_MASTER_KEY
+# 1. Copie o executável para uma pasta protegida
+mkdir "C:\Program Files\SpektrRMM"
+copy .\spektr-agent.exe "C:\Program Files\SpektrRMM\"
+cd "C:\Program Files\SpektrRMM"
 
-# Verificação do status do serviço
-sc query SpektrAgent
+# 2. Instale e configure a chave mestre da empresa
+.\spektr-agent.exe -service install -key "REDACTED_MASTER_KEY"
 
-# Desinstalação limpa
-spektr-agent.exe --uninstall
+# 3. Inicie o serviço
+.\spektr-agent.exe -service start
 ```
 
-### Arquivo Local de Configuração (`agent.conf`):
-Localizado em `C:\Program Files\Spektr\agent.conf`:
-```json
-{
-  "server_url": "wss://api-spektr.objetivaatacadista.com.br/ws",
-  "api_key": "REDACTED_MASTER_KEY",
-  "machine_id": "MT-PLANEJ-20-f708ea56"
-}
+### Verificação de Logs do Agente:
+Os logs diários são gerados em:
+```
+C:\Windows\Temp\spektr_agent_AAAA-MM-DD.log
+```
+Uma conexão bem-sucedida registra: `[WS] connected to wss://api-spektr.objetivaatacadista.com.br/ws`.
+
+---
+
+## 6. Variáveis de Ambiente & Configuração
+
+### Backend (`backend/.env`):
+| Variável | Tipo | Descrição |
+| :--- | :--- | :--- |
+| `PORT` | Número | Porta da API Fastify (Padrão: `3001` ou `3002`) |
+| `NODE_ENV` | String | `production` ou `development` |
+| `DATABASE_URL` | URL | String de conexão MySQL `mysql://user:pass@host:3306/db` |
+| `REDIS_URL` | URL | Conexão com a instância Redis para Pub/Sub e cache |
+| `JWT_SECRET` | String | Chave de assinatura dos tokens de autenticação |
+| `MASTER_AGENT_KEY` | Hex | Chave mestre pré-autorizada para pareamento rápido |
+| `ANTHROPIC_API_KEY`| String | Chave de integração Claude para análise preditiva |
+| `OPENAI_API_KEY`   | String | Chave de fallback para análise de incidentes |
+
+### Frontend (`frontend/.env`):
+| Variável | Tipo | Descrição |
+| :--- | :--- | :--- |
+| `NEXT_PUBLIC_API_URL` | URL | `https://api-spektr.objetivaatacadista.com.br` |
+| `NEXT_PUBLIC_WS_URL`  | URL | `wss://api-spektr.objetivaatacadista.com.br/ws` |
+
+---
+
+## 7. Como Executar o Backend e Frontend Localmente
+
+```bash
+# 1. Iniciar os serviços auxiliares (MySQL + Redis)
+docker compose up -d
+
+# 2. Executar o backend Fastify
+cd backend
+npm install
+npm run dev
+
+# 3. Executar o frontend Next.js (em outro terminal)
+cd ../frontend
+npm install
+npm run dev
 ```
 
 ---
 
-## 📡 7. Rotas e Endpoints Centrais da API
+## 8. Produção, Deploy & Infraestrutura Hostinger
 
-* `GET /health`: Probe de integridade com versão ativa e timestamp do servidor.
-* `GET /ws`: Gateway WebSocket com autenticação por headers (`x-machine-id`, `x-api-key`) ou query params.
-* `GET /api/agent/version`: Informa a versão mais recente e a URL de download para auto-atualização.
-* `GET /api/agent/download`: Download direto do instalador do agente para máquinas novas.
-* `GET /api/agent/download/:keyId`: Download do executável customizado com token embutido no binário.
-* `POST /api/auth/login`: Autenticação administrativa com suporte a 2FA TOTP e Turnstile.
-* `GET /api/machines`: Listagem completa do inventário e telemetria das máquinas do tenant.
-* `POST /api/machines/:id/command`: Despacho de comandos PowerShell em tempo real via WebSocket.
-
----
-
-## 🛡️ 8. DevSecOps & Conformidade LGPD
-
-* **Integridade Criptográfica (Hardware Hashing)**: A cada ciclo de inventário, o hardware é submetido a um hash SHA-256. Qualquer troca física de componentes (substituição de SSD, remoção de RAM, troca de placa de vídeo) gera um evento de auditoria imediato.
-* **Segurança de Transporte**: Tráfego 100% blindado com TLS 1.3 / WSS.
-* **Política de Privacidade de Funcionários**: O Spektr RMM não realiza espionagem por webcam nem captura de áudio; a coleta restringe-se estritamente à integridade e inventário de ativos da empresa.
+* **Frontend Oficial**: [`https://spektr.objetivaatacadista.com.br`](https://spektr.objetivaatacadista.com.br)
+* **API Backend**: [`https://api-spektr.objetivaatacadista.com.br`](https://api-spektr.objetivaatacadista.com.br)
+* **WebSocket Endpoint**: `wss://api-spektr.objetivaatacadista.com.br/ws`
+* **Política de Redirecionamento**: As conexões `/ws` são preservadas contra redirecionamentos HTTP 308 no Fastify, garantindo conectividade estável para centenas de agentes Windows simultâneos.

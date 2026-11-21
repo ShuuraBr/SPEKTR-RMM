@@ -4,10 +4,10 @@
  * Fetches telemetry batches → Gemini → Stores predictions → Publishes critical alerts.
  *
  * Dependencies:
- *   npm install @google/generative-ai cron mysql2 winston
+ *   npm install @google/genai cron mysql2 winston
  */
 
-import { GoogleGenerativeAI, GenerativeModel } from '@google/generative-ai';
+import { GoogleGenAI } from '@google/genai';
 import { CronJob } from 'cron';
 import { createPool, Pool, RowDataPacket } from 'mysql2/promise';
 import { createHash } from 'crypto';
@@ -122,28 +122,17 @@ Each object must have EXACTLY these fields:
 
 export class AIPredictiveWorker {
   private job:       CronJob;
-  private genAI?:    GoogleGenerativeAI;
-  private model?:    GenerativeModel;
+  private genAI?:    GoogleGenAI;
   private isRunning: boolean = false;
   private hasGemini: boolean = false;
 
-  // gemini-1.5-flash → fastest + cheapest (similar to Claude Haiku)
-  // gemini-1.5-pro   → higher quality for complex analysis
-  // gemini-2.0-flash → newest, great balance
-  private readonly MODEL = process.env.AI_MODEL ?? 'gemini-1.5-flash-latest';
+  // gemini-2.5-flash → fastest + cheapest with strong reasoning
+  private readonly MODEL = process.env.AI_MODEL ?? 'gemini-2.5-flash';
 
   constructor() {
     if (process.env.GEMINI_API_KEY) {
       try {
-        this.genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-        this.model = this.genAI.getGenerativeModel({
-          model:             this.MODEL,
-          systemInstruction: SYSTEM_PROMPT,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature:      0.1,
-          },
-        });
+        this.genAI = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
         this.hasGemini = true;
       } catch (e) {
         logger.warn('[AI] Falha ao instanciar Gemini SDK, operando em modo heurístico:', e);
@@ -460,7 +449,7 @@ export class AIPredictiveWorker {
     batches: TelemetryBatch[],
   ): Promise<{ predictions: AIPrediction[]; tokens: number }> {
 
-    if (!this.model) {
+    if (!this.genAI) {
       logger.info(`[AI] Executando análise preditiva heurística para ${batches.length} máquinas`);
       const hPreds = this.analyzeHeuristic(batches);
       return { predictions: hPreds, tokens: 0 };
@@ -469,11 +458,18 @@ export class AIPredictiveWorker {
     try {
       const prompt = `Analyze these ${batches.length} machines and return predictions as a JSON array:\n\n${JSON.stringify(batches, null, 2)}`;
 
-      const result   = await this.model.generateContent(prompt);
-      const response = result.response;
-      const raw      = response.text().trim();
+      const response = await this.genAI.models.generateContent({
+        model: this.MODEL,
+        contents: prompt,
+        config: {
+          systemInstruction: SYSTEM_PROMPT,
+          responseMimeType: 'application/json',
+          temperature: 0.1,
+        },
+      });
+      const raw = (response.text ?? '').trim();
 
-      const usage       = response.usageMetadata;
+      const usage        = response.usageMetadata;
       const inputTokens  = usage?.promptTokenCount     ?? 0;
       const outputTokens = usage?.candidatesTokenCount ?? 0;
       const totalTokens  = inputTokens + outputTokens;

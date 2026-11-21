@@ -52,7 +52,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.45"
+	AgentVersion     = "2.50.46"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -371,6 +371,9 @@ type captureHelperState struct {
 	frames   chan capturedFrame
 	monitors chan []RDPMonitorInfo
 	stop     chan struct{}
+	stopOnce sync.Once
+	hProcess uintptr
+	pid      uint32
 }
 
 // sendHelperCmd envia um comando ao subprocess via TCP (thread-safe)
@@ -398,6 +401,7 @@ type RDPSession struct {
 	Scale      int
 	Running    bool
 	StopChan   chan struct{}
+	stopOnce   sync.Once
 	HDesk      uintptr
 	Monitors   []RDPMonitorInfo // populated in subprocess mode
 	Quality    int64            // JPEG quality, adjusted live by the frame goroutine based on send latency
@@ -617,14 +621,15 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 		return nil, fmt.Errorf("CreateProcessAsUser: %v", e4)
 	}
 	syscall.CloseHandle(syscall.Handle(pi.Thread))
-	syscall.CloseHandle(syscall.Handle(pi.Process))
-	log.Printf("[RDP] Capture helper spawned (session %d), waiting TCP connect", conSessionID)
+	log.Printf("[RDP] Capture helper spawned (session %d, pid %d), waiting TCP connect", conSessionID, pi.PID)
 
 	state := &captureHelperState{
 		ln:       ln,
 		frames:   make(chan capturedFrame, 3),
 		monitors: make(chan []RDPMonitorInfo, 1),
 		stop:     make(chan struct{}),
+		hProcess: pi.Process,
+		pid:      pi.PID,
 	}
 
 	go func() {
@@ -754,9 +759,21 @@ func isConnClosed(err error) bool {
 func stopCaptureHelper(rdpSID string) {
 	if v, ok := captureHelpers.LoadAndDelete(rdpSID); ok {
 		state := v.(*captureHelperState)
-		close(state.stop)
+		state.stopOnce.Do(func() {
+			close(state.stop)
+		})
+		state.wMu.Lock()
+		if state.conn != nil {
+			_ = state.conn.Close()
+		}
+		state.wMu.Unlock()
 		if state.ln != nil {
-			state.ln.Close()
+			_ = state.ln.Close()
+		}
+		if state.hProcess != 0 {
+			_ = windows.TerminateProcess(windows.Handle(state.hProcess), 0)
+			_ = syscall.CloseHandle(syscall.Handle(state.hProcess))
+			state.hProcess = 0
 		}
 	}
 }
@@ -876,7 +893,10 @@ $w.ShowDialog() | Out-Null
 		binary.BigEndian.PutUint32(buf[1:5], uint32(len(data)))
 		copy(buf[5:], data)
 		conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		conn.Write(buf)
+		if _, err := conn.Write(buf); err != nil {
+			log.Printf("[CAP] Conexão TCP com serviço perdida (%v) — encerrando helper", err)
+			os.Exit(0)
+		}
 	}
 
 	// Enviar informações de monitor reais (Session 1 pode enumerar monitores)
@@ -893,6 +913,8 @@ $w.ShowDialog() | Out-Null
 			// Sem deadline aqui: aguarda comandos indefinidamente enquanto o processo viver
 			conn.SetReadDeadline(time.Time{})
 			if _, err := io.ReadFull(conn, hdr); err != nil {
+				log.Printf("[CAP] Conexão com o serviço finalizada (%v) — saindo", err)
+				os.Exit(0)
 				return
 			}
 			size := binary.BigEndian.Uint32(hdr[1:5])
@@ -902,6 +924,8 @@ $w.ShowDialog() | Out-Null
 			buf := make([]byte, size)
 			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 			if _, err := io.ReadFull(conn, buf); err != nil {
+				log.Printf("[CAP] Conexão com o serviço interrompida (%v) — saindo", err)
+				os.Exit(0)
 				return
 			}
 			conn.SetReadDeadline(time.Time{}) // reset
@@ -1846,11 +1870,12 @@ func (a *Agent) handleRDPInput(sessionID, inputType string, data map[string]inte
 }
 
 func (a *Agent) stopRDPSession(sessionID string) {
-	if v, ok := rdpSessions.Load(sessionID); ok {
+	if v, ok := rdpSessions.LoadAndDelete(sessionID); ok {
 		sess := v.(*RDPSession)
 		sess.Running = false
-		close(sess.StopChan)
-		rdpSessions.Delete(sessionID)
+		sess.stopOnce.Do(func() {
+			close(sess.StopChan)
+		})
 	}
 }
 
@@ -3966,10 +3991,35 @@ func isPrivilegedCommand(t string) bool {
 	}
 }
 
-func (a *Agent) readLoop(_ context.Context, conn *websocket.Conn) {
+func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[WS] PANIC recuperado em readLoop: %v", r)
+		}
+	}()
+
+	const readTimeout = 75 * time.Second
+
+	conn.SetPingHandler(func(appData string) error {
+		conn.SetReadDeadline(time.Now().Add(readTimeout))
+		return conn.WriteControl(websocket.PongMessage, []byte(appData), time.Now().Add(5*time.Second))
+	})
+	conn.SetPongHandler(func(string) error {
+		conn.SetReadDeadline(time.Now().Add(readTimeout))
+		return nil
+	})
+
 	for {
+		select {
+		case <-ctx.Done():
+			return
+		default:
+		}
+
+		conn.SetReadDeadline(time.Now().Add(readTimeout))
 		_, msg, err := conn.ReadMessage()
 		if err != nil {
+			log.Printf("[WS] Conexão encerrada ou timeout (>75s sem atividade do servidor): %v", err)
 			return
 		}
 		var cmd map[string]json.RawMessage

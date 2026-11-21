@@ -623,6 +623,9 @@ async function main() {
           }
           case 'pong':
             break;
+          case 'ping':
+            try { socket.send(JSON.stringify({ type: 'pong' })); } catch {}
+            break;
           case 'resilience_event': {
             const { service, event } = msg.payload ?? {};
             app.log.info(`[RESILIENCE] ${machineId} ${service} -> ${event}`);
