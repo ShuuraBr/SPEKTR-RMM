@@ -1109,7 +1109,7 @@ footer {
       </div>
       <div class="feature-card">
         <div class="feature-icon">🛡️</div>
-        <h3 data-i18n="feat5Title">Audit Trail Imutável</h3>
+        <h3 data-i18n="feat5Title">Trilha de Auditoria Imutável</h3>
         <p data-i18n="feat5Desc">Toda ação administrativa registrada com hash de integridade SHA-256. Conformidade LGPD garantida com trilha inviolável de auditoria.</p>
       </div>
       <div class="feature-card">
@@ -1130,7 +1130,7 @@ footer {
       <div class="feature-card">
         <div class="feature-icon">⚡</div>
         <h3 data-i18n="feat9Title">Agente Leve em Go</h3>
-        <p data-i18n="feat9Desc">Binário único de menos de 10MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.</p>
+        <p data-i18n="feat9Desc">Binário único de menos de 12MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.</p>
       </div>
     </div>
   </div>
@@ -1747,6 +1747,29 @@ const I18N = {
     promoTag2: "🚫 Sem Cobrança de Máquinas Fantasmas",
     promoTag3: "🇧🇷 100% em Reais com NF-e",
 
+    // Features Section
+    featSectionLabel: "Funcionalidades",
+    featSectionTitle: "Tudo que seu TI precisa,<br>em uma única plataforma",
+    featSectionSub: "Do inventário à IA preditiva, o Spektr RMM entrega visibilidade total, controle remoto e inteligência proativa.",
+    feat1Title: "Inventário Completo",
+    feat1Desc: "Hardware e software de cada máquina: CPU, RAM com tipo DDR, discos (SSD/HDD/NVMe), GPU, rede, áudio, impressoras e mais de 146 programas instalados.",
+    feat2Title: "Telemetria em Tempo Real",
+    feat2Desc: "CPU, RAM, tráfego de rede e I/O de disco atualizados a cada 60 segundos via WebSocket. Gráficos históricos para análise de tendências.",
+    feat3Title: "IA Preditiva de Falhas",
+    feat3Desc: "Motor autônomo (Claude/Gemini) analisa temperatura, desgaste de disco e padrões de uso para prever falhas antes de acontecerem.",
+    feat4Title: "Controle de USB",
+    feat4Desc: "Bloqueie e desbloqueie portas USB remotamente em qualquer máquina do parque com um clique, via comando WebSocket instantâneo.",
+    feat5Title: "Trilha de Auditoria Imutável",
+    feat5Desc: "Toda ação administrativa registrada com hash de integridade SHA-256. Conformidade LGPD garantida com trilha inviolável de auditoria.",
+    feat6Title: "Fingerprint de Hardware",
+    feat6Desc: "Alerta imediato se qualquer componente for trocado sem autorização. BIOS, placa-mãe, CPU, RAM e discos monitorados por fingerprint único.",
+    feat7Title: "Políticas de Automação",
+    feat7Desc: "Crie regras de alerta, bloqueios automáticos e scripts agendados por grupo de máquinas. Motor de execução silenciosa sem intervenção do usuário.",
+    feat8Title: "Multi-tenant para MSPs",
+    feat8Desc: "Gerencie múltiplos clientes de um único painel com ambientes isolados. White-label completo com identidade visual do seu MSP.",
+    feat9Title: "Agente Leve em Go",
+    feat9Desc: "Binário único de menos de 12MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.",
+
     // Plans Section
     plansSectionLabel: "Planos e Preços",
     plansSectionTitle: "Visibilidade. Controle. Inteligência.",
@@ -1911,6 +1934,29 @@ const I18N = {
     promoTag1: "🛡️ 100% 30-Day Money-Back Guarantee",
     promoTag2: "🚫 No Ghost Endpoint Billing",
     promoTag3: "💼 Transparent Fixed Billing",
+
+    // Features Section
+    featSectionLabel: "Features",
+    featSectionTitle: "Everything your IT needs,<br>in a single unified platform",
+    featSectionSub: "From deep hardware inventory to predictive AI, Spektr RMM delivers 360° visibility, remote control, and proactive endpoint intelligence.",
+    feat1Title: "Full Hardware & Software Inventory",
+    feat1Desc: "Deep hardware and software specs for every endpoint: CPU, DDR RAM type, storage drives (NVMe/SSD/HDD), GPU, network, audio, and installed software.",
+    feat2Title: "Real-Time Telemetry",
+    feat2Desc: "CPU, RAM, network bandwidth, and disk I/O refreshed live every 60 seconds via persistent WebSockets. Historical analytics and trend charts.",
+    feat3Title: "Predictive Failure AI",
+    feat3Desc: "Autonomous AI engine (Claude/Gemini) analyzes operating temperatures, SMART drive wear, and usage anomalies to predict failures before outages occur.",
+    feat4Title: "USB & Removable Storage Control",
+    feat4Desc: "Instantly lock or unlock USB storage ports remotely across any machine in your fleet with one click via real-time WebSocket commands.",
+    feat5Title: "Immutable Audit Trail",
+    feat5Desc: "Every administrative action is cryptographically signed with SHA-256 hashes, ensuring tamper-evident LGPD/SOC compliance and full auditability.",
+    feat6Title: "Hardware Fingerprint Hash",
+    feat6Desc: "Instant alert if any internal component is swapped without authorization. BIOS, motherboard, CPU, RAM, and storage serials verified continuously.",
+    feat7Title: "Automated Endpoint Policies",
+    feat7Desc: "Build automated alert rules, security lockdown triggers, and scheduled scripts per machine group with silent, zero-interruption execution.",
+    feat8Title: "Multi-Tenant Architecture for MSPs",
+    feat8Desc: "Manage multiple client organizations from a single pane of glass with strict tenant data isolation and optional white-label branding.",
+    feat9Title: "Ultra-Lightweight Go Agent",
+    feat9Desc: "Single static binary under 12MB. Zero external runtimes, zero .NET bloat, sub-0.3% CPU usage, automatic reconnect, and embedded offline queue.",
 
     // Plans Section
     plansSectionLabel: "Plans & Pricing",
@@ -2100,7 +2146,7 @@ const I18N = {
     feat8Title: "Multi-tenant para MSPs",
     feat8Desc: "Gestione múltiples clientes u organizaciones desde una consola unificada con aislamiento estricto y personalización de marca blanca.",
     feat9Title: "Agente Ultraligero en Go",
-    feat9Desc: "Binario nativo único de menos de 10MB. Sin dependencias externas, sin impacto en el rendimiento y con cola de telemetría offline integrada.",
+    feat9Desc: "Binario nativo único de menos de 12MB. Sin dependencias externas, sin impacto en el rendimiento y con cola de telemetría offline integrada.",
 
     // Plans Section
     plansSectionLabel: "Planes y Precios",
@@ -2371,7 +2417,7 @@ function applyLanguage(lang) {
   }
 }
 
-// Detecção inteligente e automática por Localidade / Fuso Horário
+// Detecção inteligente e robusta de Idioma com padrão oficial PT (Brasil)
 (function autoDetectLocale() {
   const langSelect = document.getElementById('langSelect');
   const langSelectMobile = document.getElementById('langSelectMobile');
@@ -2382,12 +2428,17 @@ function applyLanguage(lang) {
     const primary = (navLangs[0] || 'pt').toLowerCase();
     const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').toLowerCase();
 
-    if (primary.startsWith('pt') || tz.includes('sao_paulo') || tz.includes('cuiaba') || tz.includes('manaus') || tz.includes('belem')) {
-      chosenLang = 'pt';
-    } else if (primary.startsWith('es') || tz.includes('madrid') || tz.includes('buenos_aires') || tz.includes('bogota') || tz.includes('santiago') || tz.includes('mexico')) {
+    // 1. Espanhol se navegador for espanhol ou timezone de país hispânico
+    if (primary.startsWith('es') || tz.includes('madrid') || tz.includes('buenos_aires') || tz.includes('bogota') || tz.includes('santiago') || tz.includes('mexico') || tz.includes('montevideo') || tz.includes('lima')) {
       chosenLang = 'es';
-    } else {
+    } 
+    // 2. Inglês se navegador for explicitamente inglês E timezone for de país anglófono / fora da América Latina
+    else if (primary.startsWith('en') && !tz.includes('america/sao_paulo') && !tz.includes('america/fortaleza') && !tz.includes('america/recife') && !tz.includes('america/bahia') && !tz.includes('america/belem') && !tz.includes('america/manaus') && !tz.includes('america/cuiaba') && !tz.includes('america/campo_grande') && !tz.includes('america/maceio') && !tz.includes('brazil')) {
       chosenLang = 'en';
+    } 
+    // 3. Padrão oficial corporativo: Português (Brasil)
+    else {
+      chosenLang = 'pt';
     }
   }
 
