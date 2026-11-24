@@ -11,12 +11,16 @@ export function validate<T extends z.ZodTypeAny>(schema: T, body: unknown): { da
   return { data: result.data };
 }
 
+// Sanitizador anti-perturbação Parseltongue / Zero-Width / Injeção de caracteres invisíveis
+const cleanHiddenChars = (val: string) =>
+  typeof val === 'string' ? val.replace(/[\u200B-\u200D\uFEFF\u202A-\u202E]/g, '').trim() : val;
+
 const optStr = z.string().trim().optional().nullable();
 const optNum = z.coerce.number().optional().nullable();
 const idList = z.array(z.string().min(1)).max(500);
 
 export const LoginSchema = z.object({
-  email: z.string().trim().email('Email inválido'),
+  email: z.string().transform(cleanHiddenChars).pipe(z.string().email('Email inválido')),
   password: z.string().min(1, 'Senha obrigatória'),
   turnstile_token: z.string().optional(),
 });
@@ -60,8 +64,8 @@ export const ClientUpsertSchema = z.object({
   notes: optStr,
 });
 export const ClientUserCreateSchema = z.object({
-  email: z.string().trim().email('Email inválido'),
-  name: z.string().trim().min(1),
+  email: z.string().transform(cleanHiddenChars).pipe(z.string().email('Email inválido')),
+  name: z.string().transform(cleanHiddenChars).pipe(z.string().min(1)),
   role: z.string().trim().optional(),
   password: z.string().min(8).optional(),
 });

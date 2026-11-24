@@ -98,6 +98,14 @@ export function verifyToken(token: string): any {
   return jwt.verify(token, JWT_SECRET);
 }
 
+// ── Cloudflare & Edge Client IP Resolver ──────────────────────
+export function getClientIp(req: any): string {
+  return (req?.headers?.['cf-connecting-ip'] as string) ||
+         (req?.headers?.['x-real-ip'] as string) ||
+         req?.ip ||
+         '127.0.0.1';
+}
+
 // ── Turnstile ─────────────────────────────────────────────────
 export async function verifyTurnstile(token: string | undefined, remoteIp: string): Promise<boolean> {
   const secret = process.env.TURNSTILE_SECRET_KEY;

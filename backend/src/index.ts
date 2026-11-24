@@ -370,7 +370,15 @@ async function main() {
     contentSecurityPolicy: false,
     hsts: { maxAge: 15552000, includeSubDomains: true },
   });
-  await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
+  await app.register(rateLimit, {
+    max: 300,
+    timeWindow: '1 minute',
+    keyGenerator: (req) => {
+      return (req.headers['cf-connecting-ip'] as string) ||
+             (req.headers['x-real-ip'] as string) ||
+             req.ip;
+    },
+  });
   await app.register(websocket);
 
   // HTTPS redirection behind reverse proxy (safe for CORS preflights and mutable API methods)

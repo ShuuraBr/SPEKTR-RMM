@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import { createHash } from 'crypto';
 import { Secret } from 'otpauth';
 import {
-  db, requireAuth, validate, insertAudit,
+  db, requireAuth, validate, insertAudit, getClientIp,
   LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema,
   ChangePasswordSchema, TwoFaConfirmSchema, TwoFaConfirmEmailSchema, TwoFaDisableSchema,
   JWT_SECRET, signToken, verifyTurnstile, makeTotp, verifyTotpCode,
@@ -25,7 +25,7 @@ function otpEmailHtml(code: string) {
   `;
 }
 
-async function finishLogin(user: any) {
+async function finishLogin(user: any, clientIp = '127.0.0.1') {
   await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
   await insertAudit({
     userId: user.id,
@@ -33,7 +33,7 @@ async function finishLogin(user: any) {
     action: 'login',
     resource: user.email,
     details: { role: user.role, name: user.name },
-    ip: '127.0.0.1',
+    ip: clientIp,
   }).catch(() => {});
   let client = null;
   let plan = null;
@@ -71,7 +71,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(LoginSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { email, password, turnstile_token } = v.data;
-    if (!(await verifyTurnstile(turnstile_token, req.ip))) {
+    const clientIp = getClientIp(req);
+    if (!(await verifyTurnstile(turnstile_token, clientIp))) {
       return reply.status(403).send({ error: 'Verificação anti-bot falhou, recarregue a página' });
     }
     let users: any[];
@@ -100,13 +101,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const pending_token = jwt.sign({ id: user.id, pending2fa: true, method: 'totp' }, JWT_SECRET, { expiresIn: '5m' });
       return { requires_2fa: true, pending_token, method: 'totp' };
     }
-    return finishLogin(user);
+    return finishLogin(user, clientIp);
   });
 
   app.post('/api/auth/2fa/login-verify', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req: any, reply) => {
     const v = validate(TwoFaLoginVerifySchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { pending_token, code } = v.data;
+    const clientIp = getClientIp(req);
     let payload: any;
     try {
       payload = jwt.verify(pending_token, JWT_SECRET);
@@ -120,14 +122,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       if (codeHash !== payload.codeHash) return reply.status(401).send({ error: 'Código incorreto' });
       const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
       if (!users2.length) return reply.status(401).send({ error: 'Usuário inválido' });
-      return finishLogin(users2[0]);
+      return finishLogin(users2[0], clientIp);
     }
 
     const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
     if (!users2.length || !users2[0].totp_secret) return reply.status(401).send({ error: 'Usuário inválido' });
     const user2 = users2[0];
     if (!verifyTotpCode(user2.totp_secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
-    return finishLogin(user2);
+    return finishLogin(user2, clientIp);
   });
 
   app.get('/api/auth/me', { preHandler: requireAuth }, async (req: any) => {
