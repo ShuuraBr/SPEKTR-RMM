@@ -728,7 +728,7 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
     setDownloading(true);
     const a = document.createElement('a');
     a.href = downloadURL;
-    a.download = `Spektr-Agent-${clientName.replace(/[^a-zA-Z0-9_-]/g, '_')}.exe`;
+    a.download = `Spektr-Agent-${(clientName || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_')}.exe`;
     a.click();
     setTimeout(() => setDownloading(false), 2000);
   };

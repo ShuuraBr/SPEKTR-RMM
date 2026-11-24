@@ -23,6 +23,7 @@ import {
   cancelOfflineAlert,
   sendResilienceAlert,
   setAiWorker,
+  insertAudit,
   n,
   AGENT_EXE_PATH,
   AGENT_VERSION,
@@ -618,6 +619,18 @@ async function main() {
             }
             break;
           }
+          case 'rdp_stopped': {
+            const sid = msg.payload?.session_id;
+            app.log.info(`[RDP] ${machineId} rdp_stopped session=${sid} reason=${msg.payload?.reason}`);
+            if (sid) {
+              const cb = sessionCallbacks.get(sid);
+              if (cb) cb({ type: 'rdp_stopped', payload: msg.payload });
+              sessionCallbacks.delete(sid);
+              sessionCallbacks.delete(sid + ':frame');
+              db.execute(`UPDATE remote_sessions SET ended_at=NOW(), status='completed' WHERE id=?`, [sid]).catch(() => {});
+            }
+            break;
+          }
           case 'process_list':
           case 'kill_ack': {
             const reqId = msg.payload?.req_id ?? msg.payload?.request_id;
@@ -656,6 +669,23 @@ async function main() {
       await cache.del(`machine:online:${machineId}`).catch(() => {});
       db.execute('UPDATE machines SET status=? WHERE id=?', ['offline', machineId]).catch(() => {});
       scheduleOfflineAlert(machineId);
+
+      // Notifica e encerra qualquer sessão RDP ativa desta máquina
+      try {
+        const [activeSessions]: any = await db.execute(
+          `SELECT id FROM remote_sessions WHERE machine_id=? AND status='active'`,
+          [machineId]
+        );
+        for (const sess of (activeSessions || [])) {
+          const cb = sessionCallbacks.get(sess.id);
+          if (cb) cb({ type: 'rdp_stopped', payload: { session_id: sess.id, reason: 'agent_disconnected' } });
+          sessionCallbacks.delete(sess.id);
+          sessionCallbacks.delete(sess.id + ':frame');
+        }
+        if (activeSessions && activeSessions.length > 0) {
+          await db.execute(`UPDATE remote_sessions SET ended_at=NOW(), status='completed' WHERE machine_id=? AND status='active'`, [machineId]);
+        }
+      } catch {}
     });
 
     const ping = setInterval(() => {
@@ -691,6 +721,14 @@ async function main() {
       ) as any;
       if (result.affectedRows) {
         app.log.info(`[LGPD] Expurgo de telemetria: ${result.affectedRows} linhas removidas (retenção ${RETENTION_DAYS}d)`);
+        await insertAudit({
+          userId: 'system',
+          clientId: 'system',
+          action: 'lgpd_telemetry_purge',
+          resource: 'telemetry',
+          details: { purged_rows: result.affectedRows, retention_days: RETENTION_DAYS },
+          ip: '127.0.0.1',
+        }).catch(() => {});
       }
     } catch (err) {
       app.log.error(`[LGPD] Expurgo falhou: ${err}`);

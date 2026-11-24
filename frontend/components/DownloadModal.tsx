@@ -66,7 +66,17 @@ export default function DownloadModal({ clientId, clientName, keys, onClose }: P
       const url   = URL.createObjectURL(blob);
       const a     = document.createElement('a');
       a.href      = url;
-      a.download  = `Spektr-Agent-${clientName.replace(/[^a-zA-Z0-9_-]/g, '_')}.exe`;
+
+      // Prioriza o nome vindo do backend (com a empresa correta) ou calcula do cliente
+      const disposition = res.headers.get('content-disposition');
+      let filename = `Spektr-Agent-${(clientName || 'Empresa').replace(/[^a-zA-Z0-9_-]/g, '_')}.exe`;
+      if (disposition && disposition.includes('filename=')) {
+        const match = disposition.match(/filename=["']?([^"';]+)["']?/);
+        if (match && match[1]) {
+          filename = match[1];
+        }
+      }
+      a.download  = filename;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

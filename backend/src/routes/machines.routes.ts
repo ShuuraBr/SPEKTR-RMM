@@ -98,13 +98,15 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       );
       for (const un of unlocated) {
         try {
-          const res = await fetch(`http://ip-api.com/json/${un.public_ip}?fields=city,regionName,country,countryCode,lat,lon,isp`);
+          const res = await fetch(`https://ipwho.is/${encodeURIComponent(un.public_ip)}`, {
+            signal: AbortSignal.timeout(4000),
+          });
           if (res.ok) {
             const geo: any = await res.json();
-            if (geo && geo.lat && geo.lon) {
+            if (geo && geo.success && geo.latitude && geo.longitude) {
               await db.execute(
                 `UPDATE machines SET latitude=?, longitude=?, city=?, region=?, country=?, isp=?, location_source='ip' WHERE id=?`,
-                [geo.lat, geo.lon, geo.city ?? null, geo.regionName ?? null, geo.country ?? 'Brazil', geo.isp ?? null, un.id]
+                [geo.latitude, geo.longitude, geo.city ?? null, geo.region ?? null, geo.country ?? 'Brazil', geo.connection?.isp ?? null, un.id]
               );
             }
           }
@@ -607,6 +609,10 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       socket.send(JSON.stringify(signed));
     }
     if (stopSid) {
+      const cb = sessionCallbacks.get(stopSid);
+      if (cb) cb({ type: 'rdp_stopped', payload: { session_id: stopSid, reason: 'operator_ended' } });
+      sessionCallbacks.delete(stopSid);
+      sessionCallbacks.delete(stopSid + ':frame');
       await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`, [stopSid]).catch(() => {});
       const opName = req.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Administrador');
       await insertAudit({

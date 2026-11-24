@@ -28,7 +28,10 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     const cid = req.user.client_id;
     if (!cid) return reply.code(403).send({ error: 'Not a client user' });
     const [keys] = await db.execute(
-      `SELECT id, name, key_value, is_active, created_at FROM agent_keys WHERE client_id=? ORDER BY created_at DESC`,
+      `SELECT ak.id, ak.name, ak.key_value, ak.is_active, ak.created_at, c.name as client_name, ak.client_id
+       FROM agent_keys ak
+       LEFT JOIN clients c ON c.id=ak.client_id
+       WHERE ak.client_id=? ORDER BY ak.created_at DESC`,
       [cid]
     ) as any;
     return keys;
@@ -100,9 +103,10 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     const configBuf = Buffer.from(embeddedCfg, 'utf8');
     const output = Buffer.concat([exeBase, MARKER, configBuf]);
 
-    const safeName = (key.client_name as string).replace(/[^a-zA-Z0-9_-]/g, '_');
+    const safeName = (key.client_name as string || 'Empresa').replace(/[^a-zA-Z0-9_-]/g, '_');
     reply.header('Content-Type', 'application/octet-stream');
     reply.header('Content-Disposition', `attachment; filename="Spektr-Agent-${safeName}.exe"`);
+    reply.header('Access-Control-Expose-Headers', 'Content-Disposition');
     reply.header('Content-Length', String(output.length));
     return reply.send(output);
   });

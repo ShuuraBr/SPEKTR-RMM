@@ -52,7 +52,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.46"
+	AgentVersion     = "2.50.47"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -656,6 +656,18 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 		state.conn = conn
 		state.wMu.Unlock()
 
+		defer func() {
+			log.Printf("[RDP] Helper TCP encerrado session=%s", rdpSID)
+			a.send(map[string]interface{}{
+				"type": "rdp_stopped",
+				"payload": map[string]interface{}{
+					"session_id": rdpSID,
+					"reason":     "remote_disconnected",
+				},
+			})
+			stopCaptureHelper(rdpSID)
+		}()
+
 		// Protocolo bidirecional com prefixo de tipo:
 		// 0x01 = frame  (subprocess→service): [2-byte w][2-byte h][JPEG]
 		// 0x02 = monitors (subprocess→service): JSON []RDPMonitorInfo
@@ -810,12 +822,13 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	defer os.Remove(endSigFile)
 
 	var bannerCmd *exec.Cmd
-	if mode == "authorized" {
-		bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
+	// Em conformidade estrita com a LGPD (Art. 6º, VI - Transparência) e diretrizes trabalhistas do TST,
+	// toda sessão remota em desktop interativo exibe banner ostensivo com controle de encerramento local
+	bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
 Add-Type -AssemblyName PresentationFramework, PresentationCore
 [xml]$x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-  Title="Spektr RMM" Height="48" Width="360"
+  Title="Spektr RMM" Height="48" Width="380"
   WindowStyle="None" AllowsTransparency="True" Background="Transparent"
   Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="24" Top="16">
   <Border Background="#01040F" BorderBrush="#F59E0B" BorderThickness="1.5" CornerRadius="24" Padding="14,0" Height="44">
@@ -843,12 +856,11 @@ $w.FindName('BtnEnd').Add_Click({ Set-Content -Path '%s' -Value 'end'; $w.Close(
 $w.ShowDialog() | Out-Null
 `, endSigFile)
 
-		bannerB64 := encodePowershellBase64(bannerScript)
-		bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", bannerB64)
-		bannerCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-		if err := bannerCmd.Start(); err == nil {
-			log.Println("[CAP] Floating desktop session banner iniciado")
-		}
+	bannerB64 := encodePowershellBase64(bannerScript)
+	bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", bannerB64)
+	bannerCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	if err := bannerCmd.Start(); err == nil {
+		log.Println("[CAP] Floating desktop session banner iniciado com controle de encerramento")
 	}
 	defer func() {
 		if bannerCmd != nil && bannerCmd.Process != nil {
@@ -941,11 +953,10 @@ $w.ShowDialog() | Out-Null
 						Scale:      getScale(),
 						Monitors:   mons,
 					}
-					if mode == "silent" {
-						// Modo silencioso: PostMessage — cursor do usuário NÃO se move
+					if mode == "unattended_server" {
 						postMessageInput(cmd.InputType, cmd.Data, sess)
 					} else {
-						// Modo autorizado: SendInput — cursor se move normalmente
+						// Padrão ostensivo e auditável (LGPD/CLT): SendInput com movimento visível do cursor
 						injectInput(cmd.InputType, cmd.Data, sess)
 					}
 				}
@@ -3338,6 +3349,25 @@ type wtsSessionInfoW struct {
 	_              uint32
 }
 
+func isSystemOrSpecialAccount(name string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(name))
+	if upper == "" || upper == "-" || upper == "NULL" {
+		return true
+	}
+	systemKeywords := []string{
+		"SYSTEM", "SISTEMA", "AUTORIDADE NT", "NT AUTHORITY",
+		"LOCAL SERVICE", "SERVICO LOCAL", "SERVIÇO LOCAL",
+		"NETWORK SERVICE", "SERVICO DE REDE", "SERVIÇO DE REDE",
+		"DWM", "UMFD", "FONT DRIVER HOST", "WINDOW MANAGER", "CONSOLE",
+	}
+	for _, kw := range systemKeywords {
+		if strings.Contains(upper, kw) {
+			return true
+		}
+	}
+	return false
+}
+
 func wtsUserNameForSession(sessID uintptr) string {
 	var buf uintptr
 	var bytesReturned uint32
@@ -3355,53 +3385,65 @@ func wtsUserNameForSession(sessID uintptr) string {
 	if bytesReturned < 2 {
 		return ""
 	}
-	name := syscall.UTF16ToString((*[1 << 16]uint16)(unsafe.Pointer(buf))[: bytesReturned/2 : bytesReturned/2])
-	return strings.TrimRight(name, "\x00")
+	userName := syscall.UTF16ToString((*[1 << 16]uint16)(unsafe.Pointer(buf))[: bytesReturned/2 : bytesReturned/2])
+	userName = strings.TrimRight(userName, "\x00")
+	if isSystemOrSpecialAccount(userName) {
+		return ""
+	}
+
+	// Consulta o domínio do usuário na mesma sessão (wtsDomainName = 7)
+	var domainBuf uintptr
+	var domainBytes uint32
+	const wtsDomainName = 7
+	rDom, _, _ := procWTSQuerySessionInformation.Call(
+		wtsCurrentServerHandle,
+		sessID,
+		wtsDomainName,
+		uintptr(unsafe.Pointer(&domainBuf)),
+		uintptr(unsafe.Pointer(&domainBytes)),
+	)
+	if rDom != 0 && domainBuf != 0 {
+		defer procWTSFreeMemory.Call(domainBuf)
+		if domainBytes >= 2 {
+			domain := syscall.UTF16ToString((*[1 << 16]uint16)(unsafe.Pointer(domainBuf))[: domainBytes/2 : domainBytes/2])
+			domain = strings.TrimRight(domain, "\x00")
+			if domain != "" && !isSystemOrSpecialAccount(domain) {
+				return domain + "\\" + userName
+			}
+		}
+	}
+	return userName
 }
 
-// wtsActiveConsoleUserName asks Terminal Services directly for the console
-// (physical keyboard/monitor) session's logged-on user — the same WTS API
-// the RDP subsystem already relies on (getSessionToken/
-// WTSGetActiveConsoleSessionId), and the correct way for a SYSTEM-context
-// service to identify the interactive user. Win32_ComputerSystem.UserName
-// via WMI is documented to be unreliable when queried from a SYSTEM/
-// Session-0 caller — this was the actual reason "usuário atual" never
-// populated even once telemetry itself was confirmed running fine
-// (agent_version was updating via the same telemetry cycle). This alone
-// still missed a user connected over RDP rather than sitting at the
-// console, hence wtsAnyActiveSessionUserName below as a further fallback.
 func wtsActiveConsoleUserName() string {
 	sessID, _, _ := procWTSGetActiveConsoleSessionId.Call()
 	if sessID == 0xFFFFFFFF {
 		return ""
 	}
-	return wtsUserNameForSession(sessID)
+	name := wtsUserNameForSession(sessID)
+	if isSystemOrSpecialAccount(name) {
+		return ""
+	}
+	return name
 }
 
-// wtsAnyActiveSessionUserName enumerates Terminal Services sessions, prioritizing
-// WTSActive (state == 0) interactive users (console or RDP) so that an active operator
-// (e.g. fabricio.everto) is never shadowed by an earlier disconnected session (e.g. breno.vilela).
 func wtsAnyActiveSessionUserName() string {
 	var sessionInfo uintptr
 	var count uint32
 	r, _, _ := procWTSEnumerateSessions.Call(wtsCurrentServerHandle, 0, 1,
 		uintptr(unsafe.Pointer(&sessionInfo)), uintptr(unsafe.Pointer(&count)))
 	if r == 0 || sessionInfo == 0 {
-		log.Printf("[USER] WTSEnumerateSessions falhou (ret=%d)", r)
 		return ""
 	}
 	defer procWTSFreeMemory.Call(sessionInfo)
 	entries := (*[1 << 10]wtsSessionInfoW)(unsafe.Pointer(sessionInfo))[:count:count]
-	log.Printf("[USER] WTSEnumerateSessions: %d sessão(ões)", count)
 
 	var fallbackName string
-	// Pass 1: Procura explicitamente sessões ativas (WTSActive = 0)
 	for _, e := range entries {
 		name := strings.TrimSpace(wtsUserNameForSession(uintptr(e.SessionID)))
-		if name == "" || strings.EqualFold(name, "SYSTEM") || strings.EqualFold(name, "LOCAL SERVICE") || strings.EqualFold(name, "NETWORK SERVICE") || strings.HasPrefix(strings.ToUpper(name), "DWM-") || strings.HasPrefix(strings.ToUpper(name), "UMFD-") {
+		if isSystemOrSpecialAccount(name) {
 			continue
 		}
-		log.Printf("[USER]   session=%d state=%d user=%q", e.SessionID, e.State, name)
 		if e.State == 0 { // WTSActive
 			log.Printf("[USER] Sessão WTSActive encontrada: %s (session %d)", name, e.SessionID)
 			return name
@@ -3418,14 +3460,51 @@ func wtsAnyActiveSessionUserName() string {
 	return ""
 }
 
-// stringFnTimeout runs a string-returning function with a time bound. The
-// WTS calls (wtsActiveConsoleUserName/wtsAnyActiveSessionUserName) look like
-// plain local syscalls but actually RPC into the Terminal Services service
-// (termsrv.exe) — if that service is wedged (plausible after the extensive
-// RDP testing done on these exact machines today), the call can hang same
-// as the WMI/subprocess calls already wrapped elsewhere in this file, and
-// unlike those, nothing protected this one — collectCurrentUser() put WTS
-// first, so a hang here blocked every other fallback from ever running.
+func getExplorerProcessOwner() string {
+	const (
+		TH32CS_SNAPPROCESS = 0x00000002
+		PROCESS_QUERY_INFO = 0x0400
+	)
+	snap, _, _ := procCreateToolhelp32Snapshot.Call(TH32CS_SNAPPROCESS, 0)
+	if snap == 0 || snap == ^uintptr(0) {
+		return ""
+	}
+	defer syscall.CloseHandle(syscall.Handle(snap))
+
+	var pe processEntry32W
+	pe.dwSize = uint32(unsafe.Sizeof(pe))
+
+	r, _, _ := procProcess32FirstW.Call(snap, uintptr(unsafe.Pointer(&pe)))
+	for r != 0 {
+		exeName := syscall.UTF16ToString(pe.szExeFile[:])
+		if strings.EqualFold(exeName, "explorer.exe") {
+			pid := uintptr(pe.th32ProcessID)
+			hProc, _, _ := procOpenProcess.Call(PROCESS_QUERY_INFO, 0, pid)
+			if hProc != 0 {
+				var token syscall.Handle
+				ret, _, _ := procOpenProcessToken2.Call(hProc, windows.TOKEN_QUERY, uintptr(unsafe.Pointer(&token)))
+				syscall.CloseHandle(syscall.Handle(hProc))
+				if ret != 0 && token != 0 {
+					wToken := windows.Token(token)
+					tokenUser, err := wToken.GetTokenUser()
+					syscall.CloseHandle(token)
+					if err == nil && tokenUser != nil {
+						account, domain, _, errLookup := tokenUser.User.Sid.LookupAccount("")
+						if errLookup == nil && account != "" && !isSystemOrSpecialAccount(account) {
+							if domain != "" && !isSystemOrSpecialAccount(domain) {
+								return domain + "\\" + account
+							}
+							return account
+						}
+					}
+				}
+			}
+		}
+		r, _, _ = procProcess32NextW.Call(snap, uintptr(unsafe.Pointer(&pe)))
+	}
+	return ""
+}
+
 func stringFnTimeout(timeout time.Duration, fn func() string) string {
 	ch := make(chan string, 1)
 	go func() { ch <- fn() }()
@@ -3438,18 +3517,21 @@ func stringFnTimeout(timeout time.Duration, fn func() string) string {
 }
 
 func collectCurrentUser() string {
-	if name := stringFnTimeout(5*time.Second, wtsActiveConsoleUserName); name != "" {
+	// 1. Tenta usuário da sessão física ativa (console)
+	if name := stringFnTimeout(3*time.Second, wtsActiveConsoleUserName); name != "" && !isSystemOrSpecialAccount(name) {
 		return clean(name)
 	}
-	if name := stringFnTimeout(5*time.Second, wtsAnyActiveSessionUserName); name != "" {
+	// 2. Tenta qualquer sessão interativa ativa (console ou RDP)
+	if name := stringFnTimeout(3*time.Second, wtsAnyActiveSessionUserName); name != "" && !isSystemOrSpecialAccount(name) {
 		return clean(name)
 	}
-	log.Printf("[USER] WTS console session vazia, tentando fallbacks")
-	// Method 1: WMI Win32_ComputerSystem.UserName. wmi.Query has no built-in
-	// timeout/context support, and a stuck WMI provider (observed hanging
-	// this exact call in production, permanently freezing telemetryLoop —
-	// not even the timeout-protected fallbacks below ever ran, since
-	// execution never reached them) would block forever without this.
+
+	// 3. Processo explorer.exe (área de trabalho ativa)
+	if expUser := getExplorerProcessOwner(); expUser != "" && !isSystemOrSpecialAccount(expUser) {
+		return clean(expUser)
+	}
+
+	// 4. Method WMI Win32_ComputerSystem.UserName
 	type wmiResult struct {
 		rows []Win32_ComputerSystem
 		err  error
@@ -3463,66 +3545,29 @@ func collectCurrentUser() string {
 	select {
 	case res := <-wmiCh:
 		if res.err == nil && len(res.rows) > 0 && res.rows[0].UserName != "" {
-			return clean(res.rows[0].UserName)
+			if !isSystemOrSpecialAccount(res.rows[0].UserName) {
+				return clean(res.rows[0].UserName)
+			}
 		}
-		if res.err != nil {
-			log.Printf("[USER] WMI falhou: %v", res.err)
-		} else {
-			log.Printf("[USER] WMI vazio (rows=%d)", len(res.rows))
-		}
-	case <-time.After(5 * time.Second):
-		log.Printf("[USER] WMI travou (timeout 5s)")
+	case <-time.After(3 * time.Second):
 	}
-	// Method 2: "query user" — USERNAME is fields[0], strip leading >
-	out2, err2 := execTimeout(5*time.Second, "query", "user")
-	if err2 != nil {
-		log.Printf("[USER] 'query user' falhou: %v", err2)
-	}
+
+	// 5. 'query user'
+	out2, err2 := execTimeout(3*time.Second, "query", "user")
 	if err2 == nil {
 		lines := strings.Split(decodeWindows(out2), "\n")
 		for _, line := range lines[1:] {
 			fields := strings.Fields(line)
 			if len(fields) > 3 && (strings.Contains(line, "Active") || strings.Contains(line, "Ativo")) {
 				user := strings.TrimPrefix(fields[0], ">")
-				if user != "" && !strings.EqualFold(user, "console") {
+				if user != "" && !isSystemOrSpecialAccount(user) {
 					return user
 				}
 			}
 		}
 	}
-	// Method 2b: "qwinsta" — SESSIONNAME is fields[0], USERNAME is fields[1]
-	out2b, err2b := execTimeout(5*time.Second, "qwinsta")
-	if err2b == nil {
-		lines := strings.Split(decodeWindows(out2b), "\n")
-		for _, line := range lines[1:] {
-			fields := strings.Fields(line)
-			if len(fields) > 3 && (strings.Contains(line, "Active") || strings.Contains(line, "Ativo")) {
-				// fields[1] = username, skip if it looks like a session type
-				if len(fields) > 1 && fields[1] != "" && !strings.EqualFold(fields[1], "console") {
-					return fields[1]
-				}
-				// fields[0] stripped of > is username in some Windows versions
-				user := strings.TrimPrefix(fields[0], ">")
-				if user != "" && !strings.EqualFold(user, "console") && !strings.EqualFold(user, "rdp-tcp") {
-					return user
-				}
-			}
-		}
-	}
-	// Method 3: PowerShell - mais confiável em domínio
-	for _, script := range []string{
-		"(Get-WmiObject Win32_ComputerSystem).UserName",
-		`(Get-WmiObject -Query 'SELECT * FROM Win32_LoggedOnUser' | Select-Object -First 1 | ForEach-Object { $_.Antecedent } | ForEach-Object { ($_ -split '"')[1] }`,
-		"[System.Security.Principal.WindowsIdentity]::GetCurrent().Name",
-	} {
-		out2, err := execTimeout(5*time.Second, "powershell", "-NoProfile", "-NonInteractive", "-Command", script)
-		if err == nil {
-			u := strings.TrimSpace(decodeWindows(out2))
-			if u != "" && !strings.EqualFold(u, "null") && !strings.Contains(strings.ToUpper(u), "SYSTEM") && !strings.Contains(strings.ToUpper(u), "SERVICE") {
-				return u
-			}
-		}
-	}
+
+	// Se ninguém estiver logado (ou na tela de bloqueio), retorna string vazia
 	return ""
 }
 
@@ -4608,11 +4653,13 @@ func (a *Agent) doUpdate(url string) {
 		":allstopped\r\n" +
 		"echo %date% %time% [BAT] servicos parados ou timeout (w=%w%) >> \"%LOG%\"\r\n" +
 		"taskkill /F /IM spektr-agent.exe >> \"%LOG%\" 2>&1\r\n" +
+		"taskkill /F /IM spektr-watchdog.exe >> \"%LOG%\" 2>&1\r\n" +
+		"taskkill /F /IM spektr-capture-helper.exe >> \"%LOG%\" 2>&1\r\n" +
 		"ping 127.0.0.1 -n 2 >nul\r\n" +
 		"set c=0\r\n" +
 		":tryreplace\r\n" +
-		"set OLDFILE=\"%~2.%random%.old\"\r\n" +
-		"ren \"%~2\" %OLDFILE% >nul 2>&1\r\n" +
+		"set OLDFILE=%~nx2.%random%.old\r\n" +
+		"ren \"%~2\" \"%OLDFILE%\" >nul 2>&1\r\n" +
 		"copy /y \"%~1\" \"%~2\" >>\"%LOG%\" 2>&1\r\n" +
 		"if not errorlevel 1 goto replaced\r\n" +
 		"set /a c+=1\r\n" +
@@ -4622,14 +4669,14 @@ func (a *Agent) doUpdate(url string) {
 		"goto tryreplace\r\n" +
 		":copyfailed\r\n" +
 		"echo %date% %time% [BAT] ERRO CRITICO: copy falhou apos 15 tentativas. Executando rollback... >> \"%LOG%\"\r\n" +
-		"if not exist \"%~2\" if exist %OLDFILE% ren %OLDFILE% \"%~nx2\" >>\"%LOG%\" 2>&1\r\n" +
+		"if not exist \"%~2\" if exist \"%~dp2%OLDFILE%\" ren \"%~dp2%OLDFILE%\" \"%~nx2\" >>\"%LOG%\" 2>&1\r\n" +
 		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
 		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
 		"exit /b 1\r\n" +
 		":replaced\r\n" +
 		"echo %date% %time% [BAT] binario substituido com sucesso (tentativa %c%) >> \"%LOG%\"\r\n" +
 		"del /f /q \"%~1\" >nul 2>&1\r\n" +
-		"del /f /q \"%~dp2spektr-agent-*.old\" >nul 2>&1\r\n" +
+		"del /f /q \"%~dp2spektr-agent*.old*\" >nul 2>&1\r\n" +
 		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
 		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
 		"echo %date% %time% [BAT] auto-update concluido com sucesso! >> \"%LOG%\"\r\n" +
@@ -4641,14 +4688,6 @@ func (a *Agent) doUpdate(url string) {
 	}
 
 	// ── 3. Executar o .bat em background ──
-	// -Verb RunAs pedia elevação UAC — mas o serviço já roda como LocalSystem
-	// (o nível de privilégio mais alto do Windows) e não tem desktop
-	// interativo pra exibir o prompt de consentimento, então a chamada
-	// travava ou falhava silenciosamente sem nunca rodar o .bat. É por isso
-	// que updates vinham baixando o binário mas nunca trocando de fato —
-	// confirmado no log: "Script de atualização iniciado" seguido de nada,
-	// repetidas vezes. LocalSystem já pode parar o serviço e copiar o
-	// arquivo sem elevação nenhuma.
 	cmd := exec.Command("cmd.exe", "/c", batchPath, tmpExe, exePath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000200 | 0x08000000} // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 	if startErr := cmd.Start(); startErr != nil {
@@ -4658,11 +4697,12 @@ func (a *Agent) doUpdate(url string) {
 	cmd.Process.Release()
 
 	// Parar Watchdog primeiro para evitar que ele ressuscite o Agent antes do tempo
-	execTimeoutCombined(10*time.Second, "sc", "stop", watchdogServiceName)
-	log.Printf("[UPDATE] Script de atualização iniciado — solicitando parada formal via SCM")
-	if out, err := execTimeoutCombined(15*time.Second, "sc", "stop", serviceName); err != nil {
-		log.Printf("[UPDATE] sc stop: %v | %s — encerrando mesmo assim", err, out)
-	}
+	execTimeoutCombined(5*time.Second, "sc", "stop", watchdogServiceName)
+	log.Printf("[UPDATE] Script de atualização iniciado — encerrando processo do agente para liberar o binário")
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		os.Exit(0)
+	}()
 }
 
 // ── Script execution ──────────────────────────────────────────
@@ -4925,23 +4965,26 @@ func normalizeWsURL(url string) string {
 }
 
 func isRunningAsAdmin() bool {
-	var sid *windows.SID
-	err := windows.AllocateAndInitializeSid(
-		&windows.SECURITY_NT_AUTHORITY,
-		2,
-		windows.SECURITY_BUILTIN_DOMAIN_RID,
-		windows.DOMAIN_ALIAS_RID_ADMINS,
-		0, 0, 0, 0, 0, 0,
-		&sid,
+	var token windows.Token
+	err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY, &token)
+	if err != nil {
+		return false
+	}
+	defer token.Close()
+
+	var elevation uint32
+	var returnedLen uint32
+	err = windows.GetTokenInformation(
+		token,
+		windows.TokenElevation,
+		(*byte)(unsafe.Pointer(&elevation)),
+		uint32(unsafe.Sizeof(elevation)),
+		&returnedLen,
 	)
 	if err != nil {
 		return false
 	}
-	defer windows.FreeSid(sid)
-
-	token := windows.Token(0)
-	member, err := token.IsMember(sid)
-	return err == nil && member
+	return elevation != 0
 }
 
 func runElevated() error {
@@ -4949,7 +4992,12 @@ func runElevated() error {
 	if err != nil {
 		return err
 	}
-	cwd, _ := os.Getwd()
+	exe, _ = filepath.Abs(exe)
+	// Usa SystemRoot para cwd para não falhar em caminhos UNC de rede
+	cwd := os.Getenv("SystemRoot")
+	if cwd == "" {
+		cwd = "C:\\Windows"
+	}
 	args := strings.Join(os.Args[1:], " ")
 
 	verbPtr, _ := windows.UTF16PtrFromString("runas")
@@ -5015,10 +5063,12 @@ func installService(serverURL, apiKey string) {
 	execTimeoutCombined(10*time.Second, "sc", "delete", watchdogServiceName)
 	time.Sleep(1 * time.Second)
 
-	// Encerra qualquer processo remanescente do spektr-agent que não seja este instalador
+	// Encerra qualquer processo remanescente do spektr-agent, watchdog ou helper
 	myPID := os.Getpid()
 	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-agent.exe", "/FI", fmt.Sprintf("PID ne %d", myPID))
-	time.Sleep(500 * time.Millisecond)
+	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-watchdog.exe")
+	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-capture-helper.exe")
+	time.Sleep(1 * time.Second)
 	log.Printf("[INSTALL] serviços e processos anteriores encerrados")
 
 	if exePath != destPath {
@@ -5027,25 +5077,28 @@ func installService(serverURL, apiKey string) {
 			log.Fatalf("[INSTALL] leitura do executável: %v", err)
 		}
 		var copyErr error
-		oldDest := destPath + ".old"
-		_ = os.Remove(oldDest)
+		oldDest := fmt.Sprintf("%s.old.%d", destPath, time.Now().UnixNano())
 		_ = os.Rename(destPath, oldDest)
 
-		for attempt := 0; attempt < 5; attempt++ {
-			// 20s per attempt — generous enough that a legitimate slow AV
-			// scan still finishes, but bounded so a truly stuck syscall
-			// fails loudly instead of hanging installService() forever.
+		for attempt := 0; attempt < 8; attempt++ {
+			if _, statErr := os.Stat(destPath); statErr == nil {
+				_ = os.Rename(destPath, fmt.Sprintf("%s.old.%d", destPath, time.Now().UnixNano()))
+			}
 			if copyErr = writeFileTimeout(20*time.Second, destPath, input, 0755); copyErr == nil {
 				break
 			}
 			log.Printf("[INSTALL] copiar (tentativa %d): %v", attempt+1, copyErr)
-			_ = os.Rename(destPath, oldDest)
 			time.Sleep(1 * time.Second)
 		}
 		if copyErr != nil {
 			log.Fatalf("[INSTALL] copiar: %v", copyErr)
 		}
-		_ = os.Remove(oldDest)
+		// Limpeza preventiva de arquivos temporários antigos
+		if oldFiles, _ := filepath.Glob(filepath.Join(installDir, "spektr-agent*.old*")); len(oldFiles) > 0 {
+			for _, of := range oldFiles {
+				_ = os.Remove(of)
+			}
+		}
 		log.Printf("[INSTALL] binário copiado para %s", destPath)
 	}
 	machineID := generateMachineID()

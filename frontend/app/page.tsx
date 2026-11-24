@@ -37,17 +37,35 @@ export default function MachinesPage() {
   const [showInstall, setShowInstall]     = useState(false);
   const [serverAgentVer, setServerAgentVer] = useState('');
   const [myKeys, setMyKeys]               = useState<any[]>([]);
+  const [clientInfo, setClientInfo]       = useState<{ id: string; name: string }>({ id: '', name: '' });
   const [groupForm, setGroupForm]         = useState({ name: '', description: '', machine_ids: [] as string[] });
   const [expandedGroup, setExpandedGroup] = useState<string|null>(null);
   const [expandedMembers, setExpandedMembers] = useState<Machine[]>([]);
   const [pruning, setPruning]             = useState(false);
 
   useEffect(() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('spektr_user') ?? '{}');
+      if (u.client_name || u.client_id) {
+        setClientInfo({ id: u.client_id || '', name: u.client_name || '' });
+      }
+    } catch {}
+
     // Fetch server agent version for update notifications
     authFetch(`${API}/api/agent/version`)
       .then(r => r.ok ? r.json() : null)
       .then(d => { if (d?.version) setServerAgentVer(d.version); })
       .catch(() => {});
+
+    authFetch(`${API}/api/auth/me`)
+      .then(r => r.ok ? r.json() : null)
+      .then(u => {
+        if (u?.client_name || u?.client_id) {
+          setClientInfo({ id: u.client_id || '', name: u.client_name || '' });
+        }
+      })
+      .catch(() => {});
+
     fetchAll();
 
     const close = () => setMenuOpen(null);
@@ -219,7 +237,11 @@ export default function MachinesPage() {
         <div className="flex items-center gap-2">
           <button onClick={async () => {
               const data = await authFetch(`${API}/api/my/keys`).then(r => r.json()).catch(() => []);
-              setMyKeys(Array.isArray(data) ? data : []);
+              const keys = Array.isArray(data) ? data : [];
+              setMyKeys(keys);
+              if (keys[0]?.client_name) {
+                setClientInfo((prev: any) => ({ ...prev, name: keys[0].client_name, id: keys[0].client_id || prev.id }));
+              }
               setShowInstall(true);
             }}
             className="flex items-center gap-1.5 px-3 py-2 bg-blue-600 hover:bg-blue-500 text-white rounded-lg text-sm font-medium transition-colors">
@@ -573,8 +595,8 @@ export default function MachinesPage() {
       )}
       {showInstall && (
         <DownloadModal
-          clientId=""
-          clientName="Minha Empresa"
+          clientId={clientInfo.id}
+          clientName={clientInfo.name || myKeys[0]?.client_name || 'Minha Empresa'}
           keys={myKeys}
           onClose={() => setShowInstall(false)}
         />

@@ -1,6 +1,10 @@
 'use client';
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2, Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste } from 'lucide-react';
+import {
+  Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2,
+  Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste,
+  GripHorizontal, ChevronUp, ChevronDown, Command, X,
+} from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
 
@@ -40,6 +44,51 @@ export default function RDPPage() {
   const [frameH, setFrameH]         = useState(0);
   const [cursorPos, setCursorPos]   = useState({ x: 0, y: 0, visible: false });
   const [clipboardMsg, setClipboardMsg] = useState('');
+
+  // Floating Draggable Remote Toolbar state (AnyDesk & TeamViewer style)
+  const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number } | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [toolbarMinimized, setToolbarMinimized] = useState(false);
+  const dragStartRef = useRef<{ startX: number; startY: number; initX: number; initY: number } | null>(null);
+  const toolbarRef = useRef<HTMLDivElement>(null);
+
+  const handlePointerDown = (e: React.PointerEvent) => {
+    e.preventDefault();
+    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    setIsDragging(true);
+    const wrapRect = wrapRef.current?.getBoundingClientRect();
+    const rect = toolbarRef.current?.getBoundingClientRect();
+    const currentX = toolbarPos ? toolbarPos.x : (rect && wrapRect ? rect.left - wrapRect.left : (wrapRect ? wrapRect.width / 2 - 250 : 20));
+    const currentY = toolbarPos ? toolbarPos.y : (rect && wrapRect ? rect.top - wrapRect.top : 12);
+    dragStartRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      initX: currentX,
+      initY: currentY,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (!isDragging || !dragStartRef.current) return;
+    const deltaX = e.clientX - dragStartRef.current.startX;
+    const deltaY = e.clientY - dragStartRef.current.startY;
+    const wrapRect = wrapRef.current?.getBoundingClientRect();
+    const maxW = wrapRect ? wrapRect.width : window.innerWidth;
+    const maxH = wrapRect ? wrapRect.height : window.innerHeight;
+    const barWidth = toolbarRef.current?.offsetWidth || 300;
+    const barHeight = toolbarRef.current?.offsetHeight || 44;
+    const newX = Math.max(8, Math.min(maxW - barWidth - 8, dragStartRef.current.initX + deltaX));
+    const newY = Math.max(8, Math.min(maxH - barHeight - 8, dragStartRef.current.initY + deltaY));
+    setToolbarPos({ x: newX, y: newY });
+  };
+
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (isDragging) {
+      try { (e.target as HTMLElement).releasePointerCapture(e.pointerId); } catch {}
+      setIsDragging(false);
+      dragStartRef.current = null;
+    }
+  };
 
   const setS = (s: typeof status, msg = '') => {
     statusRef.current = s; setStatus(s); if (msg) setStatusMsg(msg);
@@ -101,11 +150,15 @@ export default function RDPPage() {
     cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
       const canvas = canvasRef.current; if (!canvas) return;
-      const ctx = canvas.getContext('2d'); if (!ctx) return;
+      const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      if (!ctx) return;
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-      const img = imgRef.current ?? new Image();
-      imgRef.current = img;
-      img.onload = () => ctx.drawImage(img, 0, 0, w, h);
+      const img = new Image();
+      img.onload = () => {
+        if (canvasRef.current === canvas) {
+          ctx.drawImage(img, 0, 0, w, h);
+        }
+      };
       img.src = src;
     });
   }, []);
@@ -175,6 +228,19 @@ export default function RDPPage() {
             setTimeout(() => setClipboardMsg(''), 2500);
             return;
           }
+          if (msg.type === 'rdp_stopped' || msg.type === 'rdp_closed') {
+            const reason = msg.payload?.reason || msg.reason;
+            let reasonMsg = 'Sessão remota encerrada.';
+            if (reason === 'remote_disconnected') {
+              reasonMsg = 'O usuário ou serviço remoto desconectou a sessão.';
+            } else if (reason === 'agent_disconnected') {
+              reasonMsg = 'O agente da máquina remota foi desconectado.';
+            } else if (reason === 'operator_ended') {
+              reasonMsg = 'Sessão encerrada pelo operador.';
+            }
+            stopRDP(reasonMsg);
+            return;
+          }
 
           const frameData = msg.frame ?? msg.payload?.frame;
           const fw = msg.width  ?? msg.payload?.width;
@@ -194,7 +260,7 @@ export default function RDPPage() {
     } catch (err: any) { setS('error', err.message ?? 'Erro desconhecido'); }
   };
 
-  const stopRDP = async () => {
+  const stopRDP = async (customMsg?: string) => {
     esRef.current?.close(); esRef.current = null;
     inputWsRef.current?.close(); inputWsRef.current = null;
     cancelAnimationFrame(rafRef.current);
@@ -205,9 +271,24 @@ export default function RDPPage() {
       }).catch(() => {});
     }
     sessionRef.current = '';
-    setS('idle', ''); setMonitors([]); setFps(0); setFrameKB(0); setFrameW(0); setFrameH(0);
+    setS('idle', customMsg || '');
+    setMonitors([]); setFps(0); setFrameKB(0); setFrameW(0); setFrameH(0);
+    setToolbarPos(null);
+    setToolbarMinimized(false);
     const canvas = canvasRef.current;
     if (canvas) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height);
+  };
+
+  const sendCtrlAltDel = () => {
+    if (statusRef.current !== 'connected' || !sessionRef.current) return;
+    sendInput('keydown', { keyCode: 17, key: 'Control' });
+    sendInput('keydown', { keyCode: 18, key: 'Alt' });
+    sendInput('keydown', { keyCode: 46, key: 'Delete' });
+    setTimeout(() => {
+      sendInput('keyup', { keyCode: 46, key: 'Delete' });
+      sendInput('keyup', { keyCode: 18, key: 'Alt' });
+      sendInput('keyup', { keyCode: 17, key: 'Control' });
+    }, 60);
   };
 
   const switchMonitor = async (idx: number) => {
@@ -437,7 +518,7 @@ export default function RDPPage() {
                 <RefreshCw size={13} className="animate-spin"/>
                 {status === 'waiting_auth' ? 'Aguardando autorização...' : 'Conectando...'}
               </div>
-              <button onClick={stopRDP} className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-400 rounded-lg text-xs transition-colors">
+              <button onClick={() => stopRDP()} className="px-3 py-1.5 bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-400 rounded-lg text-xs transition-colors">
                 Cancelar
               </button>
             </div>
@@ -461,7 +542,7 @@ export default function RDPPage() {
                 {inputEnabled ? <Unlock size={12}/> : <Lock size={12}/>}
                 {inputEnabled ? 'Controle ativo' : 'Somente visualização'}
               </button>
-              <button onClick={stopRDP}
+              <button onClick={() => stopRDP()}
                 className="flex items-center gap-1.5 px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 border border-red-500/30 text-red-400 rounded-lg text-xs font-medium transition-colors">
                 <Square size={12}/> Encerrar
               </button>
@@ -501,40 +582,169 @@ export default function RDPPage() {
         className="relative bg-black rounded-xl overflow-hidden border border-gray-800 flex items-center justify-center"
         style={{ flex: 1, minHeight: fullscreen ? 0 : 500 }}>
 
-        {/* Floating Top HUD for Fullscreen Mode */}
-        {fullscreen && (
-          <div className="absolute top-3 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-1.5 bg-gray-950/90 backdrop-blur-md border border-gray-700/80 rounded-full shadow-2xl transition-opacity hover:opacity-100 opacity-80">
-            <span className="text-emerald-400 text-xs font-semibold flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"/>
-              {connected ? `${fps} fps · ${frameW}x${frameH}` : 'Conectando...'}
-            </span>
-            <span className="text-gray-700">|</span>
-            <button
-              onClick={() => setInputEnabled(v => !v)}
-              className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-0.5 rounded bg-gray-800 border border-gray-700"
-            >
-              {inputEnabled ? <Unlock size={11} className="text-blue-400"/> : <Lock size={11} className="text-amber-400"/>}
-              {inputEnabled ? 'Controle' : 'Visualização'}
-            </button>
-            <span className="text-gray-700">|</span>
-            <button
-              onClick={toggleFullscreen}
-              className="text-xs text-amber-300 hover:text-white font-medium flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40"
-              title="Sair da tela cheia (ou pressione ESC)"
-            >
-              <Minimize2 size={12}/> Sair da tela cheia (ESC)
-            </button>
-            {connected && (
-              <>
+        {/* Floating Remote Toolbar (AnyDesk & TeamViewer Style - Draggable, Collapsible & Synchronized) */}
+        {connected && (
+          <div
+            ref={toolbarRef}
+            className={`absolute z-50 transition-all select-none ${
+              isDragging ? 'cursor-grabbing opacity-95 scale-[1.01]' : 'opacity-90 hover:opacity-100'
+            }`}
+            style={
+              toolbarPos
+                ? { left: `${toolbarPos.x}px`, top: `${toolbarPos.y}px` }
+                : { left: '50%', transform: 'translateX(-50%)', top: '12px' }
+            }
+          >
+            {toolbarMinimized ? (
+              /* Minimized Notch / Pill (TeamViewer & RustDesk Style) */
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-950/90 backdrop-blur-md border border-gray-700/80 rounded-full shadow-2xl">
+                <div
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  className="cursor-grab text-gray-400 hover:text-gray-200 p-0.5 active:cursor-grabbing"
+                  title="Arrastar barra"
+                >
+                  <GripHorizontal size={14} />
+                </div>
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="text-emerald-400 text-xs font-medium">{fps} fps</span>
                 <span className="text-gray-700">|</span>
                 <button
-                  onClick={stopRDP}
-                  className="text-xs text-red-400 hover:text-red-300 flex items-center gap-1 px-2 py-0.5 rounded bg-red-500/10 hover:bg-red-500/20 border border-red-500/20"
-                  title="Encerrar sessão"
+                  onClick={() => setToolbarMinimized(false)}
+                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 p-1 hover:bg-gray-800 rounded-md transition-colors"
+                  title="Expandir barra de ferramentas"
                 >
-                  <Square size={11}/> Encerrar
+                  <ChevronDown size={14} />
                 </button>
-              </>
+                <button
+                  onClick={() => stopRDP()}
+                  className="text-xs text-red-400 hover:text-red-300 p-1 hover:bg-red-500/20 rounded-md transition-colors ml-0.5"
+                  title="Encerrar conexão remota"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+            ) : (
+              /* Expanded Floating Toolbar (AnyDesk Style) */
+              <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-950/95 backdrop-blur-md border border-gray-700/90 rounded-2xl shadow-2xl flex-wrap">
+                {/* Drag Handle */}
+                <div
+                  onPointerDown={handlePointerDown}
+                  onPointerMove={handlePointerMove}
+                  onPointerUp={handlePointerUp}
+                  className="cursor-grab text-gray-400 hover:text-gray-200 px-1 py-1 flex items-center active:cursor-grabbing border-r border-gray-800 pr-2 mr-0.5"
+                  title="Clique e arraste para posicionar a barra"
+                >
+                  <GripHorizontal size={16} />
+                </div>
+
+                {/* Session telemetry pill */}
+                <span className="text-emerald-400 text-xs font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  {fps} fps · {frameW}x{frameH}
+                </span>
+
+                <span className="text-gray-700">|</span>
+
+                {/* Send Ctrl+Alt+Del */}
+                <button
+                  onClick={sendCtrlAltDel}
+                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors"
+                  title="Enviar combinação Ctrl + Alt + Del para a máquina remota"
+                >
+                  <Command size={12} className="text-indigo-400" />
+                  <span>Ctrl+Alt+Del</span>
+                </button>
+
+                {/* Control / View-only Toggle */}
+                <button
+                  onClick={() => setInputEnabled(v => !v)}
+                  className={`text-xs flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors ${
+                    inputEnabled
+                      ? 'bg-blue-500/20 border-blue-500/30 text-blue-300 hover:bg-blue-500/30'
+                      : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
+                  }`}
+                  title={inputEnabled ? 'Controle ativo (mouse e teclado)' : 'Somente visualização'}
+                >
+                  {inputEnabled ? <Unlock size={12} className="text-blue-400" /> : <Lock size={12} className="text-amber-400" />}
+                  <span>{inputEnabled ? 'Controle' : 'Visualização'}</span>
+                </button>
+
+                {/* Monitors Switcher (if multi-monitor) */}
+                {monitors.length > 1 && (
+                  <>
+                    <span className="text-gray-700">|</span>
+                    <div className="flex items-center gap-1">
+                      {monitors.map(m => (
+                        <button
+                          key={m.index}
+                          onClick={() => switchMonitor(m.index)}
+                          className={`text-xs px-2 py-0.5 rounded border transition-colors ${
+                            activeMonitor === m.index
+                              ? 'bg-amber-500/20 border-amber-500/30 text-amber-300'
+                              : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
+                          }`}
+                          title={`Alternar para ${m.name} (${m.width}x${m.height})`}
+                        >
+                          <Monitor size={11} className="inline mr-1" />
+                          M{m.index + 1}
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {/* Clipboard Sync */}
+                <span className="text-gray-700">|</span>
+                <button
+                  onClick={copyFromRemote}
+                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors"
+                  title="Copiar área de transferência do remoto para o seu computador"
+                >
+                  <ClipboardCopy size={12} className="text-sky-400" />
+                  <span>Copiar</span>
+                </button>
+                <button
+                  onClick={pasteToRemote}
+                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors"
+                  title="Colar área de transferência do seu computador no remoto"
+                >
+                  <ClipboardPaste size={12} className="text-sky-400" />
+                  <span>Colar</span>
+                </button>
+
+                {/* Fullscreen Toggle */}
+                <span className="text-gray-700">|</span>
+                <button
+                  onClick={toggleFullscreen}
+                  className="text-xs text-amber-300 hover:text-white flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 transition-colors"
+                  title={fullscreen ? 'Sair da tela cheia (ESC)' : 'Expandir para tela cheia'}
+                >
+                  {fullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+                  <span>{fullscreen ? 'Sair tela cheia' : 'Tela cheia'}</span>
+                </button>
+
+                {/* Minimize / Collapse */}
+                <span className="text-gray-700">|</span>
+                <button
+                  onClick={() => setToolbarMinimized(true)}
+                  className="text-xs text-gray-400 hover:text-gray-200 p-1 hover:bg-gray-800 rounded-lg transition-colors"
+                  title="Recolher barra para modo compacto"
+                >
+                  <ChevronUp size={15} />
+                </button>
+
+                {/* Stop / End Session */}
+                <button
+                  onClick={() => stopRDP()}
+                  className="text-xs text-red-200 hover:text-white font-medium flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-600/80 hover:bg-red-600 border border-red-500 shadow-md transition-colors ml-1"
+                  title="Encerrar conexão remota imediatamente"
+                >
+                  <Square size={12} className="fill-current" />
+                  <span>Encerrar</span>
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -585,7 +795,7 @@ export default function RDPPage() {
                 <MonitorPlay size={40} className="text-gray-600"/>
               </div>
               {status === 'idle' && <>
-                <p className="text-gray-300 font-semibold">Nenhuma sessão ativa</p>
+                <p className="text-gray-300 font-semibold">{statusMsg || 'Nenhuma sessão ativa'}</p>
                 <p className="text-gray-600 text-sm">Selecione uma máquina e clique em Conectar</p>
               </>}
               {status === 'connecting' && (

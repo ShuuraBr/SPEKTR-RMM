@@ -9,6 +9,17 @@ import {
 } from '../lib/context';
 
 export const scriptsRoutes: FastifyPluginAsync = async (app) => {
+  async function requireAdminOrOwner(req: any, reply: any) {
+    await requireAuth(req, reply);
+    if (reply.sent) return;
+    const role = req.user?.role;
+    if (!['superadmin', 'owner', 'admin'].includes(role)) {
+      return reply.status(403).send({
+        error: 'Acesso restrito. Apenas Administradores têm permissão para criar, alterar ou executar scripts remotos.',
+      });
+    }
+  }
+
   app.get('/api/scripts', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [r] = await db.execute(
@@ -18,7 +29,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return r;
   });
 
-  app.post('/api/scripts', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.post('/api/scripts', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const v = validate(ScriptUpsertSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { name, description, shell, content } = v.data;
@@ -31,7 +42,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return { id };
   });
 
-  app.put('/api/scripts/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.put('/api/scripts/:id', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const v = validate(ScriptUpsertSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { name, description, shell, content } = v.data;
@@ -44,7 +55,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.delete('/api/scripts/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.delete('/api/scripts/:id', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [res] = await db.execute(
       `DELETE FROM scripts WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
@@ -63,7 +74,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return r;
   });
 
-  app.post('/api/scripts/:id/run', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.post('/api/scripts/:id/run', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const v = validate(ScriptRunSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { machine_ids, schedule_id } = v.data;
@@ -112,7 +123,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return r;
   });
 
-  app.post('/api/schedules', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.post('/api/schedules', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const v = validate(ScheduleCreateSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { script_id, name, schedule_type, interval_minutes, fixed_cron, target_type, target_group_id, target_machine_ids } = v.data;
@@ -126,7 +137,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return { id };
   });
 
-  app.patch('/api/schedules/:id/toggle', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.patch('/api/schedules/:id/toggle', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [res] = await db.execute(
       `UPDATE script_schedules SET enabled=NOT enabled WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
@@ -136,7 +147,7 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true };
   });
 
-  app.delete('/api/schedules/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+  app.delete('/api/schedules/:id', { preHandler: requireAdminOrOwner }, async (req: any, reply) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [res] = await db.execute(
       `DELETE FROM script_schedules WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
