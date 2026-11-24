@@ -5049,66 +5049,76 @@ func installService(serverURL, apiKey string) {
 	// instead, and retry the copy itself a few times as a second line of
 	// defense for any remaining handle-release delay.
 	log.Printf("[INSTALL] parando serviços existentes (Watchdog e Agent)...")
-	execTimeoutCombined(10*time.Second, "sc", "stop", watchdogServiceName)
-	execTimeoutCombined(10*time.Second, "sc", "stop", serviceName)
-	for i := 0; i < 20; i++ {
-		outW, _ := execTimeoutCombined(3*time.Second, "sc", "query", watchdogServiceName)
-		outA, _ := execTimeoutCombined(3*time.Second, "sc", "query", serviceName)
-		if !strings.Contains(string(outW), "RUNNING") && !strings.Contains(string(outA), "RUNNING") {
-			break
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	execTimeoutCombined(10*time.Second, "sc", "delete", serviceName)
-	execTimeoutCombined(10*time.Second, "sc", "delete", watchdogServiceName)
+	_, _ = execTimeoutCombined(5*time.Second, "sc", "stop", watchdogServiceName)
+	_, _ = execTimeoutCombined(5*time.Second, "sc", "stop", serviceName)
+
+	myPID := os.Getpid()
+	killCmd := fmt.Sprintf(`Stop-Service -Name SpektrWatchdog,SpektrAgent -Force -ErrorAction SilentlyContinue; Get-Process -Name spektr-agent,spektr-watchdog,spektr-capture-helper -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne %d } | Stop-Process -Force -ErrorAction SilentlyContinue`, myPID)
+	_ = silentCommand("powershell", "-NoProfile", "-NonInteractive", "-Command", killCmd).Run()
+
+	_, _ = execTimeoutCombined(5*time.Second, "sc", "delete", serviceName)
+	_, _ = execTimeoutCombined(5*time.Second, "sc", "delete", watchdogServiceName)
 	time.Sleep(1 * time.Second)
 
-	// Encerra qualquer processo remanescente do spektr-agent, watchdog ou helper
-	myPID := os.Getpid()
-	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-agent.exe", "/FI", fmt.Sprintf("PID ne %d", myPID))
-	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-watchdog.exe")
-	execTimeoutCombined(5*time.Second, "taskkill", "/F", "/IM", "spektr-capture-helper.exe")
-	time.Sleep(1 * time.Second)
+	_ = silentCommand("cmd", "/c", fmt.Sprintf(`attrib -r -s -h "%s\*.*" /s /d >nul 2>&1`, installDir)).Run()
 	log.Printf("[INSTALL] serviços e processos anteriores encerrados")
 
+	finalDestPath := destPath
 	if exePath != destPath {
 		input, err := os.ReadFile(exePath)
 		if err != nil {
 			log.Fatalf("[INSTALL] leitura do executável: %v", err)
 		}
+
 		var copyErr error
 		oldDest := fmt.Sprintf("%s.old.%d", destPath, time.Now().UnixNano())
 		_ = os.Rename(destPath, oldDest)
 
-		for attempt := 0; attempt < 8; attempt++ {
-			if _, statErr := os.Stat(destPath); statErr == nil {
-				_ = os.Rename(destPath, fmt.Sprintf("%s.old.%d", destPath, time.Now().UnixNano()))
-			}
-			if copyErr = writeFileTimeout(20*time.Second, destPath, input, 0755); copyErr == nil {
+		for attempt := 0; attempt < 3; attempt++ {
+			_ = os.Rename(destPath, fmt.Sprintf("%s.old.%d", destPath, time.Now().UnixNano()))
+			if copyErr = writeFileTimeout(5*time.Second, destPath, input, 0755); copyErr == nil {
+				finalDestPath = destPath
 				break
 			}
-			log.Printf("[INSTALL] copiar (tentativa %d): %v", attempt+1, copyErr)
 			time.Sleep(1 * time.Second)
 		}
+
+		// Se destPath padrão estiver retido pelo SO, usa binário com versão limpa
+		if copyErr != nil {
+			log.Printf("[INSTALL] destPath padrão bloqueado pelo SO (%v). Instalando release isolado...", copyErr)
+			versionedDest := filepath.Join(installDir, fmt.Sprintf("spektr-agent-v%s.exe", AgentVersion))
+			_ = os.Remove(versionedDest)
+			if copyErr = writeFileTimeout(10*time.Second, versionedDest, input, 0755); copyErr == nil {
+				finalDestPath = versionedDest
+				log.Printf("[INSTALL] Sucesso: binário instalado como %s", finalDestPath)
+			} else {
+				timeDest := filepath.Join(installDir, fmt.Sprintf("spektr-agent-%d.exe", time.Now().Unix()))
+				if copyErr = writeFileTimeout(10*time.Second, timeDest, input, 0755); copyErr == nil {
+					finalDestPath = timeDest
+					log.Printf("[INSTALL] Sucesso: binário instalado como %s", finalDestPath)
+				}
+			}
+		}
+
 		if copyErr != nil {
 			log.Fatalf("[INSTALL] copiar: %v", copyErr)
 		}
-		// Limpeza preventiva de arquivos temporários antigos
+
 		if oldFiles, _ := filepath.Glob(filepath.Join(installDir, "spektr-agent*.old*")); len(oldFiles) > 0 {
 			for _, of := range oldFiles {
 				_ = os.Remove(of)
 			}
 		}
-		log.Printf("[INSTALL] binário copiado para %s", destPath)
+		log.Printf("[INSTALL] binário pronto em %s", finalDestPath)
 	}
 	machineID := generateMachineID()
 	if err := saveConfig(&AgentConfig{ServerURL: serverURL, APIKey: apiKey, MachineID: machineID}); err != nil {
 		log.Fatalf("[INSTALL] config: %v", err)
 	}
 	log.Printf("[INSTALL] config salva, criando serviço...")
-	out, err := execTimeoutCombined(15*time.Second, "sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, destPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem")
+	out, err := execTimeoutCombined(15*time.Second, "sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, finalDestPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem")
 	if err != nil {
-		log.Fatalf("[INSTALL] sc create: %v | %s", err, out)
+		_, _ = execTimeoutCombined(10*time.Second, "sc", "config", serviceName, "binPath=", fmt.Sprintf(`"%s"`, finalDestPath), "start=", "auto")
 	}
 	execTimeoutCombined(10*time.Second, "sc", "description", serviceName, "Spektr Remote Monitoring Agent")
 	execTimeoutCombined(10*time.Second, "sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000")
@@ -5117,7 +5127,7 @@ func installService(serverURL, apiKey string) {
 	} else {
 		log.Printf("[INSTALL] serviço iniciado")
 	}
-	installWatchdogService(destPath)
+	installWatchdogService(finalDestPath)
 	log.Printf("Spektr Agent instalado! MachineID: %s Servidor: %s Config: %s", machineID, serverURL, configPath)
 	fmt.Printf("Spektr Agent instalado!\n  MachineID: %s\n  Servidor : %s\n  Config   : %s\n", machineID, serverURL, configPath)
 }
@@ -5292,8 +5302,8 @@ func main() {
 	// rodando de fora dessa pasta, é tratado como instalador.
 	if exePath, err := os.Executable(); err == nil {
 		if absExe, err2 := filepath.Abs(exePath); err2 == nil {
-			destPath := filepath.Join(installDir, "spektr-agent.exe")
-			if !strings.EqualFold(absExe, destPath) {
+			exeDir := filepath.Dir(absExe)
+			if !strings.EqualFold(exeDir, installDir) {
 				if cfg := loadEmbeddedConfig(); cfg != nil {
 					log.Printf("[EMBED] instalador detectado fora de %s — (re)instalando...", installDir)
 					wsURL := normalizeWsURL(cfg.ServerURL)

@@ -756,7 +756,7 @@ async function main() {
 
   const port = Number(process.env.PORT ?? 3001);
   await app.listen({ port, host: '0.0.0.0' });
-  console.log(`\n🚀 Spektr API v2.50.0 escutando em 0.0.0.0:${port}\n`);
+  console.log(`\n🚀 Spektr API v${AGENT_VERSION} escutando em 0.0.0.0:${port}\n`);
   console.log(`[AGENT_EXE_PATH] cwd=${process.cwd()} path=${AGENT_EXE_PATH} exists=${existsSync(AGENT_EXE_PATH)}`);
 
   // Alinhamento de schema assíncrono em segundo plano (startup ultra-rápido < 300ms)

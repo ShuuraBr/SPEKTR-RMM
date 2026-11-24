@@ -1,6 +1,6 @@
 {
   "name": "spektr-backend",
-  "version": "2.3.1",
+  "version": "2.50.47",
   "description": "Spektr RMM — Backend API + AI Worker",
   "main": "dist/index.js",
   "scripts": {
