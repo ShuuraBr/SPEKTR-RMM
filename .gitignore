@@ -14,6 +14,8 @@ dist/
 # agent/ folder at runtime), and it has to be tracked in git because
 # Hostinger rebuilds by cloning this repo fresh on every deploy.
 !backend/agent-binary/spektr-agent.exe
+!backend/desktop-binary/spektr-desktop.exe
+!frontend/public/spektr-desktop.exe
 
 # Environment (NEVER commit these)
 .env

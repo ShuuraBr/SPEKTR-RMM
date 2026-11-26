@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { authFetch } from '@/lib/auth';
+import { authFetch, getApiBase } from '@/lib/auth';
 import PlanModal from './PlanModal';
 import {
   Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code,
@@ -347,12 +347,14 @@ export default function Sidebar() {
           </button>
         ) : (
           <a
-            href="/spektr-desktop.exe"
-            download
-            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 font-medium transition-colors"
+            href={typeof window !== 'undefined' && window.location.hostname.includes('objetivaatacadista.com.br')
+              ? 'https://api-spektr.objetivaatacadista.com.br/download/spektr-desktop.exe'
+              : (getApiBase() ? `${getApiBase()}/download/spektr-desktop.exe` : '/spektr-desktop.exe')}
+            download="spektr-desktop.exe"
+            className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 font-medium transition-colors cursor-pointer"
             title="Baixar Spektr RMM Desktop para Windows"
           >
-            <Monitor size={12}/> {!collapsed && <span>{t('nav.desktop_app', 'App Desktop')}</span>}
+            <Monitor size={12}/> {!collapsed && <span>{t('nav.desktop_app', 'App Desktop Spektr')}</span>}
           </a>
         )}
 

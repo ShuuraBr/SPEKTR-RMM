@@ -15,7 +15,9 @@ export function middleware(request: NextRequest) {
     pathname === '/sw.js' ||
     pathname.startsWith('/icon-') ||
     pathname === '/institucional.html' ||
-    pathname === '/termos'
+    pathname === '/termos' ||
+    pathname === '/spektr-desktop.exe' ||
+    pathname.endsWith('.exe')
   ) {
     return NextResponse.next();
   }
