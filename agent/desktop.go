@@ -460,8 +460,7 @@ func isConnClosed(err error) bool {
 }
 
 func stopCaptureHelper(rdpSID string) {
-	if v, ok := captureHelpers.LoadAndDelete(rdpSID); ok {
-		state := v.(*captureHelperState)
+	cleanupState := func(state *captureHelperState) {
 		state.stopOnce.Do(func() {
 			close(state.stop)
 		})
@@ -473,12 +472,27 @@ func stopCaptureHelper(rdpSID string) {
 		if state.ln != nil {
 			_ = state.ln.Close()
 		}
+		if state.pid > 0 {
+			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(int(state.pid))).Run()
+		}
 		if state.hProcess != 0 {
 			_ = windows.TerminateProcess(windows.Handle(state.hProcess), 0)
 			_ = syscall.CloseHandle(syscall.Handle(state.hProcess))
 			state.hProcess = 0
 		}
 	}
+
+	if rdpSID != "" {
+		if v, ok := captureHelpers.LoadAndDelete(rdpSID); ok {
+			cleanupState(v.(*captureHelperState))
+			return
+		}
+	}
+	captureHelpers.Range(func(key, value interface{}) bool {
+		captureHelpers.Delete(key)
+		cleanupState(value.(*captureHelperState))
+		return true
+	})
 }
 
 // runCaptureHelperMode: called when agent is spawned with --capture-helper
@@ -509,9 +523,6 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 
 	// Inicializar Segundo Cursor flutuante do operador remoto (AnyDesk Style)
 	remoteCursor := initSecondCursor(operatorName)
-	if remoteCursor != nil {
-		defer remoteCursor.Destroy()
-	}
 
 	// Iniciar floating banner no desktop do usuário local (AnyDesk / TeamViewer Style)
 	// Permite ao usuário remoto:
@@ -521,9 +532,20 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	// 4. Sincronização automática: encerra e fecha quando o operador desconectar
 	endSigFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_end_rdp_%d.sig", port))
 	os.Remove(endSigFile)
-	defer os.Remove(endSigFile)
 
 	var bannerCmd *exec.Cmd
+	cleanupUI := func() {
+		if remoteCursor != nil {
+			remoteCursor.Destroy()
+		}
+		if bannerCmd != nil && bannerCmd.Process != nil {
+			_ = bannerCmd.Process.Kill()
+			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(bannerCmd.Process.Pid)).Run()
+		}
+		_ = os.Remove(endSigFile)
+	}
+	defer cleanupUI()
+
 	// Em conformidade estrita com a LGPD (Art. 6º, VI - Transparência) e diretrizes trabalhistas do TST,
 	// toda sessão remota em desktop interativo exibe banner ostensivo com controle de encerramento local
 	bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
@@ -612,8 +634,23 @@ $btnMin.Add_Click({
 
 $btnEnd.Add_Click({ Set-Content -Path '%s' -Value 'end'; $w.Close() })
 $w.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $w.DragMove() } })
+
+# Monitorar processo pai: se o processo de captura do agente fechar/cair, fecha a barra WPF instantaneamente
+$parentPid = %d
+$timer = New-Object System.Windows.Threading.DispatcherTimer
+$timer.Interval = [TimeSpan]::FromMilliseconds(400)
+$timer.Add_Tick({
+  $p = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
+  if (-not $p -or $p.HasExited) {
+    $timer.Stop()
+    $w.Close()
+    [System.Environment]::Exit(0)
+  }
+})
+$timer.Start()
+
 $w.ShowDialog() | Out-Null
-`, endSigFile)
+`, endSigFile, os.Getpid())
 
 	bannerB64 := encodePowershellBase64(bannerScript)
 	bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", bannerB64)
@@ -621,19 +658,15 @@ $w.ShowDialog() | Out-Null
 	if err := bannerCmd.Start(); err == nil {
 		log.Println("[CAP] Floating desktop session banner iniciado com controle de encerramento")
 	}
-	defer func() {
-		if bannerCmd != nil && bannerCmd.Process != nil {
-			bannerCmd.Process.Kill()
-		}
-	}()
 
 	// Monitorar se o usuário clicou em Encerrar no banner
 	go func() {
 		for {
-			time.Sleep(300 * time.Millisecond)
+			time.Sleep(250 * time.Millisecond)
 			if _, err := os.Stat(endSigFile); err == nil {
 				log.Println("[CAP] Sessão remota encerrada pelo usuário local no desktop")
 				conn.Close()
+				cleanupUI()
 				os.Exit(0)
 				return
 			}
@@ -666,6 +699,7 @@ $w.ShowDialog() | Out-Null
 		conn.SetWriteDeadline(time.Now().Add(3 * time.Second))
 		if _, err := conn.Write(buf); err != nil {
 			log.Printf("[CAP] Conexão TCP com serviço perdida (%v) — encerrando helper", err)
+			cleanupUI()
 			os.Exit(0)
 		}
 	}
@@ -685,6 +719,7 @@ $w.ShowDialog() | Out-Null
 			conn.SetReadDeadline(time.Time{})
 			if _, err := io.ReadFull(conn, hdr); err != nil {
 				log.Printf("[CAP] Conexão com o serviço finalizada (%v) — saindo", err)
+				cleanupUI()
 				os.Exit(0)
 				return
 			}
@@ -696,6 +731,7 @@ $w.ShowDialog() | Out-Null
 			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 			if _, err := io.ReadFull(conn, buf); err != nil {
 				log.Printf("[CAP] Conexão com o serviço interrompida (%v) — saindo", err)
+				cleanupUI()
 				os.Exit(0)
 				return
 			}
@@ -798,18 +834,19 @@ $w.ShowDialog() | Out-Null
 }
 
 var (
-	gdiMu         sync.Mutex
-	lastGdiHash   uint64
-	lastGdiJpeg   []byte
-	lastGdiTime   time.Time
-	gdiResMu      sync.Mutex
-	cachedDstW    int
-	cachedDstH    int
-	cachedHdcSrc  uintptr
-	cachedHdcMem  uintptr
-	cachedHBmp    uintptr
-	cachedOldBmp  uintptr
-	cachedImg     *image.RGBA
+	gdiMu            sync.Mutex
+	lastGdiHash      uint64
+	lastGdiJpeg      []byte
+	lastGdiTime      time.Time
+	gdiResMu         sync.Mutex
+	cachedDstW       int
+	cachedDstH       int
+	cachedMonitorIdx int = -999
+	cachedHdcSrc     uintptr
+	cachedHdcMem     uintptr
+	cachedHBmp       uintptr
+	cachedOldBmp     uintptr
+	cachedImg        *image.RGBA
 )
 
 func fastPixelHash(pix []byte) uint64 {
@@ -858,19 +895,26 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	gdiResMu.Lock()
 	defer gdiResMu.Unlock()
 
-	// 1. Manter handle persistente do display DC
+	// 1. Manter handle persistente do DC de desktop virtual (GetDC(0) abrange todos os monitores e coordenadas globais)
 	if cachedHdcSrc == 0 {
-		dispPtr, _ := syscall.UTF16PtrFromString("DISPLAY")
-		cachedHdcSrc, _, _ = procCreateDC.Call(uintptr(unsafe.Pointer(dispPtr)), 0, 0, 0)
-		if cachedHdcSrc == 0 {
-			cachedHdcSrc, _, _ = procGetDC.Call(0)
-		}
+		cachedHdcSrc, _, _ = procGetDC.Call(0)
 	}
 	if cachedHdcSrc == 0 {
-		return nil, 0, 0, fmt.Errorf("CreateDC/GetDC failed")
+		return nil, 0, 0, fmt.Errorf("GetDC(0) failed")
 	}
 
-	// 2. Reutilizar compatível DC e Bitmap se dimensões não mudaram
+	// 2. Se o monitor selecionado mudou, invalidar bitmaps e hashes para forçar captura do novo monitor imediatamente
+	if cachedMonitorIdx != monitorIdx {
+		cachedMonitorIdx = monitorIdx
+		cachedDstW = 0
+		cachedDstH = 0
+		gdiMu.Lock()
+		lastGdiHash = 0
+		lastGdiJpeg = nil
+		gdiMu.Unlock()
+	}
+
+	// 3. Reutilizar compatível DC e Bitmap se dimensões não mudaram
 	if cachedDstW != dstW || cachedDstH != dstH || cachedHdcMem == 0 || cachedHBmp == 0 {
 		if cachedHdcMem != 0 && cachedHBmp != 0 {
 			procSelectObject.Call(cachedHdcMem, cachedOldBmp)
@@ -1137,6 +1181,42 @@ func postMessageInput(inputType string, data map[string]interface{}, sess *RDPSe
 	}
 }
 
+var (
+	inputArbitrationMu   sync.Mutex
+	lastSyntheticX       int
+	lastSyntheticY       int
+	lastSyntheticTime    time.Time
+	lastPhysicalMoveTime time.Time
+	procGetCursorPos     = modUser32.NewProc("GetCursorPos")
+)
+
+type POINT_COORD struct {
+	X int32
+	Y int32
+}
+
+func isPhysicalUserActive() bool {
+	inputArbitrationMu.Lock()
+	defer inputArbitrationMu.Unlock()
+
+	var pt POINT_COORD
+	r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt)))
+	if r != 0 {
+		curX, curY := int(pt.X), int(pt.Y)
+		// Se o cursor moveu e o último input sintético foi há mais de 120ms e a posição é diferente da que nós injetamos:
+		if time.Since(lastSyntheticTime) > 120*time.Millisecond {
+			dx := curX - lastSyntheticX
+			dy := curY - lastSyntheticY
+			if dx*dx+dy*dy > 36 { // Mais de 6 pixels de deslocamento físico independente
+				lastPhysicalMoveTime = time.Now()
+			}
+		}
+	}
+
+	// Considera usuário físico ativo se moveu fisicamente nos últimos 600ms
+	return time.Since(lastPhysicalMoveTime) < 600*time.Millisecond
+}
+
 func injectInput(inputType string, data map[string]interface{}, sess *RDPSession) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -1173,13 +1253,21 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		offsetX := int(int32(vx2))
 		offsetY := int(int32(vy2))
 		var realX, realY int
-		if sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
+		if sess != nil && sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
 			m := monitors[sess.MonitorIdx]
-			realX = m.X + x*100/sess.Scale
-			realY = m.Y + y*100/sess.Scale
+			scale := 100
+			if sess.Scale > 0 {
+				scale = sess.Scale
+			}
+			realX = m.X + x*100/scale
+			realY = m.Y + y*100/scale
 		} else {
-			realX = offsetX + x*100/sess.Scale
-			realY = offsetY + y*100/sess.Scale
+			scale := 100
+			if sess != nil && sess.Scale > 0 {
+				scale = sess.Scale
+			}
+			realX = offsetX + x*100/scale
+			realY = offsetY + y*100/scale
 		}
 
 		// 1. Atualizar o Segundo Cursor na tela remota com a identidade do operador (AnyDesk Style)
@@ -1187,55 +1275,61 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 			globalSecondCursor.Move(realX, realY)
 		}
 
-		// 2. Arbitragem de Conflito AnyDesk:
-		// Se o usuário local físico estiver ativamente mexendo no mouse/teclado (< 650ms de ociosidade),
-		// o operador NÃO move o cursor real do sistema para não roubar o controle do usuário físico.
-		if getLocalInputIdleMs() < 650 {
+		// 2. Arbitragem AnyDesk:
+		// Se o usuário local físico estiver ativamente mexendo no mouse (< 600ms),
+		// o operador NÃO disputa o cursor do sistema para não travar o usuário local.
+		if isPhysicalUserActive() {
 			return
 		}
 
-		// 3. Usuário local parou de mexer (>= 650ms):
+		// 3. Usuário local parou de mexer (>= 600ms):
 		// O operador remoto se torna o CONTROLE ABSOLUTO!
+		inputArbitrationMu.Lock()
+		lastSyntheticX = realX
+		lastSyntheticY = realY
+		lastSyntheticTime = time.Now()
+		inputArbitrationMu.Unlock()
+
 		absX := int(math.Round(float64(realX-offsetX) / float64(totalW) * 65535))
 		absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
 
 	case "mousedown", "mouseup":
-		// Arbitragem: se o usuário local estiver ativo, ignora cliques externos para evitar conflitos
-		if getLocalInputIdleMs() < 650 {
-			return
-		}
 		x := int(getFloat("x"))
 		y := int(getFloat("y"))
-		if x > 0 || y > 0 {
-			vw2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
-			vh2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
-			vx2, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
-			vy2, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
-			totalW := int(vw2)
-			totalH := int(vh2)
-			offsetX := int(int32(vx2))
-			offsetY := int(int32(vy2))
-			var realX, realY int
-			scale := 100
-			if sess != nil && sess.Scale > 0 {
-				scale = sess.Scale
-			}
-			if sess != nil && sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
-				m := monitors[sess.MonitorIdx]
-				realX = m.X + x*100/scale
-				realY = m.Y + y*100/scale
-			} else {
-				realX = offsetX + x*100/scale
-				realY = offsetY + y*100/scale
-			}
-			if totalW > 0 && totalH > 0 {
-				absX := int(math.Round(float64(realX-offsetX) / float64(totalW) * 65535))
-				absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
-				moveInp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
-				procSendInput.Call(1, uintptr(unsafe.Pointer(&moveInp)), uintptr(unsafe.Sizeof(moveInp)))
-			}
+		vw2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
+		vh2, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
+		vx2, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
+		vy2, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
+		totalW := int(vw2)
+		totalH := int(vh2)
+		offsetX := int(int32(vx2))
+		offsetY := int(int32(vy2))
+		var realX, realY int
+		scale := 100
+		if sess != nil && sess.Scale > 0 {
+			scale = sess.Scale
+		}
+		if sess != nil && sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
+			m := monitors[sess.MonitorIdx]
+			realX = m.X + x*100/scale
+			realY = m.Y + y*100/scale
+		} else {
+			realX = offsetX + x*100/scale
+			realY = offsetY + y*100/scale
+		}
+		if totalW > 0 && totalH > 0 {
+			inputArbitrationMu.Lock()
+			lastSyntheticX = realX
+			lastSyntheticY = realY
+			lastSyntheticTime = time.Now()
+			inputArbitrationMu.Unlock()
+
+			absX := int(math.Round(float64(realX-offsetX) / float64(totalW) * 65535))
+			absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
+			moveInp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
+			procSendInput.Call(1, uintptr(unsafe.Pointer(&moveInp)), uintptr(unsafe.Sizeof(moveInp)))
 		}
 		btn := "left"
 		if v, ok := data["button"]; ok {
@@ -1257,11 +1351,12 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		}
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{DwFlags: flags}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+
 	case "keydown", "keyup":
-		// Arbitragem: se o usuário local estiver usando o teclado físico, ignora teclas remotas concorrentes
-		if getLocalInputIdleMs() < 650 {
-			return
-		}
+		inputArbitrationMu.Lock()
+		lastSyntheticTime = time.Now()
+		inputArbitrationMu.Unlock()
+
 		// Direct Unicode input for typed characters (preserves Portuguese accents, @, ç, etc.)
 		if keyStr, ok := data["key"].(string); ok && len([]rune(keyStr)) == 1 {
 			r := []rune(keyStr)[0]
@@ -1551,24 +1646,35 @@ func (a *Agent) stopRDPSession(sessionID string) {
 }
 
 func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {
+	updated := false
 	if v, ok := rdpSessions.Load(sessionID); ok {
 		v.(*RDPSession).MonitorIdx = monitorIdx
-	} else {
-		log.Printf("[RDP] changeRDPMonitor: sessao %s nao encontrada", sessionID)
+		updated = true
+	}
+	if !updated {
+		rdpSessions.Range(func(key, value interface{}) bool {
+			value.(*RDPSession).MonitorIdx = monitorIdx
+			return true
+		})
 	}
 	// Notificar subprocess para trocar o monitor capturado
-	if v, ok := captureHelpers.Load(sessionID); ok {
-		state := v.(*captureHelperState)
+	notifyHelper := func(state *captureHelperState) {
 		cmd := map[string]interface{}{"monitor_idx": monitorIdx}
 		if j, err := json.Marshal(cmd); err == nil {
 			if err := state.sendHelperCmd(0x04, j); err != nil {
 				log.Printf("[RDP] changeRDPMonitor: falha ao enviar cmd ao helper: %v", err)
 			} else {
-				log.Printf("[RDP] changeRDPMonitor: monitor_idx=%d enviado ao helper session=%s", monitorIdx, sessionID)
+				log.Printf("[RDP] changeRDPMonitor: monitor_idx=%d enviado ao helper", monitorIdx)
 			}
 		}
+	}
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		notifyHelper(v.(*captureHelperState))
 	} else {
-		log.Printf("[RDP] changeRDPMonitor: capture helper nao encontrado para session=%s", sessionID)
+		captureHelpers.Range(func(key, value interface{}) bool {
+			notifyHelper(value.(*captureHelperState))
+			return true
+		})
 	}
 }
 

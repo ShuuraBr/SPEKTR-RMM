@@ -223,7 +223,12 @@ async function saveTelemetry(machineId: string, tel: any) {
       ]
     );
 
-    const cu = tel.current_user || null;
+    const isSysUser = (u: any) => {
+      if (!u || typeof u !== 'string') return true;
+      const up = u.toUpperCase().trim();
+      return up.includes('SISTEMA') || up.includes('SYSTEM') || up.includes('AUTORIDADE NT') || up.includes('NT AUTHORITY');
+    };
+    const cu = tel.current_user && !isSysUser(tel.current_user) ? tel.current_user : null;
     const ll = tel.last_logins?.length ? JSON.stringify(tel.last_logins) : null;
     const av = tel.agent_version ?? null;
 
@@ -231,11 +236,11 @@ async function saveTelemetry(machineId: string, tel: any) {
       `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status, agent_version)
        VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online', ?)
        ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online',
-         \`current_user\`=COALESCE(?, \`current_user\`),
+         \`current_user\`=CASE WHEN ? IS NOT NULL THEN ? WHEN \`current_user\` LIKE '%AUTORIDADE NT%' OR \`current_user\` LIKE '%SISTEMA%' THEN NULL ELSE \`current_user\` END,
          last_logins=CASE WHEN ? IS NOT NULL THEN ? ELSE last_logins END,
          agent_version=COALESCE(?, agent_version),
-         agent_update_target=CASE WHEN agent_update_target = ? THEN NULL WHEN agent_update_target <= '2.50.46' THEN NULL ELSE agent_update_target END`,
-      [machineId, machineId, av, cu, ll, ll, av, av]
+         agent_update_target=CASE WHEN agent_update_target = ? THEN NULL WHEN agent_update_target <= '2.50.48' THEN NULL ELSE agent_update_target END`,
+      [machineId, machineId, av, cu, cu, ll, ll, av, av]
     );
 
     // Refresh Redis online TTL cache
@@ -303,6 +308,7 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines ADD COLUMN license LONGTEXT NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN volumes LONGTEXT NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN current_user VARCHAR(120) NULL").catch(() => {});
+  await db.execute("UPDATE machines SET current_user = NULL WHERE current_user LIKE '%AUTORIDADE NT%' OR current_user LIKE '%SISTEMA%' OR current_user LIKE '%SYSTEM%'").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN uptime_hours DECIMAL(10,2) NULL").catch(() => {});
   await db.execute("ALTER TABLE telemetry ADD COLUMN uptime_hours DECIMAL(10,2) NULL").catch(() => {});
   await db.execute("ALTER TABLE network_inventory ADD COLUMN network_name VARCHAR(150) NULL").catch(() => {});
