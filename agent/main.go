@@ -37,7 +37,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.47"
+	AgentVersion     = "2.50.48"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -697,70 +697,89 @@ func (a *Agent) doUpdate(url string) {
 	}
 	log.Printf("[UPDATE] Binário baixado e validado com sucesso: %s (%d bytes)", tmpExe, len(data))
 
-	// ── 2. Criar script .bat que roda DEPOIS que o serviço parar ──
-	// O script para o serviço, copia o novo exe, e reinicia.
-	// Usando ping como sleep (funciona em qualquer Windows sem dependências;
-	// "timeout" falha com stdin redirecionado, que é o caso aqui já que o
-	// processo roda destacado sem console).
-	batch := "@echo off\r\n" +
-		"set LOG=C:\\Windows\\Temp\\spektr_update_log.txt\r\n" +
-		"echo ======================================================== >> \"%LOG%\"\r\n" +
-		"echo %date% %time% [BAT] iniciando auto-update >> \"%LOG%\"\r\n" +
-		"echo [BAT] origem: \"%~1\" >> \"%LOG%\"\r\n" +
-		"echo [BAT] destino: \"%~2\" >> \"%LOG%\"\r\n" +
-		"echo %date% %time% [BAT] parando SpektrWatchdog e SpektrAgent... >> \"%LOG%\"\r\n" +
-		"sc stop SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
-		"sc stop SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
-		"set w=0\r\n" +
-		":waitstop\r\n" +
-		"sc query SpektrAgent | find \"STOPPED\" >nul\r\n" +
-		"set s1=%errorlevel%\r\n" +
-		"sc query SpektrWatchdog | find \"STOPPED\" >nul\r\n" +
-		"set s2=%errorlevel%\r\n" +
-		"if %s1% equ 0 if %s2% equ 0 goto allstopped\r\n" +
-		"set /a w+=1\r\n" +
-		"if %w% geq 20 goto allstopped\r\n" +
-		"ping 127.0.0.1 -n 2 >nul\r\n" +
-		"goto waitstop\r\n" +
-		":allstopped\r\n" +
-		"echo %date% %time% [BAT] servicos parados ou timeout (w=%w%) >> \"%LOG%\"\r\n" +
-		"taskkill /F /IM spektr-agent.exe >> \"%LOG%\" 2>&1\r\n" +
-		"taskkill /F /IM spektr-watchdog.exe >> \"%LOG%\" 2>&1\r\n" +
-		"taskkill /F /IM spektr-capture-helper.exe >> \"%LOG%\" 2>&1\r\n" +
-		"ping 127.0.0.1 -n 2 >nul\r\n" +
-		"set c=0\r\n" +
-		":tryreplace\r\n" +
-		"set OLDFILE=%~nx2.%random%.old\r\n" +
-		"ren \"%~2\" \"%OLDFILE%\" >nul 2>&1\r\n" +
-		"copy /y \"%~1\" \"%~2\" >>\"%LOG%\" 2>&1\r\n" +
-		"if not errorlevel 1 goto replaced\r\n" +
-		"set /a c+=1\r\n" +
-		"echo %date% %time% [BAT] copy falhou tentativa %c% >> \"%LOG%\"\r\n" +
-		"if %c% geq 15 goto copyfailed\r\n" +
-		"ping 127.0.0.1 -n 2 >nul\r\n" +
-		"goto tryreplace\r\n" +
-		":copyfailed\r\n" +
-		"echo %date% %time% [BAT] ERRO CRITICO: copy falhou apos 15 tentativas. Executando rollback... >> \"%LOG%\"\r\n" +
-		"if not exist \"%~2\" if exist \"%~dp2%OLDFILE%\" ren \"%~dp2%OLDFILE%\" \"%~nx2\" >>\"%LOG%\" 2>&1\r\n" +
-		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
-		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
-		"exit /b 1\r\n" +
-		":replaced\r\n" +
-		"echo %date% %time% [BAT] binario substituido com sucesso (tentativa %c%) >> \"%LOG%\"\r\n" +
-		"del /f /q \"%~1\" >nul 2>&1\r\n" +
-		"del /f /q \"%~dp2spektr-agent*.old*\" >nul 2>&1\r\n" +
-		"sc start SpektrAgent >> \"%LOG%\" 2>&1\r\n" +
-		"sc start SpektrWatchdog >> \"%LOG%\" 2>&1\r\n" +
-		"echo %date% %time% [BAT] auto-update concluido com sucesso! >> \"%LOG%\"\r\n" +
-		"del \"%~f0\"\r\n"
-	batchPath := filepath.Join(os.TempDir(), "spektr_update.bat")
-	if err := os.WriteFile(batchPath, []byte(batch), 0755); err != nil {
-		log.Printf("[UPDATE] Falha ao criar script: %v", err)
+	// ── 2. Criar script PowerShell de atualização com parada forçada e Fallback de Release Isolado ──
+	// Utiliza PowerShell nativo para parar serviços e processos com -Force, contornar locks de arquivo
+	// e, caso o executável padrão esteja travado pelo SO, grava como release isolado e reconfigura o serviço.
+	psScript := fmt.Sprintf(`
+$ErrorActionPreference = 'SilentlyContinue'
+$log = "C:\Windows\Temp\spektr_update_log.txt"
+function Log-Msg($msg) {
+    $t = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
+    Add-Content -Path $log -Value "[$t] $msg"
+}
+Log-Msg "========================================================"
+Log-Msg "Iniciando auto-update do Spektr Agent v%s"
+Log-Msg "Origem: %s | Destino: %s"
+
+# 1. Parar serviços e processos existentes
+Log-Msg "Parando servicos SpektrWatchdog e SpektrAgent..."
+Stop-Service -Name SpektrWatchdog, SpektrAgent -Force
+Start-Sleep -Milliseconds 800
+Get-Process -Name spektr-agent, spektr-watchdog, spektr-capture-helper | Stop-Process -Force
+Start-Sleep -Seconds 1
+
+# 2. Tentativa de substituicao direta do binario principal
+$dest = "%s"
+$src = "%s"
+$installDir = Split-Path -Parent $dest
+$targetBin = $dest
+$replaced = $false
+
+for ($i = 1; $i -le 5; $i++) {
+    Log-Msg "Tentativa $i de substituir $dest..."
+    try {
+        $oldFile = "$dest.old." + (Get-Random)
+        if (Test-Path $dest) {
+            Move-Item -Path $dest -Destination $oldFile -Force -ErrorAction Stop
+        }
+        Copy-Item -Path $src -Destination $dest -Force -ErrorAction Stop
+        $replaced = $true
+        Log-Msg "Binario principal substituido com sucesso!"
+        break
+    } catch {
+        Log-Msg "Falha na tentativa $i: $($_.Exception.Message)"
+        Start-Sleep -Seconds 1
+    }
+}
+
+# 3. Fallback de Release Isolado: se o executavel padrao estiver bloqueado pelo Windows
+if (-not $replaced) {
+    $targetBin = Join-Path $installDir "spektr-agent-v%s.exe"
+    Log-Msg "Aplicando fallback: instalando release isolado $targetBin"
+    try {
+        Copy-Item -Path $src -Destination $targetBin -Force -ErrorAction Stop
+        Log-Msg "Release isolado gravado com sucesso! Reconfigurando servico SpektrAgent..."
+        & sc.exe config SpektrAgent binPath= "\"$targetBin\" service" start= auto
+        & sc.exe config SpektrWatchdog binPath= "\"$targetBin\" watchdog" start= auto
+        $replaced = $true
+    } catch {
+        Log-Msg "ERRO CRITICO no fallback: $($_.Exception.Message)"
+    }
+}
+
+# 4. Limpeza e Reinicio dos servicos
+if ($replaced) {
+    Remove-Item -Path $src -Force
+    Get-ChildItem -Path $installDir -Filter "spektr-agent*.old*" | Remove-Item -Force
+    Log-Msg "Iniciando servicos com binario atualizado..."
+    Start-Service -Name SpektrAgent
+    Start-Service -Name SpektrWatchdog
+    Log-Msg "Auto-update para v%s CONCLUIDO COM SUCESSO!"
+} else {
+    Log-Msg "Falha critica no update: restaurando servicos anteriores"
+    Start-Service -Name SpektrAgent
+    Start-Service -Name SpektrWatchdog
+}
+`, AgentVersion, tmpExe, exePath, exePath, tmpExe, AgentVersion, AgentVersion)
+
+	psScriptPath := filepath.Join(os.TempDir(), "spektr_update.ps1")
+	if err := os.WriteFile(psScriptPath, []byte(psScript), 0755); err != nil {
+		log.Printf("[UPDATE] Falha ao criar script ps1: %v", err)
 		return
 	}
 
-	// ── 3. Executar o .bat em background ──
-	cmd := exec.Command("cmd.exe", "/c", batchPath, tmpExe, exePath)
+	// ── 3. Executar o PowerShell em background ──
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", psScriptPath)
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000200 | 0x08000000} // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 	if startErr := cmd.Start(); startErr != nil {
 		log.Printf("[UPDATE] Falha ao iniciar script de atualização: %v", startErr)

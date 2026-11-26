@@ -506,7 +506,12 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	conn.(*net.TCPConn).SetNoDelay(true)
 	log.Printf("[CAP] Conectado ao serviço TCP %s", addr)
 
-	// Iniciar floating banner no desktop do usuário local
+	// Iniciar floating banner no desktop do usuário local (AnyDesk / TeamViewer Style)
+	// Permite ao usuário remoto:
+	// 1. Mover livremente pela tela (Drag & Drop em qualquer área da barra)
+	// 2. Ocultar/Minimizar para micro-pílula compacta de 145px (Toggle Notch)
+	// 3. Encerrar a sessão com botão destacado
+	// 4. Sincronização automática: encerra e fecha quando o operador desconectar
 	endSigFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_end_rdp_%d.sig", port))
 	os.Remove(endSigFile)
 	defer os.Remove(endSigFile)
@@ -515,34 +520,91 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	// Em conformidade estrita com a LGPD (Art. 6º, VI - Transparência) e diretrizes trabalhistas do TST,
 	// toda sessão remota em desktop interativo exibe banner ostensivo com controle de encerramento local
 	bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
-Add-Type -AssemblyName PresentationFramework, PresentationCore
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 [xml]$x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-  Title="Spektr RMM" Height="48" Width="380"
+  Title="Spektr RMM" Height="46" Width="440"
   WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-  Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="24" Top="16">
-  <Border Background="#01040F" BorderBrush="#F59E0B" BorderThickness="1.5" CornerRadius="24" Padding="14,0" Height="44">
+  Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="32" Top="20">
+  <Border Name="MainBorder" Background="#0A0F1D" BorderBrush="#1E293B" BorderThickness="1.2" CornerRadius="23" Padding="10,0" Height="42">
+    <Border.Effect>
+      <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Opacity="0.65"/>
+    </Border.Effect>
     <Grid VerticalAlignment="Center">
       <Grid.ColumnDefinitions>
         <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="Auto"/>
         <ColumnDefinition Width="*"/>
         <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="Auto"/>
       </Grid.ColumnDefinitions>
-      <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-        <TextBlock Text="⚡" FontSize="14" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,6,0"/>
-        <TextBlock Text="Spektr RMM" FontSize="12" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+
+      <!-- Drag Handle -->
+      <Border Name="GripHandle" Grid.Column="0" Cursor="SizeAll" Background="Transparent" Padding="4,4" Margin="0,0,6,0">
+        <TextBlock Text="⠿" FontSize="14" Foreground="#64748B" VerticalAlignment="Center"/>
+      </Border>
+
+      <!-- Logo & Brand -->
+      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+        <TextBlock Text="⚡" FontSize="13" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,5,0"/>
+        <TextBlock Text="Spektr RMM" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
       </StackPanel>
-      <TextBlock Grid.Column="1" Text="Sessão Remota Ativa" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center" HorizontalAlignment="Center"/>
-      <Button Name="BtnEnd" Grid.Column="2" Content=" Encerrar "
-        Background="#EF4444" Foreground="#FFFFFF" BorderThickness="0"
-        Height="26" Padding="10,0" FontWeight="Bold" FontSize="11" Cursor="Hand"/>
+
+      <!-- Status Pill -->
+      <StackPanel Name="StatusPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="6,0">
+        <Ellipse Width="6" Height="6" Fill="#10B981" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock Text="Sessão Ativa" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
+      </StackPanel>
+
+      <!-- Minimize / Toggle Button -->
+      <Button Name="BtnMin" Grid.Column="3" Content=" − "
+        Background="#1E293B" Foreground="#94A3B8" BorderThickness="0"
+        Height="24" Width="26" Margin="0,0,8,0" FontSize="12" FontWeight="Bold" Cursor="Hand" ToolTip="Minimizar / Expandir barra">
+        <Button.Resources>
+          <Style TargetType="Border">
+            <Setter Property="CornerRadius" Value="12"/>
+          </Style>
+        </Button.Resources>
+      </Button>
+
+      <!-- End Button -->
+      <Button Name="BtnEnd" Grid.Column="4" Content=" Encerrar "
+        Background="#DC2626" Foreground="#FFFFFF" BorderThickness="0"
+        Height="26" Padding="12,0" FontWeight="SemiBold" FontSize="11" Cursor="Hand" ToolTip="Encerrar conexão remota">
+        <Button.Resources>
+          <Style TargetType="Border">
+            <Setter Property="CornerRadius" Value="13"/>
+          </Style>
+        </Button.Resources>
+      </Button>
     </Grid>
   </Border>
 </Window>
 "@
 $r = New-Object System.Xml.XmlNodeReader $x
 $w = [System.Windows.Markup.XamlReader]::Load($r)
-$w.FindName('BtnEnd').Add_Click({ Set-Content -Path '%s' -Value 'end'; $w.Close() })
+$statusPanel = $w.FindName('StatusPanel')
+$btnEnd = $w.FindName('BtnEnd')
+$btnMin = $w.FindName('BtnMin')
+$isMin = $false
+
+$btnMin.Add_Click({
+  $script:isMin = -not $script:isMin
+  if ($script:isMin) {
+    $statusPanel.Visibility = [System.Windows.Visibility]::Collapsed
+    $btnEnd.Visibility = [System.Windows.Visibility]::Collapsed
+    $btnMin.Content = ' ⤢ '
+    $w.Width = 145
+  } else {
+    $statusPanel.Visibility = [System.Windows.Visibility]::Visible
+    $btnEnd.Visibility = [System.Windows.Visibility]::Visible
+    $btnMin.Content = ' − '
+    $w.Width = 440
+  }
+})
+
+$btnEnd.Add_Click({ Set-Content -Path '%s' -Value 'end'; $w.Close() })
+$w.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $w.DragMove() } })
 $w.ShowDialog() | Out-Null
 `, endSigFile)
 

@@ -363,6 +363,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.post('/api/admin/agents/force-update', { preHandler: requireSuperAdmin }, async () => {
     let notified = 0;
+    await db.execute("UPDATE machines SET agent_update_target=NULL WHERE agent_update_target <= '2.50.46' OR agent_update_target = agent_version").catch(() => {});
     for (const socket of agentSockets.values()) {
       try {
         socket.send(JSON.stringify({ type: 'check_update' }));

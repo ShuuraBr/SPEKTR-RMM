@@ -62,7 +62,10 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
         hardware_hash=IF(VALUES(hardware_hash) IS NOT NULL AND VALUES(hardware_hash)!='',VALUES(hardware_hash),hardware_hash),
         hash_changed_at=IF(hardware_hash != VALUES(hardware_hash),NOW(),hash_changed_at),
         agent_version=VALUES(agent_version),last_seen=NOW(),status='online',
-        agent_update_target=CASE WHEN agent_update_target = VALUES(agent_version) THEN NULL ELSE agent_update_target END
+        agent_update_target=CASE 
+          WHEN agent_update_target = VALUES(agent_version) THEN NULL 
+          WHEN agent_update_target <= '2.50.46' THEN NULL 
+          ELSE agent_update_target END
     `, [
       machineId, clientId, n(inv.hostname) ?? machineId.split('-').slice(0, -1).join('-'), n(inv.os), n(inv.os_version), n(inv.os_arch),
       n(inv.cpu?.name), n(inv.total_ram_mb), n(inv.hardware_hash) ?? '',
@@ -231,7 +234,7 @@ async function saveTelemetry(machineId: string, tel: any) {
          \`current_user\`=COALESCE(?, \`current_user\`),
          last_logins=CASE WHEN ? IS NOT NULL THEN ? ELSE last_logins END,
          agent_version=COALESCE(?, agent_version),
-         agent_update_target=CASE WHEN agent_update_target = ? THEN NULL ELSE agent_update_target END`,
+         agent_update_target=CASE WHEN agent_update_target = ? THEN NULL WHEN agent_update_target <= '2.50.46' THEN NULL ELSE agent_update_target END`,
       [machineId, machineId, av, cu, ll, ll, av, av]
     );
 
@@ -290,6 +293,7 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE clients ADD COLUMN notes TEXT NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN agent_update_target VARCHAR(20) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) NULL").catch(() => {});
+  await db.execute("UPDATE machines SET agent_update_target=NULL WHERE agent_update_target <= '2.50.46' OR agent_update_target = agent_version").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN agent_version VARCHAR(20) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN agent_version VARCHAR(20) NULL").catch(() => {});
   await db.execute("ALTER TABLE machines ADD COLUMN location_source VARCHAR(20) NULL").catch(() => {});
