@@ -1,6 +1,6 @@
 # DesignaÃ§Ã£o do Encarregado de ProteÃ§Ã£o de Dados (DPO) e Canais de Titulares
 
-**Controladora**: Objetiva Atacadista da ConstruÃ§Ã£o  
+**Controladora**: Spektr RMM Tecnologia / Controlador Contratante (MSP)  
 **Projeto Integrado**: `SPEKTR-RMM`  
 **RegulamentaÃ§Ã£o AplicÃ¡vel**: ResoluÃ§Ã£o CD/ANPD nº 18/2024 e ResoluÃ§Ã£o CD/ANPD nº 2/2022  
 
@@ -8,8 +8,8 @@
 
 ## 1. IdentificaÃ§Ã£o do Encarregado (DPO)
 * **Nome / ComitÃª**: Comitê de Governança, Privacidade e Segurança da Informação
-* **Canal Oficial para Titulares e ANPD**: `privacidade@objetivaatacadista.com.br` / `dpo@objetivaatacadista.com.br`
-* **LocalizaÃ§Ã£o**: Sede Administrativa â€” Objetiva Atacadista da Construção
+* **Canal Oficial para Titulares e ANPD**: `privacidade@spektr.io` / `dpo@spektr.io`
+* **LocalizaÃ§Ã£o**: Sede Administrativa â€” Spektr RMM Tecnologia / Controlador Contratante (MSP)
 
 ---
 

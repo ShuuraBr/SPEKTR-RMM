@@ -8,7 +8,7 @@
 ---
 
 ## 1. DescriÃ§Ã£o do Tratamento de Alto Risco
-O sistema `SPEKTR-RMM` realiza operações essenciais para a Objetiva Atacadista da Construção, envolvendo dados pessoais que demandam salvaguardas rigorosas de confidencialidade, integridade e disponibilidade.
+O sistema `SPEKTR-RMM` realiza operações essenciais para a Spektr RMM Tecnologia / Controlador Contratante (MSP), envolvendo dados pessoais que demandam salvaguardas rigorosas de confidencialidade, integridade e disponibilidade.
 
 ---
 

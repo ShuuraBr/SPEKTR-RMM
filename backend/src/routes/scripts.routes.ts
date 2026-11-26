@@ -99,14 +99,20 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     const execIds: string[] = [];
     for (const machineId of machine_ids) {
       const execId = randomUUID();
-      const hash = createHash('sha256').update(`${execId}|${req.params.id}|${machineId}|${new Date().toISOString()}`).digest('hex');
+      const contentHash = createHash('sha256').update(script.content).digest('hex');
+      const hash = createHash('sha256').update(`${execId}|${req.params.id}|${machineId}|${contentHash}|${new Date().toISOString()}`).digest('hex');
       await db.execute(
         "INSERT INTO script_executions (id,schedule_id,script_id,machine_id,integrity_hash,status) VALUES (?,?,?,?,?,'pending')",
         [execId, schedule_id ?? null, req.params.id, machineId, hash]
       );
       const socket = agentSockets.get(machineId);
       if (socket) {
-        const signed = signCommand('run_script', { exec_id: execId, shell: script.shell, content: script.content });
+        const signed = signCommand('run_script', {
+          exec_id: execId,
+          shell: script.shell,
+          content: script.content,
+          content_hash: contentHash,
+        });
         socket.send(JSON.stringify(signed));
       }
       execIds.push(execId);

@@ -1,7 +1,7 @@
 # InventÃ¡rio de Dados Pessoais (Data Mapping)
 
 **RepositÃ³rio**: `SPEKTR-RMM`  
-**Controladora**: Objetiva Atacadista da ConstruÃ§Ã£o  
+**Controladora**: Spektr RMM Tecnologia / Controlador Contratante (MSP)  
 **VersÃ£o do Mapeamento**: 1.0 (Novembro/2026)  
 
 ---

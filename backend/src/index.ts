@@ -550,12 +550,15 @@ async function main() {
             break;
           case 'script_result':
             await db.execute(
-              'UPDATE script_executions SET status=?,output=?,exit_code=?,finished_at=NOW() WHERE id=?',
-              [msg.payload.status, msg.payload.output ?? '', msg.payload.exit_code ?? 0, msg.payload.exec_id]
+              'UPDATE script_executions SET status=?,output=?,exit_code=?,finished_at=NOW() WHERE id=? AND machine_id=?',
+              [msg.payload.status, msg.payload.output ?? '', msg.payload.exit_code ?? 0, msg.payload.exec_id, machineId]
             );
             break;
           case 'script_progress':
-            await db.execute("UPDATE script_executions SET status='running',started_at=IF(started_at IS NULL,NOW(),started_at) WHERE id=?", [msg.payload.exec_id]);
+            await db.execute(
+              "UPDATE script_executions SET status='running',started_at=IF(started_at IS NULL,NOW(),started_at) WHERE id=? AND machine_id=?",
+              [msg.payload.exec_id, machineId]
+            );
             break;
           case 'usb_blocked':
           case 'usb_unblocked':

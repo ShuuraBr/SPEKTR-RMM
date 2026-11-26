@@ -1,6 +1,6 @@
 # Registro de OperaÃ§Ãµes de Tratamento de Dados Pessoais (ROPA - Art. 37)
 
-**Empresa Controladora**: Objetiva Atacadista da ConstruÃ§Ã£o  
+**Empresa Controladora**: Spektr RMM Tecnologia / Controlador Contratante (MSP)  
 **Sistema**: `SPEKTR-RMM` (Spektr-RMM (Remote Monitoring & Management))  
 **Data da EmissÃ£o**: 17/11/2026  
 **RevisÃ£o**: Anual ou mediante alteração de arquitetura  

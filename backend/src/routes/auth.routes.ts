@@ -147,6 +147,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.patch('/api/client/plan', { preHandler: requireAuth }, async (req: any, reply) => {
+    const role = req.user?.role;
+    if (!['superadmin', 'owner', 'admin'].includes(role)) {
+      return reply.status(403).send({ error: 'Apenas Administradores ou Proprietários podem alterar o plano da organização.' });
+    }
     const v = validate(ClientPlanSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { plan } = v.data;

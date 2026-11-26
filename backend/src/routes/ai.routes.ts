@@ -27,7 +27,21 @@ export const aiRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(AiResolveSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { notes } = v.data;
-    await db.execute('UPDATE ai_predictions SET is_resolved = 1, resolved_at = NOW(), resolution_notes = ? WHERE id = ?', [notes ?? null, req.params.id]);
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    if (cid) {
+      const [res]: any = await db.execute(
+        `UPDATE ai_predictions ap
+         INNER JOIN machines m ON m.id = ap.machine_id
+         SET ap.is_resolved = 1, ap.resolved_at = NOW(), ap.resolution_notes = ?
+         WHERE ap.id = ? AND m.client_id COLLATE utf8mb4_unicode_ci = ?`,
+        [notes ?? null, req.params.id, cid]
+      );
+      if (res.affectedRows === 0) {
+        return reply.status(404).send({ error: 'Previsão não encontrada ou sem permissão.' });
+      }
+    } else {
+      await db.execute('UPDATE ai_predictions SET is_resolved = 1, resolved_at = NOW(), resolution_notes = ? WHERE id = ?', [notes ?? null, req.params.id]);
+    }
     return { success: true };
   });
 

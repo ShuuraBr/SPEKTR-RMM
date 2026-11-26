@@ -17,7 +17,7 @@
 ---
 
 ## AvaliaÃ§Ã£o de LegÃ­timo Interesse (LIA â€” Legitimate Interest Assessment)
-Para as atividades fundamentadas no Art. 7º, IX (Legítimo Interesse da Objetiva Atacadista da Construção):
+Para as atividades fundamentadas no Art. 7º, IX (Legítimo Interesse da Spektr RMM Tecnologia / Controlador Contratante (MSP)):
 1. **Teste da Legitimidade**: A finalidade visa à segurança patrimonial, prevenção a fraudes cibernéticas e eficiência logística operacional.
 2. **Teste da Necessidade**: O dado coletado é indispensável para viabilizar a operação e a proteção dos ativos e colaboradores.
 3. **Teste do Balanceamento**: Direitos e liberdades fundamentais do titular preservados mediante controles de acesso restrito e proibição de uso para finalidades discriminatórias.

@@ -82,6 +82,7 @@ export const auditRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.get('/api/audit', { preHandler: requireAuth }, async (req: any, reply) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const limit = Math.min(Number((req.query as any).limit ?? 100), 1000);
     const offset = Number((req.query as any).offset ?? 0);
     const resource = (req.query as any).resource || (req.query as any).machine;
@@ -90,6 +91,11 @@ export const auditRoutes: FastifyPluginAsync = async (app) => {
     let whereClause = '';
     const params: any[] = [];
     const conditions: string[] = [];
+
+    if (cid) {
+      conditions.push('client_id = ?');
+      params.push(cid);
+    }
 
     if (resource && resource !== 'all') {
       conditions.push('(resource_id LIKE ? OR details LIKE ?)');
@@ -113,15 +119,21 @@ export const auditRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Lista de máquinas distintas presentes nos logs de auditoria
-  app.get('/api/audit/machines', { preHandler: requireAuth }, async () => {
+  app.get('/api/audit/machines', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [rows]: any = await db.execute(
-      `SELECT DISTINCT resource_id as machine_name FROM audit_log WHERE resource_id IS NOT NULL AND resource_id != '' ORDER BY resource_id ASC LIMIT 100`
+      `SELECT DISTINCT resource_id as machine_name FROM audit_log WHERE resource_id IS NOT NULL AND resource_id != '' ${cid ? 'AND client_id = ?' : ''} ORDER BY resource_id ASC LIMIT 100`,
+      cid ? [cid] : []
     );
     return rows.map((r: any) => r.machine_name);
   });
 
-  app.get('/api/audit/verify', { preHandler: requireAuth }, async () => {
-    const [rows]: any = await db.execute('SELECT id, integrity_hash, prev_hash FROM audit_log ORDER BY id ASC');
+  app.get('/api/audit/verify', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows]: any = await db.execute(
+      `SELECT id, integrity_hash, prev_hash FROM audit_log ${cid ? 'WHERE client_id = ?' : ''} ORDER BY id ASC`,
+      cid ? [cid] : []
+    );
     if (rows.length === 0) return { valid: true, brokenAt: null };
     let expectedPrev = '0'.repeat(64);
     for (const row of rows) {

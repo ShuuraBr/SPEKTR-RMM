@@ -1,7 +1,7 @@
 # Matriz de RetenÃ§Ã£o, Temporalidade e Descarte Legal de Dados
 
 **Projeto**: `SPEKTR-RMM`  
-**Controladora**: Objetiva Atacadista da ConstruÃ§Ã£o  
+**Controladora**: Spektr RMM Tecnologia / Controlador Contratante (MSP)  
 **Base Legal**: LGPD Art. 16, CLT, Código Civil e Código Tributário Nacional  
 
 ---

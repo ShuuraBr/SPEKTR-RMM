@@ -233,7 +233,7 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/reports/history', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const { type, days } = req.query as any;
-    const d = Number(days ?? 7);
+    const d = Math.max(1, Math.min(365, parseInt(days ?? '7', 10) || 7));
     if (type === 'deploys') {
       const [r] = await db.execute(
         `SELECT j.name,j.created_at,m.hostname,t.status,t.exit_code,t.started_at,t.finished_at

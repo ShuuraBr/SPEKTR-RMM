@@ -20,7 +20,7 @@ O exame reverso do código-fonte e das estruturas de dados identificou os seguin
 ## 2. SuperfÃ­cie de Ataque e Fluxos de Dados
 * **AutenticaÃ§Ã£o e SessÃµes**: Fluxos de login, tokens de autenticação, senhas e chaves de sessão corporativas.
 * **SeguranÃ§a em Repouso**: Dados persistidos no MySQL/PostgreSQL/SQLite gerenciado.
-* **SeguranÃ§a em TrÃ¢nsito**: Toda comunicação web opera sob HTTPS/TLS 1.3 nos domínios da Objetiva Atacadista na Hostinger.
+* **SeguranÃ§a em TrÃ¢nsito**: Toda comunicação web opera sob HTTPS/TLS 1.3 nos domínios da Spektr RMM na Hostinger.
 * **IntegraÃ§Ãµes com Terceiros**:
   - Servidores gerenciados de hospedagem na Hostinger;
   - APIs de serviços externos vinculadas às operações do sistema.

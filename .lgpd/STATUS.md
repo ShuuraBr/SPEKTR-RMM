@@ -4,7 +4,7 @@
 **Data da Auditoria**: Novembro / 2026  
 **Stack Identificada**: `Go (Agent Windows), Node.js/TypeScript (Backend), Next.js (Dashboard)`  
 **ClassificaÃ§Ã£o de Risco**: **Alto Risco (Monitoramento contínuo de endpoints corporativos e estações de trabalho de colaboradores)**  
-**Regime Legal**: Controlador PadrÃ£o (Objetiva Atacadista da ConstruÃ§Ã£o â€” Porte Médio/Grande, Res. CD/ANPD nº 2/2022)  
+**Regime Legal**: Controlador PadrÃ£o (Spektr RMM Tecnologia / Controlador Contratante (MSP) â€” Porte Médio/Grande, Res. CD/ANPD nº 2/2022)  
 **GovernanÃ§a DPO**: Obrigatório com RIPD Específico de Monitoramento de TI  
 
 ---
