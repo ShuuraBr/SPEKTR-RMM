@@ -347,7 +347,7 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 					}
 				}()
 				if p.Mode == "authorized" || p.Mode == "silent" || p.Mode == "" {
-					if state, errH := startCaptureHelper(a, pSID, p.MonitorIdx, p.Scale, "authorized"); errH == nil {
+					if state, errH := startCaptureHelper(a, pSID, p.MonitorIdx, p.Scale, "authorized", p.OperatorName); errH == nil {
 						captureHelpers.Store(pSID, state)
 						log.Printf("[RDP] Helper OK session=%s", pSID)
 						a.send(map[string]interface{}{"type": "rdp_debug", "payload": map[string]interface{}{"session_id": pSID, "status": "helper_ok"}})
@@ -1143,7 +1143,15 @@ func main() {
 			if i+4 < len(os.Args) {
 				helperMode2 = os.Args[i+4]
 			}
-			runCaptureHelperMode(os.Args[i+1], monitor, scale, helperMode2)
+			operatorName := "Operador"
+			if i+5 < len(os.Args) {
+				if unescaped, err := url.QueryUnescape(os.Args[i+5]); err == nil && unescaped != "" {
+					operatorName = unescaped
+				} else {
+					operatorName = os.Args[i+5]
+				}
+			}
+			runCaptureHelperMode(os.Args[i+1], monitor, scale, helperMode2, operatorName)
 			return
 		}
 	}

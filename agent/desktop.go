@@ -15,6 +15,7 @@ import (
 	"log"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -250,7 +251,7 @@ func getSessionToken(targetSession uintptr) (syscall.Handle, error) {
 	return 0, fmt.Errorf("nenhum processo acessível na sessão %d", targetSession)
 }
 
-func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode string) (*captureHelperState, error) {
+func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode string, operatorName string) (*captureHelperState, error) {
 	// TCP listener on localhost — crosses session boundaries without named pipe security issues
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -291,7 +292,7 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 	exePath, _ := os.Executable()
 	desktopStr := "Winsta0\\Default"
 	desktopPtr, _ := syscall.UTF16PtrFromString(desktopStr)
-	cmdStr := fmt.Sprintf(`"%s" --capture-helper %d %d %d %s`, exePath, port, monitorIdx, scale, mode)
+	cmdStr := fmt.Sprintf(`"%s" --capture-helper %d %d %d %s %s`, exePath, port, monitorIdx, scale, mode, url.QueryEscape(operatorName))
 	cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
 
 	var si STARTUPINFOW
@@ -481,7 +482,7 @@ func stopCaptureHelper(rdpSID string) {
 }
 
 // runCaptureHelperMode: called when agent is spawned with --capture-helper
-func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode string) {
+func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode string, operatorName string) {
 	port, err := strconv.Atoi(portStr)
 	if err != nil || port <= 0 || port > 65535 {
 		log.Printf("[CAP] Porta inválida: %q", portStr)
@@ -505,6 +506,12 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	defer conn.Close()
 	conn.(*net.TCPConn).SetNoDelay(true)
 	log.Printf("[CAP] Conectado ao serviço TCP %s", addr)
+
+	// Inicializar Segundo Cursor flutuante do operador remoto (AnyDesk Style)
+	remoteCursor := initSecondCursor(operatorName)
+	if remoteCursor != nil {
+		defer remoteCursor.Destroy()
+	}
 
 	// Iniciar floating banner no desktop do usuário local (AnyDesk / TeamViewer Style)
 	// Permite ao usuário remoto:
@@ -1174,11 +1181,31 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 			realX = offsetX + x*100/sess.Scale
 			realY = offsetY + y*100/sess.Scale
 		}
+
+		// 1. Atualizar o Segundo Cursor na tela remota com a identidade do operador (AnyDesk Style)
+		if globalSecondCursor != nil {
+			globalSecondCursor.Move(realX, realY)
+		}
+
+		// 2. Arbitragem de Conflito AnyDesk:
+		// Se o usuário local físico estiver ativamente mexendo no mouse/teclado (< 650ms de ociosidade),
+		// o operador NÃO move o cursor real do sistema para não roubar o controle do usuário físico.
+		if getLocalInputIdleMs() < 650 {
+			return
+		}
+
+		// 3. Usuário local parou de mexer (>= 650ms):
+		// O operador remoto se torna o CONTROLE ABSOLUTO!
 		absX := int(math.Round(float64(realX-offsetX) / float64(totalW) * 65535))
 		absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+
 	case "mousedown", "mouseup":
+		// Arbitragem: se o usuário local estiver ativo, ignora cliques externos para evitar conflitos
+		if getLocalInputIdleMs() < 650 {
+			return
+		}
 		x := int(getFloat("x"))
 		y := int(getFloat("y"))
 		if x > 0 || y > 0 {
@@ -1231,6 +1258,10 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{DwFlags: flags}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
 	case "keydown", "keyup":
+		// Arbitragem: se o usuário local estiver usando o teclado físico, ignora teclas remotas concorrentes
+		if getLocalInputIdleMs() < 650 {
+			return
+		}
 		// Direct Unicode input for typed characters (preserves Portuguese accents, @, ç, etc.)
 		if keyStr, ok := data["key"].(string); ok && len([]rune(keyStr)) == 1 {
 			r := []rune(keyStr)[0]

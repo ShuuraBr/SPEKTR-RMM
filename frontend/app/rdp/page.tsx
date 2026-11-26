@@ -44,6 +44,15 @@ export default function RDPPage() {
   const [frameH, setFrameH]         = useState(0);
   const [cursorPos, setCursorPos]   = useState({ x: 0, y: 0, visible: false });
   const [clipboardMsg, setClipboardMsg] = useState('');
+  const [operatorLabel, setOperatorLabel] = useState('Você');
+
+  useEffect(() => {
+    try {
+      const u = JSON.parse(localStorage.getItem('spektr_user') || '{}');
+      if (u.name) setOperatorLabel(u.name);
+      else if (u.email) setOperatorLabel(u.email.split('@')[0]);
+    } catch {}
+  }, []);
 
   // Floating Draggable Remote Toolbar state (AnyDesk & TeamViewer style)
   const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number } | null>(null);
@@ -645,6 +654,11 @@ export default function RDPPage() {
                   {fps} fps · {frameW}x{frameH}
                 </span>
 
+                {/* AnyDesk Arbitrated Control Badge */}
+                <span className="text-blue-400 text-xs font-medium flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/20" title="Modo AnyDesk: quando o usuário local solta o mouse, você assume o controle absoluto">
+                  <span>👑 Modo Absoluto</span>
+                </span>
+
                 <span className="text-gray-700">|</span>
 
                 {/* Send Ctrl+Alt+Del */}
@@ -749,19 +763,22 @@ export default function RDPPage() {
           </div>
         )}
 
-        {/* Custom cursor — rendered at full local framerate (not capped by
-            the remote's ~15fps capture) so movement feels instant even
-            though the frame content itself lags slightly behind. Tip of
-            the arrow is the hotspot, so no centering transform here. */}
+        {/* Custom cursor — AnyDesk style: Segundo Cursor com identificação do operador e modo absoluto */}
         {connected && inputEnabled && cursorPos.visible && (
           <div style={{
             position: 'fixed', left: cursorPos.x, top: cursorPos.y,
             pointerEvents: 'none', zIndex: 9999,
-          }}>
-            <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 1px 2px rgba(0,0,0,0.6))' }}>
+          }} className="flex items-start select-none">
+            <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.7))' }}>
               <path d="M2 1 L2 17 L6.5 13.2 L9.2 19.5 L11.8 18.4 L9.1 12.1 L15 12 Z"
-                fill="#F59E0B" stroke="white" strokeWidth="1.3" strokeLinejoin="round"/>
+                fill="#2563EB" stroke="white" strokeWidth="1.4" strokeLinejoin="round"/>
             </svg>
+            <div className="ml-1 mt-3 px-2 py-0.5 bg-gray-950/90 backdrop-blur-sm border border-blue-500/50 rounded-full shadow-lg flex items-center gap-1.5 text-[10px] text-white font-medium whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <span>{operatorLabel}</span>
+              <span className="text-gray-500">·</span>
+              <span className="text-emerald-400 text-[9px] font-semibold">Absoluto</span>
+            </div>
           </div>
         )}
 
