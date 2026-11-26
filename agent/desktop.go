@@ -251,6 +251,35 @@ func getSessionToken(targetSession uintptr) (syscall.Handle, error) {
 	return 0, fmt.Errorf("nenhum processo acessível na sessão %d", targetSession)
 }
 
+// getTargetUserSession localiza a sessão do usuário interativo (console físico, RDP ou WTSActive)
+func getTargetUserSession() uintptr {
+	// 1. Tentar console físico ativo primeiro
+	conSess, _, _ := procWTSGetActiveConsoleSessionId.Call()
+	if conSess != 0xFFFFFFFF && conSess != 0 {
+		return conSess
+	}
+	// 2. Enumerar sessões procurando sessão de usuário ativa (WTSActive)
+	var sessionInfo uintptr
+	var count uint32
+	r, _, _ := procWTSEnumerateSessions.Call(wtsCurrentServerHandle, 0, 1,
+		uintptr(unsafe.Pointer(&sessionInfo)), uintptr(unsafe.Pointer(&count)))
+	if r != 0 && sessionInfo != 0 {
+		defer procWTSFreeMemory.Call(sessionInfo)
+		entries := (*[1 << 10]wtsSessionInfoW)(unsafe.Pointer(sessionInfo))[:count:count]
+		for _, e := range entries {
+			if e.SessionID != 0 && e.State == wtsActiveState {
+				return uintptr(e.SessionID)
+			}
+		}
+		for _, e := range entries {
+			if e.SessionID != 0 {
+				return uintptr(e.SessionID)
+			}
+		}
+	}
+	return 1
+}
+
 func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode string, operatorName string) (*captureHelperState, error) {
 	// TCP listener on localhost — crosses session boundaries without named pipe security issues
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -260,20 +289,17 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 	port := ln.Addr().(*net.TCPAddr).Port
 	log.Printf("[RDP] TCP listener on port %d for session %s", port, rdpSID)
 
-	// Get active console session
-	conSessionID, _, _ := procWTSGetActiveConsoleSessionId.Call()
-	if conSessionID == 0xFFFFFFFF {
-		ln.Close()
-		return nil, fmt.Errorf("no active console session")
-	}
+	// Obter sessão interativa ativa (suporta Windows Server, estações e sessões RDP)
+	targetSession := getTargetUserSession()
+	log.Printf("[RDP] Sessão interativa alvo identificada: %d", targetSession)
 
 	// Obter token do usuário via enumeração de processos (evita WTSQueryUserToken)
-	dupToken, tokenErr := getSessionToken(conSessionID)
+	dupToken, tokenErr := getSessionToken(targetSession)
 	if tokenErr != nil {
 		// Fallback: WTSQueryUserToken com nome correto
 		log.Printf("[RDP] getSessionToken falhou (%v), tentando WTSQueryUserToken", tokenErr)
 		var rawToken uintptr
-		r1wts, _, e2 := procWTSQueryUserToken.Call(conSessionID, uintptr(unsafe.Pointer(&rawToken)))
+		r1wts, _, e2 := procWTSQueryUserToken.Call(targetSession, uintptr(unsafe.Pointer(&rawToken)))
 		if r1wts == 0 {
 			ln.Close()
 			return nil, fmt.Errorf("sem token (enum: %v, WTS: %v)", tokenErr, e2)
@@ -301,9 +327,11 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 	si.Show = 0    // SW_HIDE
 	si.Desktop = desktopPtr
 	var pi PROC_INFO
+	const CREATE_NO_WINDOW = 0x08000000
+	const CREATE_NEW_PROCESS_GROUP = 0x00000200
 	r1, _, e4 := procCreateProcessAsUser.Call(
 		uintptr(dupToken), 0, uintptr(unsafe.Pointer(cmdPtr)),
-		0, 0, 0, 0x08000000, 0, 0,
+		0, 0, 0, CREATE_NO_WINDOW|CREATE_NEW_PROCESS_GROUP, 0, 0,
 		uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
 	)
 	syscall.CloseHandle(dupToken)
@@ -312,7 +340,7 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 		return nil, fmt.Errorf("CreateProcessAsUser: %v", e4)
 	}
 	syscall.CloseHandle(syscall.Handle(pi.Thread))
-	log.Printf("[RDP] Capture helper spawned (session %d, pid %d), waiting TCP connect", conSessionID, pi.PID)
+	log.Printf("[RDP] Capture helper spawned (session %d, pid %d), waiting TCP connect", targetSession, pi.PID)
 
 	state := &captureHelperState{
 		ln:       ln,
@@ -356,6 +384,7 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 					"reason":     "remote_disconnected",
 				},
 			})
+			a.stopRDPSession(rdpSID)
 			stopCaptureHelper(rdpSID)
 		}()
 
@@ -472,12 +501,10 @@ func stopCaptureHelper(rdpSID string) {
 		if state.ln != nil {
 			_ = state.ln.Close()
 		}
-		if state.pid > 0 {
-			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(int(state.pid))).Run()
-		}
+		// Encerramento seguro e cirúrgico do processo helper sem afetar o serviço pai
 		if state.hProcess != 0 {
 			_ = windows.TerminateProcess(windows.Handle(state.hProcess), 0)
-			_ = syscall.CloseHandle(syscall.Handle(state.hProcess))
+			_ = windows.CloseHandle(windows.Handle(state.hProcess))
 			state.hProcess = 0
 		}
 	}
@@ -1636,13 +1663,25 @@ func (a *Agent) handleRDPInput(sessionID, inputType string, data map[string]inte
 }
 
 func (a *Agent) stopRDPSession(sessionID string) {
-	if v, ok := rdpSessions.LoadAndDelete(sessionID); ok {
-		sess := v.(*RDPSession)
+	if sessionID != "" {
+		if v, ok := rdpSessions.LoadAndDelete(sessionID); ok {
+			sess := v.(*RDPSession)
+			sess.Running = false
+			sess.stopOnce.Do(func() {
+				close(sess.StopChan)
+			})
+			return
+		}
+	}
+	rdpSessions.Range(func(key, value interface{}) bool {
+		rdpSessions.Delete(key)
+		sess := value.(*RDPSession)
 		sess.Running = false
 		sess.stopOnce.Do(func() {
 			close(sess.StopChan)
 		})
-	}
+		return true
+	})
 }
 
 func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {
@@ -1800,13 +1839,7 @@ func encodePowershellBase64(script string) string {
 }
 
 func windowsMessageBox(message, title string) int {
-	// Exibe diálogo WPF com branding Spektr na sessão do usuário
-	tmpFile := fmt.Sprintf(`C:\Windows\Temp\spektr_popup_%d.ps1`, time.Now().UnixNano())
-	resFile := fmt.Sprintf(`C:\Windows\Temp\spektr_result_%d.txt`, time.Now().UnixNano())
-	defer os.Remove(tmpFile)
-	defer os.Remove(resFile)
-
-	// Sanitizar mensagem para XML
+	// Exibe diálogo WPF moderno com branding Spektr diretamente na sessão ativa do usuário
 	xmlMsg := strings.NewReplacer(
 		"&", "&amp;",
 		"<", "&lt;",
@@ -1815,8 +1848,8 @@ func windowsMessageBox(message, title string) int {
 		"\n", "&#10;",
 	).Replace(message)
 
-	script := `Add-Type -AssemblyName PresentationFramework
-Add-Type -AssemblyName PresentationCore
+	script := `$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 [xml]$x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
   Title="` + title + `" Height="270" Width="440"
@@ -1856,53 +1889,77 @@ $w = [System.Windows.Markup.XamlReader]::Load($r)
 $res = 7
 $w.FindName('BtnYes').Add_Click({ $script:res = 6; $w.Close() })
 $w.FindName('BtnNo').Add_Click({ $w.Close() })
+
+# Timeout de 45 segundos para resposta
+$timeoutTimer = New-Object System.Windows.Threading.DispatcherTimer
+$timeoutTimer.Interval = [TimeSpan]::FromSeconds(45)
+$timeoutTimer.Add_Tick({
+  $timeoutTimer.Stop()
+  $w.Close()
+})
+$timeoutTimer.Start()
+
 $w.ShowDialog() | Out-Null
-Set-Content -Path '` + resFile + `' -Value $res`
+[System.Environment]::Exit($res)
+`
 
-	// Gravar com UTF-8 BOM para o PowerShell ler acentuação brasileira perfeitamente sem mojibake
-	os.WriteFile(tmpFile, append([]byte{0xEF, 0xBB, 0xBF}, []byte(script)...), 0600)
-
-	// Usar getSessionToken para obter token do usuário (mesma abordagem do RDP)
-	conSess, _, _ := procWTSGetActiveConsoleSessionId.Call()
-	if conSess != 0xFFFFFFFF {
-		if tok, err := getSessionToken(conSess); err == nil {
-			desktopStr := "Winsta0\\Default"
-			deskPtr, _ := syscall.UTF16PtrFromString(desktopStr)
-			// Execução 100% invisível do console PowerShell (janela oculta + sem alocação de console)
-			cmdStr := fmt.Sprintf(`powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "%s"`, tmpFile)
-			cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
-			var si STARTUPINFOW
-			si.Cb = uint32(unsafe.Sizeof(si))
-			si.Desktop = deskPtr
-			si.Flags = 0x00000001 // STARTF_USESHOWWINDOW
-			si.Show = 0          // SW_HIDE
-			var pi PROC_INFO
-			const CREATE_NO_WINDOW = 0x08000000
-			if r3, _, _ := procCreateProcessAsUser.Call(
-				uintptr(tok), 0, uintptr(unsafe.Pointer(cmdPtr)),
-				0, 0, 0, CREATE_NO_WINDOW, 0, 0,
-				uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
-			); r3 != 0 {
-				syscall.CloseHandle(tok)
-				proc := syscall.Handle(pi.Process)
-				syscall.CloseHandle(syscall.Handle(pi.Thread))
-				syscall.WaitForSingleObject(proc, 60000)
-				syscall.CloseHandle(proc)
-				if data, err := os.ReadFile(resFile); err == nil {
-					var code int
-					fmt.Sscanf(strings.TrimSpace(string(data)), "%d", &code)
-					return code
-				}
-				return 7
+	b64 := encodePowershellBase64(script)
+	targetSession := getTargetUserSession()
+	tok, err := getSessionToken(targetSession)
+	if err != nil {
+		var rawToken uintptr
+		r1wts, _, _ := procWTSQueryUserToken.Call(targetSession, uintptr(unsafe.Pointer(&rawToken)))
+		if r1wts != 0 && rawToken != 0 {
+			var primary uintptr
+			r2, _, _ := procDuplicateTokenEx.Call(rawToken, TOKEN_ALL_ACCESS, 0, SECURITY_IMPERSONATION, TOKEN_TYPE_PRIMARY, uintptr(unsafe.Pointer(&primary)))
+			syscall.CloseHandle(syscall.Handle(rawToken))
+			if r2 != 0 && primary != 0 {
+				tok = syscall.Handle(primary)
+				err = nil
 			}
-			syscall.CloseHandle(tok)
 		}
 	}
-	// Fallback local (não aparece para o usuário, mas não crasha)
-	out, _ := exec.Command("powershell", "-NoProfile", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-File", tmpFile).Output()
-	var code int
-	fmt.Sscanf(strings.TrimSpace(string(out)), "%d", &code)
-	return code
+
+	cmdStr := fmt.Sprintf(`powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -EncodedCommand %s`, b64)
+
+	if err == nil && tok != 0 {
+		defer syscall.CloseHandle(tok)
+		desktopStr := "Winsta0\\Default"
+		deskPtr, _ := syscall.UTF16PtrFromString(desktopStr)
+		cmdPtr, _ := syscall.UTF16PtrFromString(cmdStr)
+		var si STARTUPINFOW
+		si.Cb = uint32(unsafe.Sizeof(si))
+		si.Desktop = deskPtr
+		si.Flags = 0x00000001 // STARTF_USESHOWWINDOW
+		si.Show = 0          // SW_HIDE
+		var pi PROC_INFO
+		const CREATE_NO_WINDOW = 0x08000000
+		const CREATE_NEW_PROCESS_GROUP = 0x00000200
+		if r3, _, _ := procCreateProcessAsUser.Call(
+			uintptr(tok), 0, uintptr(unsafe.Pointer(cmdPtr)),
+			0, 0, 0, CREATE_NO_WINDOW|CREATE_NEW_PROCESS_GROUP, 0, 0,
+			uintptr(unsafe.Pointer(&si)), uintptr(unsafe.Pointer(&pi)),
+		); r3 != 0 {
+			proc := windows.Handle(pi.Process)
+			_ = windows.CloseHandle(windows.Handle(pi.Thread))
+			defer windows.CloseHandle(proc)
+			_, _ = windows.WaitForSingleObject(proc, 60000)
+			var exitCode uint32
+			if errExit := windows.GetExitCodeProcess(proc, &exitCode); errExit == nil {
+				log.Printf("[POPUP] Diálogo de autorização concluído com ExitCode: %d", exitCode)
+				return int(exitCode)
+			}
+			return 7
+		}
+	}
+
+	// Fallback para execução direta caso o agente esteja rodando em modo console interativo
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-ExecutionPolicy", "Bypass", "-EncodedCommand", b64)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000 | 0x00000200}
+	if errRun := cmd.Run(); errRun == nil && cmd.ProcessState != nil {
+		return cmd.ProcessState.ExitCode()
+	}
+	return 7
 }
 
 

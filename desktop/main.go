@@ -18,7 +18,7 @@ const (
 	DefaultAppURL = "https://spektr.objetivaatacadista.com.br"
 	APIURL        = "https://api-spektr.objetivaatacadista.com.br"
 	AppName       = "Spektr RMM"
-	AppVersion    = "2.50.48"
+	AppVersion    = "2.50.49"
 )
 
 func createShortcuts(exePath string) {
