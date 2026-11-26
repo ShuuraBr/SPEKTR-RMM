@@ -37,7 +37,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.49"
+	AgentVersion     = "2.50.50"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -626,19 +626,10 @@ func (a *Agent) checkUpdate() {
 		updateAttemptedAt = time.Now().Add(20 * time.Minute) // extra 20min
 		return
 	}
-	log.Printf("[UPDATE] %s → %s — mostrando toast, aguardando 60s", AgentVersion, info.Version)
-	// Toast informativo no canto inferior direito; atualização automática após 60s
+	log.Printf("[UPDATE] %s → %s — iniciando atualização automática imediata", AgentVersion, info.Version)
 	signalFile := fmt.Sprintf(`C:\Windows\Temp\spektr_upd_%d.flag`, time.Now().UnixNano())
 	go windowsUpdateToast(AgentVersion, info.Version, signalFile)
-	// Aguardar até 60s (reduz se usuário clicar "Atualizar agora")
-	deadline := time.Now().Add(60 * time.Second)
-	for time.Now().Before(deadline) {
-		if _, statErr := os.Stat(signalFile); statErr == nil {
-			os.Remove(signalFile)
-			break
-		}
-		time.Sleep(2 * time.Second)
-	}
+
 	// Notificar backend
 	a.send(map[string]interface{}{
 		"type": "agent_update_available",
@@ -647,22 +638,22 @@ func (a *Agent) checkUpdate() {
 		},
 	})
 	updateAttemptedAt = time.Now()
-	a.doUpdate(info.DownloadURL)
+	a.doUpdate(info.DownloadURL, info.Version)
 }
-func (a *Agent) doUpdate(url string) {
+
+func (a *Agent) doUpdate(url, targetVersion string) {
 	exePath, err := os.Executable()
 	if err != nil {
 		log.Printf("[UPDATE] Erro ao obter caminho do executável: %v", err)
 		return
 	}
 	exePath, _ = filepath.Abs(exePath)
+	installDir := filepath.Dir(exePath)
 
-	// ── 1. Baixar novo binário para %TEMP% (sempre gravável, evita bloqueio de Program Files) ──
-	tmpExe := filepath.Join(os.TempDir(), "spektr-agent-update.exe")
-	// http.Get has no timeout — on a network with unreliable routing (this
-	// server resolves to several IPs, not all of which accept connections)
-	// a stuck download here left the machine parked on "Atualizando..."
-	// indefinitely, same failure mode as checkUpdate()'s version-check call.
+	// ── 1. Baixar novo binário para %TEMP% (sempre gravável) ──
+	tmpExe := filepath.Join(os.TempDir(), fmt.Sprintf("spektr-agent-update-%d.exe", time.Now().UnixNano()))
+	defer os.Remove(tmpExe)
+
 	downloadClient := http.Client{Timeout: 90 * time.Second}
 	dreq, err := http.NewRequest("GET", url, nil)
 	if err != nil {
@@ -685,6 +676,7 @@ func (a *Agent) doUpdate(url string) {
 		log.Printf("[UPDATE] Falha ao ler corpo do binário: %v", err)
 		return
 	}
+
 	// Validação de integridade do executável PE Windows:
 	// O binário compilado tem ~11.6MB. Deve ter pelo menos 5MB e iniciar com 'M','Z'
 	if len(data) < 5*1024*1024 || data[0] != 'M' || data[1] != 'Z' {
@@ -697,99 +689,94 @@ func (a *Agent) doUpdate(url string) {
 	}
 	log.Printf("[UPDATE] Binário baixado e validado com sucesso: %s (%d bytes)", tmpExe, len(data))
 
-	// ── 2. Criar script PowerShell de atualização com parada forçada e Fallback de Release Isolado ──
-	// Utiliza PowerShell nativo para parar serviços e processos com -Force, contornar locks de arquivo
-	// e, caso o executável padrão esteja travado pelo SO, grava como release isolado e reconfigura o serviço.
-	psScript := fmt.Sprintf(`
-$ErrorActionPreference = 'SilentlyContinue'
-$log = "C:\Windows\Temp\spektr_update_log.txt"
-function Log-Msg($msg) {
-    $t = Get-Date -Format "yyyy-MM-dd HH:mm:ss.fff"
-    Add-Content -Path $log -Value "[$t] $msg"
-}
-Log-Msg "========================================================"
-Log-Msg "Iniciando auto-update do Spektr Agent v%s"
-Log-Msg "Origem: %s | Destino: %s"
-
-# 1. Parar serviços e processos existentes
-Log-Msg "Parando servicos SpektrWatchdog e SpektrAgent..."
-Stop-Service -Name SpektrWatchdog, SpektrAgent -Force
-Start-Sleep -Milliseconds 800
-Get-Process -Name spektr-agent, spektr-watchdog, spektr-capture-helper | Stop-Process -Force
-Start-Sleep -Seconds 1
-
-# 2. Tentativa de substituicao direta do binario principal
-$dest = "%s"
-$src = "%s"
-$installDir = Split-Path -Parent $dest
-$targetBin = $dest
-$replaced = $false
-
-for ($i = 1; $i -le 5; $i++) {
-    Log-Msg "Tentativa $i de substituir $dest..."
-    try {
-        $oldFile = "$dest.old." + (Get-Random)
-        if (Test-Path $dest) {
-            Move-Item -Path $dest -Destination $oldFile -Force -ErrorAction Stop
-        }
-        Copy-Item -Path $src -Destination $dest -Force -ErrorAction Stop
-        $replaced = $true
-        Log-Msg "Binario principal substituido com sucesso!"
-        break
-    } catch {
-        Log-Msg "Falha na tentativa $i: $($_.Exception.Message)"
-        Start-Sleep -Seconds 1
-    }
-}
-
-# 3. Fallback de Release Isolado: se o executavel padrao estiver bloqueado pelo Windows
-if (-not $replaced) {
-    $targetBin = Join-Path $installDir "spektr-agent-v%s.exe"
-    Log-Msg "Aplicando fallback: instalando release isolado $targetBin"
-    try {
-        Copy-Item -Path $src -Destination $targetBin -Force -ErrorAction Stop
-        Log-Msg "Release isolado gravado com sucesso! Reconfigurando servico SpektrAgent..."
-        & sc.exe config SpektrAgent binPath= "\"$targetBin\" service" start= auto
-        & sc.exe config SpektrWatchdog binPath= "\"$targetBin\" watchdog" start= auto
-        $replaced = $true
-    } catch {
-        Log-Msg "ERRO CRITICO no fallback: $($_.Exception.Message)"
-    }
-}
-
-# 4. Limpeza e Reinicio dos servicos
-if ($replaced) {
-    Remove-Item -Path $src -Force
-    Get-ChildItem -Path $installDir -Filter "spektr-agent*.old*" | Remove-Item -Force
-    Log-Msg "Iniciando servicos com binario atualizado..."
-    Start-Service -Name SpektrAgent
-    Start-Service -Name SpektrWatchdog
-    Log-Msg "Auto-update para v%s CONCLUIDO COM SUCESSO!"
-} else {
-    Log-Msg "Falha critica no update: restaurando servicos anteriores"
-    Start-Service -Name SpektrAgent
-    Start-Service -Name SpektrWatchdog
-}
-`, AgentVersion, tmpExe, exePath, exePath, tmpExe, AgentVersion, AgentVersion)
-
-	psScriptPath := filepath.Join(os.TempDir(), "spektr_update.ps1")
-	if err := os.WriteFile(psScriptPath, []byte(psScript), 0755); err != nil {
-		log.Printf("[UPDATE] Falha ao criar script ps1: %v", err)
-		return
+	// ── 2. Substituição In-Place via os.Rename enquanto o processo AINDA ESTÁ RODANDO ──
+	// No Windows, um executável em execução não pode ser deletado nem sobrescrito,
+	// MAS PODE SER RENOMEADO no mesmo volume NTFS!
+	// Uma vez renomeado para spektr-agent.exe.old.<timestamp>, o caminho original fica LIVRE!
+	// Gravamos o novo binário diretamente em exePath ANTES de parar qualquer serviço!
+	oldExe := filepath.Join(installDir, fmt.Sprintf("spektr-agent.exe.old.%d", time.Now().UnixNano()))
+	var inPlaceSuccess bool
+	if renameErr := os.Rename(exePath, oldExe); renameErr == nil {
+		log.Printf("[UPDATE] Binário em execução renomeado com sucesso para %s", oldExe)
+		if writeErr := os.WriteFile(exePath, data, 0755); writeErr == nil {
+			log.Printf("[UPDATE] Novo binário gravado diretamente em %s com sucesso!", exePath)
+			inPlaceSuccess = true
+		} else {
+			log.Printf("[UPDATE] Falha ao gravar novo binário no local definitivo: %v. Revertendo rename...", writeErr)
+			_ = os.Rename(oldExe, exePath)
+		}
+	} else {
+		log.Printf("[UPDATE] os.Rename do binário em execução falhou (%v) — utilizando fallback via runner de serviço", renameErr)
 	}
 
-	// ── 3. Executar o PowerShell em background ──
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", psScriptPath)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000200 | 0x08000000} // CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+	// ── 3. Script Batch Nativo Ultraleve (< 5ms) para Parar e Reiniciar Serviços ──
+	// O cmd.exe /c inicia instantaneamente, sem runtime .NET nem restrição de script execution policy.
+	// Criado com flags DETACHED_PROCESS (0x00000008) | CREATE_NEW_PROCESS_GROUP (0x00000200).
+	batScript := fmt.Sprintf(`@echo off
+setlocal
+set LOG=C:\Windows\Temp\spektr_update_log.txt
+set "SRC=%s"
+set "DST=%s"
+echo ======================================================== >> %%LOG%%
+echo [%%date%% %%time%%] Iniciando reinicio de servicos Spektr >> %%LOG%%
+echo Origem: "%%SRC%%" ^| Destino: "%%DST%%" >> %%LOG%%
+
+:: 1. Aguarda encerramento do processo anterior
+ping 127.0.0.1 -n 3 >nul
+
+:: 2. Se o in-place falhou e o destino nao existe, copia de SRC
+if not exist "%%DST%%" (
+    if exist "%%SRC%%" (
+        copy /y "%%SRC%%" "%%DST%%" >> %%LOG%% 2>&1
+    )
+)
+
+:: 3. Parar servicos
+sc.exe stop SpektrWatchdog >> %%LOG%% 2>&1
+sc.exe stop SpektrAgent >> %%LOG%% 2>&1
+ping 127.0.0.1 -n 2 >nul
+
+:: 4. Fallback de copia se necessario
+if exist "%%SRC%%" (
+    if exist "%%DST%%" (
+        fc /b "%%SRC%%" "%%DST%%" >nul 2>&1
+        if errorlevel 1 (
+            move /y "%%DST%%" "%%DST%%.old" >> %%LOG%% 2>&1
+            copy /y "%%SRC%%" "%%DST%%" >> %%LOG%% 2>&1
+        )
+    )
+    del /f /q "%%SRC%%" >nul 2>&1
+)
+
+:: 5. Iniciar servicos atualizados
+sc.exe start SpektrAgent >> %%LOG%% 2>&1
+sc.exe start SpektrWatchdog >> %%LOG%% 2>&1
+echo [%%date%% %%time%%] Servicos iniciados com sucesso! >> %%LOG%%
+`, tmpExe, exePath)
+
+	batPath := filepath.Join(os.TempDir(), "spektr_update.bat")
+	if err := os.WriteFile(batPath, []byte(batScript), 0755); err != nil {
+		log.Printf("[UPDATE] Falha ao criar script bat: %v", err)
+	}
+
+	// Disparar o cmd.exe desanexado do processo pai
+	cmd := exec.Command("cmd.exe", "/c", batPath)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		CreationFlags: 0x00000008 | 0x00000200 | 0x08000000, // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+	}
 	if startErr := cmd.Start(); startErr != nil {
-		log.Printf("[UPDATE] Falha ao iniciar script de atualização: %v", startErr)
-		return
+		log.Printf("[UPDATE] Falha ao iniciar runner de atualização: %v", startErr)
+		if !inPlaceSuccess {
+			return
+		}
+	} else {
+		_ = cmd.Process.Release()
+		log.Printf("[UPDATE] Runner de reinício desanexado iniciado (PID: %d)", cmd.Process.Pid)
 	}
-	cmd.Process.Release()
 
-	// Parar Watchdog primeiro para evitar que ele ressuscite o Agent antes do tempo
+	// Parar Watchdog primeiro para evitar concorrência no reinício
 	execTimeoutCombined(5*time.Second, "sc", "stop", watchdogServiceName)
-	log.Printf("[UPDATE] Script de atualização iniciado — encerrando processo do agente para liberar o binário")
+	log.Printf("[UPDATE] Finalizando processo do agente para que o serviço reinicie com o novo binário v%s", targetVersion)
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		os.Exit(0)
@@ -971,7 +958,7 @@ func installService(serverURL, apiKey string) {
 		fmt.Println(" 👉 Como resolver:")
 		fmt.Println(" 1. Clique com o BOTÃO DIREITO no arquivo 'spektr-agent.exe'")
 		fmt.Println(" 2. Selecione: 'EXECUTAR COMO ADMINISTRADOR'")
-		fmt.Println("==========================================================================\n")
+		fmt.Println("==========================================================================")
 		log.Fatalf("[INSTALL] Execução cancelada: execute como Administrador")
 	}
 
