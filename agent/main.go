@@ -1050,9 +1050,9 @@ func installService(serverURL, apiKey string) {
 		log.Fatalf("[INSTALL] config: %v", err)
 	}
 	log.Printf("[INSTALL] config salva, criando serviço...")
-	out, err := execTimeoutCombined(15*time.Second, "sc", "create", serviceName, "binPath=", fmt.Sprintf(`"%s"`, finalDestPath), "DisplayName=", serviceDisplayName, "start=", "auto", "obj=", "LocalSystem")
+	out, err := execTimeoutCombined(15*time.Second, "sc", "create", serviceName, fmt.Sprintf("binPath= \"%s\"", finalDestPath), fmt.Sprintf("DisplayName= %s", serviceDisplayName), "start= auto")
 	if err != nil {
-		_, _ = execTimeoutCombined(10*time.Second, "sc", "config", serviceName, "binPath=", fmt.Sprintf(`"%s"`, finalDestPath), "start=", "auto")
+		_, _ = execTimeoutCombined(10*time.Second, "sc", "config", serviceName, fmt.Sprintf("binPath= \"%s\"", finalDestPath), "start= auto")
 	}
 	execTimeoutCombined(10*time.Second, "sc", "description", serviceName, "Spektr Remote Monitoring Agent")
 	execTimeoutCombined(10*time.Second, "sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000")

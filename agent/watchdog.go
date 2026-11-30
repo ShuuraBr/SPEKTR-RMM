@@ -80,10 +80,9 @@ func installWatchdogService(destPath string) {
 	time.Sleep(500 * time.Millisecond)
 
 	out, err := execTimeoutCombined(15*time.Second, "sc", "create", watchdogServiceName,
-		"binPath=", binPath,
-		"DisplayName=", watchdogDisplayName,
-		"start=", "auto",
-		"obj=", "LocalSystem",
+		fmt.Sprintf("binPath= %s", binPath),
+		fmt.Sprintf("DisplayName= %s", watchdogDisplayName),
+		"start= auto",
 	)
 	if err != nil {
 		log.Printf("[INSTALL] Falha ao registrar Watchdog: %v | %s", err, string(out))
