@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Política de Privacidade & Proteção de Dados — Spektr RMM</title>
+<meta name="description" content="Diretrizes oficiais de privacidade, governança de dados e conformidade estrita sob a Lei Geral de Proteção de Dados (LGPD - Lei nº 13.709/2018) na plataforma Spektr RMM.">
+<link rel="canonical" href="https://institucional.spektr.objetivaatacadista.com.br/privacidade.html">
+
+<!-- Open Graph / Meta -->
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://institucional.spektr.objetivaatacadista.com.br/privacidade.html">
+<meta property="og:site_name" content="Spektr RMM">
+<meta property="og:title" content="Política de Privacidade & Proteção de Dados — Spektr RMM">
+<meta property="og:description" content="Diretrizes oficiais de privacidade e conformidade LGPD da plataforma Spektr RMM.">
+<meta property="og:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+<meta property="og:locale" content="pt_BR">
+
+<!-- Favicon -->
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --bg: #01040F;
+  --bg-card: #040817;
+  --bg-card-hover: #070F28;
+  --primary: #0E2E9B;
+  --primary-hover: #143BB8;
+  --amber-metallic: linear-gradient(135deg, #FFE8B8 0%, #F59E0B 35%, #D97706 75%, #B45309 100%);
+  --amber-solid: #F59E0B;
+  --amber-light: #FCD34D;
+  --amber-glow: rgba(245, 158, 11, 0.4);
+  --green: #00965E;
+  --text: #F2F5FF;
+  --muted: #8E9DB8;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-amber: rgba(245, 158, 11, 0.35);
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Poppins', sans-serif;
+  line-height: 1.6;
+  overflow-x: hidden;
+}
+
+/* ── NAV ── */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(1, 4, 15, 0.88);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+}
+.nav-inner {
+  max-width: 1200px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 24px;
+}
+.logo {
+  font-size: 20px; font-weight: 800; letter-spacing: -0.5px;
+  color: #fff; text-decoration: none; display: flex; align-items: center; gap: 8px;
+}
+.logo span {
+  background: var(--amber-metallic);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.nav-links { display: flex; gap: 28px; }
+.nav-links a {
+  color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500;
+  transition: color 0.2s ease;
+}
+.nav-links a:hover, .nav-links a.active { color: #fff; }
+.nav-actions { display: flex; align-items: center; gap: 12px; }
+.nav-cta {
+  font-size: 13px; font-weight: 600; padding: 9px 18px; border-radius: 8px;
+  text-decoration: none; transition: all 0.2s ease;
+}
+.nav-cta.ghost {
+  color: var(--text); background: transparent; border: 1px solid var(--border);
+}
+.nav-cta.ghost:hover { border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.04); }
+.nav-cta.primary {
+  background: var(--primary); color: #fff; border: 1px solid var(--primary);
+  box-shadow: 0 4px 14px rgba(14, 46, 155, 0.4);
+}
+.nav-cta.primary:hover {
+  background: var(--primary-hover);
+  box-shadow: 0 6px 22px rgba(14, 46, 155, 0.6);
+}
+
+/* ── HERO ── */
+.sec-hero {
+  padding: 140px 0 50px;
+  text-align: center;
+  position: relative;
+}
+.container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(0, 150, 94, 0.12);
+  border: 1px solid rgba(0, 150, 94, 0.35);
+  color: #34d399;
+  font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  text-transform: uppercase; padding: 6px 16px; border-radius: 20px;
+  margin-bottom: 24px;
+}
+.hero-title {
+  font-size: clamp(30px, 4.5vw, 48px);
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: -1px;
+  margin-bottom: 16px;
+}
+.hero-title span {
+  background: var(--amber-metallic);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.hero-desc {
+  max-width: 760px;
+  margin: 0 auto 30px;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+/* ── DPO CALLOUT ── */
+.dpo-banner {
+  background: rgba(14, 46, 155, 0.15);
+  border: 1px solid rgba(14, 46, 155, 0.4);
+  border-radius: var(--radius);
+  padding: 24px 28px;
+  margin-bottom: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.dpo-info h3 {
+  font-size: 16px;
+  color: #fff;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dpo-info p {
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-top: 4px;
+  font-family: 'Inter', sans-serif;
+}
+.dpo-btn {
+  background: var(--primary);
+  color: #fff;
+  padding: 10px 22px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+.dpo-btn:hover {
+  background: var(--primary-hover);
+  box-shadow: 0 4px 16px rgba(14, 46, 155, 0.5);
+}
+
+/* ── DOCUMENT BODY ── */
+.legal-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 40px;
+  margin-bottom: 40px;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+}
+.legal-section {
+  margin-bottom: 36px;
+}
+.legal-section:last-child {
+  margin-bottom: 0;
+}
+.legal-section h2 {
+  font-size: 20px;
+  color: #fff;
+  font-weight: 700;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  padding-bottom: 8px;
+}
+.legal-section h2 span.num {
+  color: var(--amber-solid);
+  font-size: 16px;
+  font-weight: 800;
+}
+.legal-section p {
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.75;
+  margin-bottom: 14px;
+  font-family: 'Inter', sans-serif;
+}
+.legal-section ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 16px;
+}
+.legal-section ul li {
+  position: relative;
+  padding-left: 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+  margin-bottom: 10px;
+  font-family: 'Inter', sans-serif;
+}
+.legal-section ul li strong {
+  color: #fff;
+}
+.legal-section ul li::before {
+  content: "▹";
+  position: absolute;
+  left: 4px;
+  color: var(--amber-solid);
+  font-weight: bold;
+}
+.highlight-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--amber-light);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+/* ── FOOTER ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 60px 0 30px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .nav-links { display: none; }
+  .legal-card { padding: 24px 18px; }
+  .dpo-banner { flex-direction: column; align-items: flex-start; }
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a href="index.html" class="logo">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#F59E0B" stroke="#F59E0B" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+      SPEKTR <span>RMM</span>
+    </a>
+    <div class="nav-links">
+      <a href="index.html#features">Recursos</a>
+      <a href="index.html#speed">Performance</a>
+      <a href="index.html#switch">Spektr Switch</a>
+      <a href="index.html#plans">Planos</a>
+      <a href="seguranca.html">Segurança & LGPD</a>
+      <a href="termos.html">Termos de Serviço</a>
+      <a href="privacidade.html" class="active" style="color:var(--amber-solid)">Privacidade</a>
+    </div>
+    <div class="nav-actions">
+      <a href="mailto:privacidade@spektr.com.br" class="nav-cta ghost">Falar com DPO</a>
+      <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary">Acessar Plataforma</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="sec-hero">
+  <div class="container">
+    <div class="badge">🛡️ GOVERNANÇA DE DADOS & CONFORMIDADE LGPD</div>
+    <h1 class="hero-title">Política de Privacidade & <span>Proteção de Dados</span></h1>
+    <p class="hero-desc">
+      Como a plataforma Spektr RMM protege suas informações corporativas, assegura a soberania técnica e garante estrito cumprimento à Lei nº 13.709/2018 (LGPD).
+    </p>
+  </div>
+</section>
+
+<!-- MAIN CONTENT -->
+<main class="container">
+
+  <!-- BANNER DPO OFICIAL -->
+  <div class="dpo-banner">
+    <div class="dpo-info">
+      <h3>🏛️ Encarregado de Proteção de Dados (DPO Oficial)</h3>
+      <p>Canal exclusivo de atendimento aos titulares de dados e comunicação oficial com a ANPD (Resolução CD/ANPD nº 18/2024 e Art. 41 da Lei nº 13.709/2018).</p>
+    </div>
+    <a href="mailto:privacidade@spektr.com.br" class="dpo-btn">privacidade@spektr.com.br</a>
+  </div>
+
+  <div class="legal-card">
+
+    <!-- 1. Papéis LGPD -->
+    <div class="legal-section">
+      <h2><span class="num">01.</span> Papéis no Tratamento de Dados (Controlador vs. Operador)</h2>
+      <p>
+        A plataforma <strong>Spektr RMM</strong> foi estruturada juridicamente para operar com delimitação rigorosa de papéis nos termos do Art. 5º da LGPD:
+      </p>
+      <ul>
+        <li><strong>Spektr RMM como Operadora (Art. 5º, VII):</strong> No tratamento de dados de telemetria técnica, especificações de hardware, logs de rede e inventário dos computadores pertencentes aos clientes finais do Contratante (MSP), o Spektr atua estritamente como <em>Operador</em>, processando dados exclusivamente sob as instruções lícitas e no escopo contratado pelo MSP.</li>
+        <li><strong>O Contratante (MSP / Empresa) como Controlador (Art. 5º, VI):</strong> O Contratante é o <em>Controlador</em> dos dados de seus colaboradores e clientes finais, incumbindo-lhe a definição das finalidades operacionais e a formalização da ciência e consentimento prévio dos usuários das máquinas monitoradas.</li>
+        <li><strong>Spektr RMM como Controladora:</strong> O Spektr atua como Controladora unicamente em relação aos dados cadastrais e de faturamento (CNPJ, nome dos administradores da conta, e-mail comercial) necessários para a execução do contrato SaaS.</li>
+      </ul>
+    </div>
+
+    <!-- 2. Princípio da Minimização -->
+    <div class="legal-section">
+      <h2><span class="num">02.</span> Princípio da Minimização de Dados (Art. 6º, III)</h2>
+      <p>
+        Aplicando o princípio da <strong>minimização</strong> e da <strong>necessidade</strong>, a Spektr RMM coleta apenas os parâmetros estritamente técnicos e indispensáveis para a estabilidade e segurança do parque de TI:
+      </p>
+      <ul>
+        <li><strong>Telemetria Operacional:</strong> Percentual de uso de CPU, ocupação de memória RAM, taxa de transferência de rede, temperatura de componentes e I/O de disco.</li>
+        <li><strong>Saúde e Diagnóstico Preditivo de Hardware:</strong> Relatórios SMART de unidades de armazenamento (SSD, NVMe, HDD) para identificação precoce de setores defeituosos antes da perda física de dados.</li>
+        <li><strong>Inventário de Hardware e Software:</strong> Modelo de placa-mãe, versão de BIOS, número de série de CPU/RAM, relação de softwares instalados e status de patches do sistema operacional.</li>
+        <li><strong>Segurança do Endpoint:</strong> Status de ativação de antivírus, estado de criptografia BitLocker e registros de bloqueio de portas USB.</li>
+      </ul>
+    </div>
+
+    <!-- 3. O Que NÃO Coletamos -->
+    <div class="legal-section">
+      <h2><span class="num">03.</span> O Que a Plataforma NÃO Coleta (Anti-Invasão)</h2>
+      <p>
+        Em respeito absoluto à intimidade e à proteção aos direitos fundamentais de liberdade e de privacidade (Art. 2º da LGPD):
+      </p>
+      <ul>
+        <li><strong>Sem Gravação Oculta de Tela:</strong> A plataforma não grava sessões de usuário de forma oculta ou espiã. Qualquer acesso visual remoto requer permissão e emite notificação explícita na tela do operador.</li>
+        <li><strong>Sem Registro de Teclas (Keylogging):</strong> O Spektr RMM não captura textos digitados, senhas em formulários ou conteúdo de conversas privadas.</li>
+        <li><strong>Sem Inspeção de Conteúdos Pessoais:</strong> O agente não vasculha nem indexa o conteúdo de documentos pessoais, fotografias, e-mails ou mensagens trocadas pelos usuários das máquinas.</li>
+      </ul>
+    </div>
+
+    <!-- 4. Bases Legais -->
+    <div class="legal-section">
+      <h2><span class="num">04.</span> Bases Legais do Tratamento (Art. 7º da LGPD)</h2>
+      <p>O tratamento de dados técnicos realizado pela plataforma fundamenta-se nas seguintes hipóteses legais:</p>
+      <ul>
+        <li><strong>Execução de Contrato (Art. 7º, V):</strong> Para disponibilizar as funcionalidades contratadas de monitoramento, inventário e suporte técnico aos computadores do cliente.</li>
+        <li><strong>Legítimo Interesse (Art. 7º, IX):</strong> Para garantir a continuidade operacional das estações de trabalho, prevenção contra malwares e predição de incidentes técnicos.</li>
+        <li><strong>Cumprimento de Obrigação Legal ou Regulatória (Art. 7º, II):</strong> Manutenção de registros de acesso e trilhas de auditoria administrativa conforme exigido pelo Marco Civil da Internet (Lei nº 12.965/2014, Art. 15).</li>
+      </ul>
+    </div>
+
+    <!-- 5. Segurança da Informação -->
+    <div class="legal-section">
+      <h2><span class="num">05.</span> Medidas Técnicas de Segurança (Art. 46 da LGPD)</h2>
+      <p>
+        A infraestrutura do Spektr RMM implementa medidas de segurança rigorosas, alinhadas aos padrões da norma <strong>ISO/IEC 27001</strong> e ao Guia de Segurança da Informação da ANPD:
+      </p>
+      <ul>
+        <li><strong>Criptografia em Trânsito:</strong> Todos os pacotes de dados trafegam exclusivamente encapsulados sob TLS 1.3 com Perfect Forward Secrecy.</li>
+        <li><strong>Assinatura Criptográfica HMAC-SHA256:</strong> Cada comando enviado do console web para as máquinas requer assinatura digital com expiração temporal para prevenir ataques de repetição (replay attacks).</li>
+        <li><strong>Trilha de Auditoria Imutável:</strong> Todas as ações executadas por operadores no painel administrativo são seladas com hash criptográfico, impossibilitando a alteração retroativa de logs.</li>
+        <li><strong>Autenticação Forte Multifator (2FA):</strong> Suporte obrigatório a 2FA via Time-based One-Time Password (TOTP) para administradores.</li>
+      </ul>
+    </div>
+
+    <!-- 6. Direitos dos Titulares -->
+    <div class="legal-section">
+      <h2><span class="num">06.</span> Direitos dos Titulares de Dados (Art. 18 da LGPD)</h2>
+      <p>
+        Os titulares de dados pessoais podem exercer perante o Controlador (ou via nosso canal de DPO quando aplicável) os direitos assegurados pela LGPD:
+      </p>
+      <ul>
+        <li>Confirmação da existência de tratamento e acesso aos dados cadastrais;</li>
+        <li>Correção de dados incompletos, inexatos ou desatualizados;</li>
+        <li>Anonimização, bloqueio ou eliminação de dados desnecessários ou tratados em desconformidade com a lei;</li>
+        <li>Informação sobre o compartilhamento de dados com entidades públicas ou privadas.</li>
+      </ul>
+      <p>
+        Para qualquer solicitação referente a dados pessoais, o titular ou a autoridade poderá entrar em contato direto com nosso Encarregado através do e-mail <strong>privacidade@spektr.com.br</strong>, com prazo regulamentar de resposta tempestiva.
+      </p>
+    </div>
+
+  </div>
+</main>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <p>© 2026 Spektr RMM — Desenvolvido por Objetiva Atacadista da Construção. Todos os direitos reservados.</p>
+    <p style="margin-top:8px;font-size:12px;color:#556581">
+      CNPJ: 00.000.000/0001-00 • Brasília, DF — Brasil • Faturamento 100% em Reais • Suporte Especializado em Português
+    </p>
+    <div style="margin-top:16px;display:flex;justify-content:center;gap:20px;flex-wrap:wrap;">
+      <a href="index.html" style="color:var(--muted);text-decoration:none;font-size:12px;">Início</a>
+      <a href="index.html#features" style="color:var(--muted);text-decoration:none;font-size:12px;">Funcionalidades</a>
+      <a href="index.html#plans" style="color:var(--muted);text-decoration:none;font-size:12px;">Planos</a>
+      <a href="seguranca.html" style="color:var(--muted);text-decoration:none;font-size:12px;">Segurança & LGPD</a>
+      <a href="termos.html" style="color:var(--muted);text-decoration:none;font-size:12px;">Termos de Serviço</a>
+      <a href="privacidade.html" style="color:var(--amber-solid);text-decoration:none;font-size:12px;">Privacidade</a>
+      <a href="mailto:privacidade@spektr.com.br" style="color:var(--muted);text-decoration:none;font-size:12px;">DPO / Encarregado</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

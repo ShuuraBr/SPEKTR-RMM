@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Termos de Serviço & Contrato de Licença — Spektr RMM</title>
+<meta name="description" content="Termos de Serviço oficiais e condições gerais de contratação do Spektr RMM para Provedores de Serviços Gerenciados (MSPs) e departamentos de TI.">
+<link rel="canonical" href="https://institucional.spektr.objetivaatacadista.com.br/termos.html">
+
+<!-- Open Graph / Meta -->
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://institucional.spektr.objetivaatacadista.com.br/termos.html">
+<meta property="og:site_name" content="Spektr RMM">
+<meta property="og:title" content="Termos de Serviço & Contrato de Licença — Spektr RMM">
+<meta property="og:description" content="Termos de Serviço oficiais e condições gerais de contratação da plataforma Spektr RMM.">
+<meta property="og:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+<meta property="og:locale" content="pt_BR">
+
+<!-- Favicon -->
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --bg: #01040F;
+  --bg-card: #040817;
+  --bg-card-hover: #070F28;
+  --primary: #0E2E9B;
+  --primary-hover: #143BB8;
+  --amber-metallic: linear-gradient(135deg, #FFE8B8 0%, #F59E0B 35%, #D97706 75%, #B45309 100%);
+  --amber-solid: #F59E0B;
+  --amber-light: #FCD34D;
+  --amber-glow: rgba(245, 158, 11, 0.4);
+  --green: #00965E;
+  --text: #F2F5FF;
+  --muted: #8E9DB8;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-amber: rgba(245, 158, 11, 0.35);
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Poppins', sans-serif;
+  line-height: 1.6;
+  overflow-x: hidden;
+}
+
+/* ── NAV ── */
+nav {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+  background: rgba(1, 4, 15, 0.88);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+}
+.nav-inner {
+  max-width: 1200px; margin: 0 auto;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 16px 24px;
+}
+.logo {
+  font-size: 20px; font-weight: 800; letter-spacing: -0.5px;
+  color: #fff; text-decoration: none; display: flex; align-items: center; gap: 8px;
+}
+.logo span {
+  background: var(--amber-metallic);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.nav-links { display: flex; gap: 28px; }
+.nav-links a {
+  color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500;
+  transition: color 0.2s ease;
+}
+.nav-links a:hover, .nav-links a.active { color: #fff; }
+.nav-actions { display: flex; align-items: center; gap: 12px; }
+.nav-cta {
+  font-size: 13px; font-weight: 600; padding: 9px 18px; border-radius: 8px;
+  text-decoration: none; transition: all 0.2s ease;
+}
+.nav-cta.ghost {
+  color: var(--text); background: transparent; border: 1px solid var(--border);
+}
+.nav-cta.ghost:hover { border-color: rgba(255,255,255,0.25); background: rgba(255,255,255,0.04); }
+.nav-cta.primary {
+  background: var(--primary); color: #fff; border: 1px solid var(--primary);
+  box-shadow: 0 4px 14px rgba(14, 46, 155, 0.4);
+}
+.nav-cta.primary:hover {
+  background: var(--primary-hover);
+  box-shadow: 0 6px 22px rgba(14, 46, 155, 0.6);
+}
+
+/* ── HERO ── */
+.sec-hero {
+  padding: 140px 0 50px;
+  text-align: center;
+  position: relative;
+}
+.container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+.badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--amber-light);
+  font-size: 12px; font-weight: 700; letter-spacing: 1px;
+  text-transform: uppercase; padding: 6px 16px; border-radius: 20px;
+  margin-bottom: 24px;
+}
+.hero-title {
+  font-size: clamp(30px, 4.5vw, 48px);
+  font-weight: 900;
+  line-height: 1.2;
+  letter-spacing: -1px;
+  margin-bottom: 16px;
+}
+.hero-title span {
+  background: var(--amber-metallic);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.hero-desc {
+  max-width: 760px;
+  margin: 0 auto 30px;
+  font-size: 16px;
+  color: var(--muted);
+}
+
+/* ── DOCUMENT BODY ── */
+.legal-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 40px;
+  margin-bottom: 40px;
+  box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+}
+.legal-section {
+  margin-bottom: 36px;
+}
+.legal-section:last-child {
+  margin-bottom: 0;
+}
+.legal-section h2 {
+  font-size: 20px;
+  color: #fff;
+  font-weight: 700;
+  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  padding-bottom: 8px;
+}
+.legal-section h2 span.num {
+  color: var(--amber-solid);
+  font-size: 16px;
+  font-weight: 800;
+}
+.legal-section p {
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.75;
+  margin-bottom: 14px;
+  font-family: 'Inter', sans-serif;
+}
+.legal-section ul {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 16px;
+}
+.legal-section ul li {
+  position: relative;
+  padding-left: 24px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.7;
+  margin-bottom: 10px;
+  font-family: 'Inter', sans-serif;
+}
+.legal-section ul li strong {
+  color: #fff;
+}
+.legal-section ul li::before {
+  content: "▹";
+  position: absolute;
+  left: 4px;
+  color: var(--amber-solid);
+  font-weight: bold;
+}
+.callout-box {
+  background: rgba(14, 46, 155, 0.12);
+  border-left: 3px solid var(--primary);
+  border-radius: 8px;
+  padding: 16px 20px;
+  margin: 18px 0;
+}
+.callout-box p {
+  margin-bottom: 0;
+  font-size: 13.5px;
+  color: #cdd9ed;
+}
+
+/* ── FOOTER ── */
+footer {
+  border-top: 1px solid var(--border);
+  padding: 60px 0 30px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+@media (max-width: 768px) {
+  .nav-links { display: none; }
+  .legal-card { padding: 24px 18px; }
+}
+</style>
+</head>
+<body>
+
+<!-- NAV -->
+<nav>
+  <div class="nav-inner">
+    <a href="index.html" class="logo">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+        <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#F59E0B" stroke="#F59E0B" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+      SPEKTR <span>RMM</span>
+    </a>
+    <div class="nav-links">
+      <a href="index.html#features">Recursos</a>
+      <a href="index.html#speed">Performance</a>
+      <a href="index.html#switch">Spektr Switch</a>
+      <a href="index.html#plans">Planos</a>
+      <a href="seguranca.html">Segurança & LGPD</a>
+      <a href="termos.html" class="active" style="color:var(--amber-solid)">Termos de Serviço</a>
+    </div>
+    <div class="nav-actions">
+      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta ghost">Falar com Suporte</a>
+      <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary">Acessar Plataforma</a>
+    </div>
+  </div>
+</nav>
+
+<!-- HERO -->
+<section class="sec-hero">
+  <div class="container">
+    <div class="badge">⚖️ CONTRATO DE LICENÇA DE SOFTWARE (SAAS B2B)</div>
+    <h1 class="hero-title">Termos de Serviço & <span>Condições Gerais</span></h1>
+    <p class="hero-desc">
+      Diretrizes jurídicas, direitos, obrigações contratuais e níveis de serviço aplicáveis a todas as contas corporativas, parceiros MSP e clientes da plataforma Spektr RMM.
+    </p>
+  </div>
+</section>
+
+<!-- MAIN CONTENT -->
+<main class="container">
+  <div class="legal-card">
+
+    <!-- 1. Definições -->
+    <div class="legal-section">
+      <h2><span class="num">01.</span> Definições Contratuais</h2>
+      <p>Para os fins deste Contrato de Licença de Uso de Software como Serviço (SaaS):</p>
+      <ul>
+        <li><strong>Plataforma / Spektr RMM:</strong> Conjunto integrado de sistemas web, APIs, serviços de telemetria em tempo real, inteligência preditiva e console de administração, desenvolvido pela Objetiva Atacadista da Construção.</li>
+        <li><strong>Licenciante / Contratada:</strong> Spektr RMM Tecnologia da Informação / Objetiva Atacadista da Construção, titular exclusiva dos direitos de propriedade intelectual da plataforma.</li>
+        <li><strong>Contratante / Cliente:</strong> A pessoa jurídica (Provedor de Serviços Gerenciados — MSP ou departamento interno de TI) que contrata os serviços de monitoramento e gestão.</li>
+        <li><strong>Agente de Software:</strong> O binário nativo executável instalado nos computadores e servidores (endpoints) sob responsabilidade do Contratante.</li>
+        <li><strong>Endpoints:</strong> Máquinas físicas ou virtuais que executam o Agente Spektr e transmitem telemetria para o painel de operações.</li>
+      </ul>
+    </div>
+
+    <!-- 2. Objeto e Licença -->
+    <div class="legal-section">
+      <h2><span class="num">02.</span> Objeto e Concessão da Licença de Uso</h2>
+      <p>
+        O presente contrato rege a concessão de <strong>licença de uso temporária, não exclusiva, revogável e intransferível</strong> da plataforma Spektr RMM, permitindo a gestão de ativos, telemetria contínua, auditoria criptográfica e automação de rotinas no quantitativo de dispositivos contratado no plano comercial eleito.
+      </p>
+      <div class="callout-box">
+        <p>A contratação do Spektr RMM não implica, em hipótese alguma, transferência de propriedade intelectual, cessão de direitos autorais ou acesso ao código-fonte da plataforma ou de seus binários nativos.</p>
+      </div>
+    </div>
+
+    <!-- 3. Relações de Trabalho e CLT -->
+    <div class="legal-section">
+      <h2><span class="num">03.</span> Obrigações do Contratante & Diretrizes Trabalhistas (CLT / TST)</h2>
+      <p>O Contratante declara e garante perante as autoridades e seus próprios colaboradores que:</p>
+      <ul>
+        <li><strong>Legitimidade de Posse e Instalação:</strong> Detém autorização expressa dos proprietários dos equipamentos para instalar e executar o Agente em cada endpoint sob sua gestão.</li>
+        <li><strong>Ciência Previa aos Colaboradores:</strong> Assume a obrigação estrita de cientificar formal e previamente seus empregados e prestadores de serviço sobre a existência de monitoramento operacional e preventivo de integridade nos ativos corporativos, em total observância à jurisprudência do Tribunal Superior do Trabalho (TST) e ao Art. 5º, X da Constituição Federal.</li>
+        <li><strong>Finalidade Estritamente Técnica:</strong> O uso do Spektr RMM destina-se exclusivamente à segurança da informação, inventário patrimonial de hardware/software, predição de falhas e manutenção do parque tecnológico, sendo vedada sua utilização para perseguição ou invasão indevida de privacidade do trabalhador.</li>
+      </ul>
+    </div>
+
+    <!-- 4. Faturamento e Smart Billing Guard -->
+    <div class="legal-section">
+      <h2><span class="num">04.</span> Faturamento, Cobrança & Smart Billing Guard</h2>
+      <p>
+        A remuneração pelos serviços baseia-se na quantidade de endpoints ativos no parque durante o ciclo de faturamento.
+      </p>
+      <ul>
+        <li><strong>Garantia Anti-Máquina Fantasma (Smart Billing Guard):</strong> Para proteger o fluxo de caixa do Contratante, endpoints inativos há mais de 30 dias contínuos são automaticamente arquivados pela plataforma, cessando imediatamente qualquer cobrança sobre esses dispositivos descartados ou desativados.</li>
+        <li><strong>Faturamento Soberano em Reais (BRL):</strong> Todos os valores contratados são faturados em moeda nacional com emissão oficial de Nota Fiscal de Serviços (NFS-e), sem exposição cambial ou taxas ocultas de importação de software.</li>
+        <li><strong>Contratação Anual:</strong> Contratos anuais contemplam isenção integral da taxa de setup de implantação e desconto contratual de 10% nas mensalidades.</li>
+      </ul>
+    </div>
+
+    <!-- 5. SLA e Disponibilidade -->
+    <div class="legal-section">
+      <h2><span class="num">05.</span> Níveis de Serviço (SLA) & Disponibilidade</h2>
+      <p>
+        A Licenciante compromete-se a envidar os melhores esforços técnicos para manter a disponibilidade mensal da plataforma web e do gateway WebSocket em um nível mínimo de <strong>99,8% de uptime</strong>, excluídas manutenções preventivas programadas (notificadas com antecedência mínima de 48 horas) e falhas decorrentes de instabilidades de telecomunicação da infraestrutura do próprio Contratante.
+      </p>
+    </div>
+
+    <!-- 6. Segurança e Criptografia -->
+    <div class="legal-section">
+      <h2><span class="num">06.</span> Segurança da Informação & Integridade Criptográfica</h2>
+      <p>
+        Todas as transmissões entre o Agente e o servidor central são encapsuladas sob criptografia <strong>TLS 1.3</strong>. Comandos administrativos críticos (como comandos de terminal e bloqueio de portas) exigem autenticação de sessão e assinatura criptográfica HMAC-SHA256, gerando registros imutáveis na trilha de auditoria para fins de compliance.
+      </p>
+    </div>
+
+    <!-- 7. Privacidade e LGPD -->
+    <div class="legal-section">
+      <h2><span class="num">07.</span> Proteção de Dados e Governança LGPD</h2>
+      <p>
+        As partes declaram cumprimento integral à Lei Geral de Proteção de Dados (Lei nº 13.709/2018). No tratamento de telemetria dos computadores gerenciados, o Contratante atua como <strong>Controlador</strong> e o Spektr RMM opera como <strong>Operador</strong> dos dados técnicos, nos termos da nossa <a href="privacidade.html" style="color:var(--amber-solid);text-decoration:underline;">Política de Privacidade</a> oficial.
+      </p>
+    </div>
+
+    <!-- 8. Rescisão e Foro -->
+    <div class="legal-section">
+      <h2><span class="num">08.</span> Rescisão, Exportação de Dados & Foro</h2>
+      <p>
+        O Contratante poderá solicitar o cancelamento dos serviços a qualquer momento mediante aviso prévio de 30 dias. Em caso de encerramento contratual, é garantido ao Contratante o direito de exportar relatórios consolidados de inventário e logs de auditoria antes da desativação final do ambiente.
+      </p>
+      <p>
+        Para dirimir quaisquer controvérsias oriundas deste instrumento, as partes elegem o <strong>Foro da Circunscrição Judiciária de Brasília, Distrito Federal</strong>, com renúncia expressa a qualquer outro, por mais privilegiado que seja.
+      </p>
+    </div>
+
+  </div>
+</main>
+
+<!-- FOOTER -->
+<footer>
+  <div class="container">
+    <p>© 2026 Spektr RMM — Desenvolvido por Objetiva Atacadista da Construção. Todos os direitos reservados.</p>
+    <p style="margin-top:8px;font-size:12px;color:#556581">
+      CNPJ: 00.000.000/0001-00 • Brasília, DF — Brasil • Faturamento 100% em Reais • Suporte Especializado em Português
+    </p>
+    <div style="margin-top:16px;display:flex;justify-content:center;gap:20px;flex-wrap:wrap;">
+      <a href="index.html" style="color:var(--muted);text-decoration:none;font-size:12px;">Início</a>
+      <a href="index.html#features" style="color:var(--muted);text-decoration:none;font-size:12px;">Funcionalidades</a>
+      <a href="index.html#plans" style="color:var(--muted);text-decoration:none;font-size:12px;">Planos</a>
+      <a href="seguranca.html" style="color:var(--muted);text-decoration:none;font-size:12px;">Segurança & LGPD</a>
+      <a href="termos.html" style="color:var(--amber-solid);text-decoration:none;font-size:12px;">Termos de Serviço</a>
+      <a href="privacidade.html" style="color:var(--muted);text-decoration:none;font-size:12px;">Privacidade</a>
+      <a href="mailto:privacidade@spektr.com.br" style="color:var(--muted);text-decoration:none;font-size:12px;">DPO / Encarregado</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>

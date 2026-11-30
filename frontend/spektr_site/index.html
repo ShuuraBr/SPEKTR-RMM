@@ -5,6 +5,109 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Spektr RMM — Inteligência Preditiva para Infraestrutura de TI</title>
 <meta name="description" content="Plataforma RMM proprietária de monitoramento, inventário, controle remoto, telemetria em tempo real e IA preditiva para gestão corporativa de TI.">
+<link rel="canonical" href="https://institucional.spektr.objetivaatacadista.com.br/">
+
+<!-- Open Graph / Facebook / LinkedIn / WhatsApp -->
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://institucional.spektr.objetivaatacadista.com.br/">
+<meta property="og:site_name" content="Spektr RMM">
+<meta property="og:title" content="Spektr RMM — Inteligência Preditiva para Infraestrutura de TI">
+<meta property="og:description" content="Plataforma RMM proprietária de monitoramento, inventário, controle remoto, telemetria em tempo real e IA preditiva para gestão corporativa de TI.">
+<meta property="og:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+<meta property="og:locale" content="pt_BR">
+
+<!-- Twitter Cards -->
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:url" content="https://institucional.spektr.objetivaatacadista.com.br/">
+<meta name="twitter:title" content="Spektr RMM — Inteligência Preditiva para Infraestrutura de TI">
+<meta name="twitter:description" content="Plataforma RMM proprietária de monitoramento, inventário, controle remoto, telemetria em tempo real e IA preditiva para gestão corporativa de TI.">
+<meta name="twitter:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+
+<!-- Schema.org JSON-LD -->
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#software",
+      "name": "Spektr RMM",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Windows 10, Windows 11, Windows Server, Linux",
+      "softwareVersion": "2.50.50",
+      "description": "Plataforma RMM proprietária de monitoramento preditivo, inventário automatizado, controle remoto e telemetria de infraestrutura de TI.",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/",
+      "offers": {
+        "@type": "AggregateOffer",
+        "priceCurrency": "BRL",
+        "lowPrice": "4.90",
+        "highPrice": "19.90",
+        "offerCount": "4"
+      }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#organization",
+      "name": "Objetiva Atacadista da Construção",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/",
+      "logo": "https://institucional.spektr.objetivaatacadista.com.br/icon-180.png"
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#website",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/",
+      "name": "Spektr RMM Institucional",
+      "inLanguage": "pt-BR"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "O que é o Spektr RMM?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "O Spektr RMM é uma plataforma brasileira de monitoramento e gerenciamento remoto de infraestrutura de TI com agente nativo em Go (12MB), telemetria em tempo real, controle remoto e inteligência artificial preditiva para prevenção de falhas."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Qual é a diferença do agente Go do Spektr para os RMMs tradicionais?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Enquanto os RMMs tradicionais consomem entre 180MB e 400MB de RAM por dependerem de runtimes pesados como .NET ou Java, o agente Spektr é compilado nativamente em Go, consumindo menos de 15MB de RAM e mantendo impacto nulo na máquina do usuário."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Como funciona o Smart Billing Guard (Garantia Anti-Máquina Fantasma)?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Máquinas offline por mais de 30 dias consecutivos deixam de ser cobradas automaticamente, garantindo que você nunca pague por computadores desativados ou substituídos."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "O Spektr RMM está em conformidade com a LGPD?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Sim. Todos os dados são armazenados no Brasil com soberania nacional, com trilha de auditoria criptográfica imutável, expiração programada de logs e permissão granular de acesso remoto."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "O que é o Spektr Switch?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "É uma ferramenta de migração automatizada em PowerShell que desinstala agentes legados e instala o Spektr Agent em uma única linha de comando, sem necessidade de reinicialização."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
 
 <!-- Favicon oficial Spektr RMM: O Raio Âmbar/Dourado ⚡ oficial do painel -->
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -693,6 +796,68 @@ nav {
   box-shadow: 0 6px 20px var(--amber-glow);
 }
 
+/* ── Smart Billing Guard Banner (Anti-Máquinas Fantasma) ── */
+.billing-guard-banner {
+  max-width: 1200px;
+  margin: 36px auto 0;
+  background: linear-gradient(135deg, rgba(14, 46, 155, 0.18) 0%, rgba(245, 158, 11, 0.09) 100%);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: var(--radius);
+  padding: 24px 30px;
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.25);
+  transition: border-color 0.3s ease;
+}
+.billing-guard-banner:hover {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+.guard-icon {
+  font-size: 34px;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.guard-content {
+  flex: 1;
+}
+.guard-content h4 {
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #FCD34D;
+  margin: 0 0 6px 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.guard-content p {
+  font-size: 13.5px;
+  color: #CBD5E1;
+  line-height: 1.6;
+  margin: 0;
+}
+.guard-badge {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #000928;
+  background: var(--amber-metallic);
+  padding: 6px 14px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 10px rgba(245, 158, 11, 0.3);
+}
+@media (max-width: 768px) {
+  .billing-guard-banner {
+    flex-direction: column;
+    text-align: left;
+    align-items: flex-start;
+    padding: 20px;
+    gap: 14px;
+  }
+}
+
 /* ── FAQ ── */
 .faq-section {
   padding: 100px 0; background: rgba(1, 4, 15, 0.6);
@@ -929,7 +1094,7 @@ footer {
   .container { padding: 0 16px; }
   .logo { font-size: 19px; }
   .logo span { font-size: 9px; padding: 2px 6px; }
-  .mock-stats { grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .mock-stats { grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 6px; }
   .mock-stat { padding: 8px 4px; }
   .mock-stat-val { font-size: 18px; }
   .plan-price .amount { font-size: 28px; }
@@ -1109,8 +1274,8 @@ footer {
       </div>
       <div class="feature-card">
         <div class="feature-icon">🛡️</div>
-        <h3 data-i18n="feat5Title">Trilha de Auditoria Imutável</h3>
-        <p data-i18n="feat5Desc">Toda ação administrativa registrada com hash de integridade SHA-256. Conformidade LGPD garantida com trilha inviolável de auditoria.</p>
+        <h3 data-i18n="feat5Title">Audit Trail Criptográfico</h3>
+        <p data-i18n="feat5Desc">Toda ação administrativa registrada com hash de integridade SHA-256. Trilha de auditoria projetada em conformidade com as diretrizes da LGPD.</p>
       </div>
       <div class="feature-card">
         <div class="feature-icon">🔑</div>
@@ -1130,7 +1295,7 @@ footer {
       <div class="feature-card">
         <div class="feature-icon">⚡</div>
         <h3 data-i18n="feat9Title">Agente Leve em Go</h3>
-        <p data-i18n="feat9Desc">Binário único de menos de 12MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.</p>
+        <p data-i18n="feat9Desc">Binário único de menos de 10MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.</p>
       </div>
     </div>
   </div>
@@ -1400,6 +1565,18 @@ footer {
         <a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano Empresarial" class="plan-cta secondary" data-i18n="ctaExpert">Falar com especialista</a>
       </div>
     </div>
+
+    <!-- BANNER GARANTIA SMART BILLING GUARD (ANTI-MÁQUINA FANTASMA) -->
+    <div class="billing-guard-banner">
+      <div class="guard-icon">🛡️</div>
+      <div class="guard-content">
+        <h4 data-i18n="guardTitle">Garantia Anti-Máquina Fantasma (Smart Billing Guard)</h4>
+        <p data-i18n="guardText">
+          Ao contrário de concorrentes que continuam faturando endpoints descartados ou esquecidos, o Spektr RMM possui auditoria autônoma diária: máquinas inativas há mais de 30 dias são arquivadas automaticamente e retiradas da sua fatura. <strong>Você só paga pelo que realmente está ativo e gerando valor.</strong>
+        </p>
+      </div>
+      <div class="guard-badge" data-i18n="guardBadge">100% TRANSPARENTE</div>
+    </div>
   </div>
 </section>
 
@@ -1463,7 +1640,10 @@ footer {
       <div class="footer-links">
         <a href="#features" data-i18n="navFeatures">Funcionalidades</a>
         <a href="#plans" data-i18n="navPlans">Planos</a>
-        <a href="mailto:contato@objetivaatacadista.com.br">contato@objetivaatacadista.com.br</a>
+        <a href="seguranca.html" data-i18n="navSecurity">Segurança & LGPD</a>
+        <a href="termos.html" data-i18n="navTerms">Termos de Serviço</a>
+        <a href="privacidade.html" data-i18n="navPrivacy">Privacidade</a>
+        <a href="mailto:privacidade@spektr.com.br" data-i18n="navDpo">DPO / Encarregado</a>
       </div>
       <div data-i18n="footerRights">© 2026 Spektr RMM. Todos os direitos reservados.</div>
     </div>
@@ -1687,6 +1867,9 @@ const I18N = {
     navSwitch: "Spektr Switch",
     navPlans: "Planos",
     navSecurity: "Segurança & LGPD",
+    navTerms: "Termos de Serviço",
+    navPrivacy: "Privacidade",
+    navDpo: "DPO / Encarregado",
     navFaq: "FAQ",
     navContact: "Falar com especialista",
     navLogin: "Acessar Plataforma",
@@ -1759,21 +1942,24 @@ const I18N = {
     feat3Desc: "Motor autônomo (Claude/Gemini) analisa temperatura, desgaste de disco e padrões de uso para prever falhas antes de acontecerem.",
     feat4Title: "Controle de USB",
     feat4Desc: "Bloqueie e desbloqueie portas USB remotamente em qualquer máquina do parque com um clique, via comando WebSocket instantâneo.",
-    feat5Title: "Trilha de Auditoria Imutável",
-    feat5Desc: "Toda ação administrativa registrada com hash de integridade SHA-256. Conformidade LGPD garantida com trilha inviolável de auditoria.",
-    feat6Title: "Fingerprint de Hardware",
+    feat5Title: "Audit Trail Criptográfico",
+    feat5Desc: "Toda ação administrativa registrada com hash de integridade SHA-256. Trilha de auditoria projetada em conformidade com as diretrizes da LGPD.",
+    feat6Title: "Hash de Hardware",
     feat6Desc: "Alerta imediato se qualquer componente for trocado sem autorização. BIOS, placa-mãe, CPU, RAM e discos monitorados por fingerprint único.",
     feat7Title: "Políticas de Automação",
-    feat7Desc: "Crie regras de alerta, bloqueios automáticos e scripts agendados por grupo de máquinas. Motor de execução silenciosa sem intervenção do usuário.",
+    feat7Desc: "Crie regras de alerta, bloqueios automáticos e scripts programados por grupo de máquinas sem necessidade de intervenção do usuário.",
     feat8Title: "Multi-tenant para MSPs",
-    feat8Desc: "Gerencie múltiplos clientes de um único painel com ambientes isolados. White-label completo com identidade visual do seu MSP.",
-    feat9Title: "Agente Leve em Go",
-    feat9Desc: "Binário único de menos de 12MB. Sem dependências, sem runtimes, sem impacto na performance. Reconexão automática e fila offline embutidas.",
+    feat8Desc: "Gerencie múltiplos clientes ou filiais a partir de um console unificado, com isolamento estrito de dados e customização white-label.",
+    feat9Title: "Agente Ultraligero em Go",
+    feat9Desc: "Binário nativo único de menos de 12MB. Sem dependências externas (.NET/Java), sem impacto no usuário e com fila de telemetria offline integrada.",
 
     // Plans Section
     plansSectionLabel: "Planos e Preços",
     plansSectionTitle: "Visibilidade. Controle. Inteligência.",
     plansSectionSub: "Quatro planos corporativos com progressão clara de valor. Comece no Básico e escale conforme o seu parque cresce.",
+    guardTitle: "Garantia Anti-Máquina Fantasma (Smart Billing Guard)",
+    guardText: "Ao contrário de concorrentes que continuam faturando endpoints descartados ou esquecidos, o Spektr RMM possui auditoria autônoma diária: máquinas inativas há mais de 30 dias são arquivadas automaticamente e retiradas da sua fatura. Você só paga pelo que realmente está ativo e gerando valor.",
+    guardBadge: "100% TRANSPARENTE",
     billingAnnual: "⚡ Faturamento Anual",
     billingDiscountBadge: "10% OFF + Setup Grátis",
     billingMonthly: "📅 Faturamento Mensal",
@@ -1821,7 +2007,7 @@ const I18N = {
     fUsb: "Bloqueio e rastreamento de USB",
     fDeploy: "Deploy silencioso de softwares",
     fGeo: "Geolocalização híbrida (IP + GPS)",
-    fAudit: "Trilha de auditoria imutável LGPD",
+    fAudit: "Trilha de auditoria criptográfica LGPD",
     fPatch: "Patch Management (Windows Update)",
     fScripts: "Motor de scripts remotos (PowerShell)",
     fSec: "Status de Antivírus e BitLocker",
@@ -1831,7 +2017,7 @@ const I18N = {
     fHash: "Hash profundo de hardware",
     fRet10tb: "Retenção histórica de 10TB local",
     fRepXls: "Relatórios executivos XLSX/PDF",
-    fLgpd: "Conformidade LGPD automatizada",
+    fLgpd: "Arquitetura com conformidade LGPD",
     fOnboard: "Onboarding presencial (até 1 dia)",
     fCustom: "Customizações sob demanda",
     fRoadmap: "Acesso ao roadmap e priorização",
@@ -1875,6 +2061,9 @@ const I18N = {
     navSwitch: "Spektr Switch",
     navPlans: "Pricing",
     navSecurity: "Security & LGPD",
+    navTerms: "Terms of Service",
+    navPrivacy: "Privacy Policy",
+    navDpo: "DPO / Data Officer",
     navFaq: "FAQ",
     navContact: "Talk to an Expert",
     navLogin: "Access Platform",
@@ -1936,32 +2125,35 @@ const I18N = {
     promoTag3: "💼 Transparent Fixed Billing",
 
     // Features Section
-    featSectionLabel: "Features",
-    featSectionTitle: "Everything your IT needs,<br>in a single unified platform",
-    featSectionSub: "From deep hardware inventory to predictive AI, Spektr RMM delivers 360° visibility, remote control, and proactive endpoint intelligence.",
-    feat1Title: "Full Hardware & Software Inventory",
-    feat1Desc: "Deep hardware and software specs for every endpoint: CPU, DDR RAM type, storage drives (NVMe/SSD/HDD), GPU, network, audio, and installed software.",
+    featSectionLabel: "Platform Features",
+    featSectionTitle: "Everything your IT operations need,<br>in a single unified platform",
+    featSectionSub: "From hardware inventory to predictive AI, Spektr RMM delivers 360° visibility, remote control, and proactive intelligence.",
+    feat1Title: "Comprehensive Inventory",
+    feat1Desc: "Hardware and software specs for every endpoint: CPU, DDR RAM type, disks (SSD/HDD/NVMe), GPU, networking, audio, printers, and 146+ installed packages.",
     feat2Title: "Real-Time Telemetry",
-    feat2Desc: "CPU, RAM, network bandwidth, and disk I/O refreshed live every 60 seconds via persistent WebSockets. Historical analytics and trend charts.",
+    feat2Desc: "CPU, RAM, network bandwidth, and disk I/O streamed every 60 seconds over secure WebSocket. Interactive historical charts for trend forecasting.",
     feat3Title: "Predictive Failure AI",
-    feat3Desc: "Autonomous AI engine (Claude/Gemini) analyzes operating temperatures, SMART drive wear, and usage anomalies to predict failures before outages occur.",
-    feat4Title: "USB & Removable Storage Control",
-    feat4Desc: "Instantly lock or unlock USB storage ports remotely across any machine in your fleet with one click via real-time WebSocket commands.",
-    feat5Title: "Immutable Audit Trail",
-    feat5Desc: "Every administrative action is cryptographically signed with SHA-256 hashes, ensuring tamper-evident LGPD/SOC compliance and full auditability.",
+    feat3Desc: "Autonomous AI engine (Claude/Gemini) analyzes hardware thermals, SMART drive health, and usage patterns to anticipate failures before downtime occurs.",
+    feat4Title: "Remote USB Port Control",
+    feat4Desc: "Lock down and unlock USB storage ports fleet-wide with one click via instant WebSocket telemetry commands for strict data loss prevention (DLP).",
+    feat5Title: "Cryptographic Audit Trail",
+    feat5Desc: "Every administrative command recorded with immutable SHA-256 integrity hashing. Tamper-evident audit logs engineered for LGPD & GDPR compliance.",
     feat6Title: "Hardware Fingerprint Hash",
-    feat6Desc: "Instant alert if any internal component is swapped without authorization. BIOS, motherboard, CPU, RAM, and storage serials verified continuously.",
-    feat7Title: "Automated Endpoint Policies",
-    feat7Desc: "Build automated alert rules, security lockdown triggers, and scheduled scripts per machine group with silent, zero-interruption execution.",
-    feat8Title: "Multi-Tenant Architecture for MSPs",
-    feat8Desc: "Manage multiple client organizations from a single pane of glass with strict tenant data isolation and optional white-label branding.",
-    feat9Title: "Ultra-Lightweight Go Agent",
-    feat9Desc: "Single static binary under 12MB. Zero external runtimes, zero .NET bloat, sub-0.3% CPU usage, automatic reconnect, and embedded offline queue.",
+    feat6Desc: "Immediate alerts whenever internal components are swapped without authorization. BIOS, motherboard, CPU, RAM, and drives tracked by immutable hardware hashes.",
+    feat7Title: "Automated Policy Engine",
+    feat7Desc: "Define fleet-wide alert triggers, automatic port lockdowns, and scheduled maintenance scripts per endpoint group with zero end-user intervention.",
+    feat8Title: "Multi-Tenant for MSPs",
+    feat8Desc: "Manage multiple corporate clients, subsidiaries, or branches from a unified console with database-level tenant isolation and white-label branding.",
+    feat9Title: "Whisper-Quiet Native Go Agent",
+    feat9Desc: "Single 12MB static binary. Zero external runtime dependencies (.NET/Java), virtually unmeasurable footprint, and persistent SQLite offline store-and-forward queue.",
 
     // Plans Section
     plansSectionLabel: "Plans & Pricing",
     plansSectionTitle: "Visibility. Control. Intelligence.",
     plansSectionSub: "Four enterprise tiers with transparent value progression. Start with Basic and scale seamlessly as your fleet expands.",
+    guardTitle: "Anti-Ghost Machine Guarantee (Smart Billing Guard)",
+    guardText: "Unlike competitors who keep billing for discarded or decommissioned endpoints, Spektr RMM runs daily autonomous audits: machines inactive for over 30 days are automatically archived and removed from your invoice. You only pay for what is actually active and delivering value.",
+    guardBadge: "100% TRANSPARENT",
     billingAnnual: "⚡ Annual Billing",
     billingDiscountBadge: "10% OFF + Free Setup",
     billingMonthly: "📅 Monthly Billing",
@@ -2065,6 +2257,9 @@ const I18N = {
     navSwitch: "Spektr Switch",
     navPlans: "Planes",
     navSecurity: "Seguridad & LGPD",
+    navTerms: "Términos de Servicio",
+    navPrivacy: "Privacidad",
+    navDpo: "DPO / Delegado de Datos",
     navFaq: "FAQ",
     navContact: "Hablar con Especialista",
     navLogin: "Acceder a Plataforma",
@@ -2146,12 +2341,15 @@ const I18N = {
     feat8Title: "Multi-tenant para MSPs",
     feat8Desc: "Gestione múltiples clientes u organizaciones desde una consola unificada con aislamiento estricto y personalización de marca blanca.",
     feat9Title: "Agente Ultraligero en Go",
-    feat9Desc: "Binario nativo único de menos de 12MB. Sin dependencias externas, sin impacto en el rendimiento y con cola de telemetría offline integrada.",
+    feat9Desc: "Binario nativo único de menos de 10MB. Sin dependencias externas, sin impacto en el rendimiento y con cola de telemetría offline integrada.",
 
     // Plans Section
     plansSectionLabel: "Planes y Precios",
     plansSectionTitle: "Visibilidad. Control. Inteligencia.",
     plansSectionSub: "Cuatro planes corporativos con clara progresión de valor. Comience con Básico y escale según crezca su parque de equipos.",
+    guardTitle: "Garantía Anti-Máquina Fantasma (Smart Billing Guard)",
+    guardText: "A diferencia de la competencia que sigue facturando equipos descartados o en desuso, Spektr RMM cuenta con auditoría autónoma diaria: las máquinas inactivas por más de 30 días se archivan automáticamente y se retiran de su factura. Solo paga por lo que realmente está activo.",
+    guardBadge: "100% TRANSPARENTE",
     billingAnnual: "⚡ Facturación Anual",
     billingDiscountBadge: "10% OFF + Setup Gratis",
     billingMonthly: "📅 Facturación Mensual",
@@ -2417,7 +2615,7 @@ function applyLanguage(lang) {
   }
 }
 
-// Detecção inteligente e robusta de Idioma com padrão oficial PT (Brasil)
+// Detecção inteligente e automática por Localidade / Fuso Horário
 (function autoDetectLocale() {
   const langSelect = document.getElementById('langSelect');
   const langSelectMobile = document.getElementById('langSelectMobile');
@@ -2428,17 +2626,12 @@ function applyLanguage(lang) {
     const primary = (navLangs[0] || 'pt').toLowerCase();
     const tz = (Intl.DateTimeFormat().resolvedOptions().timeZone || '').toLowerCase();
 
-    // 1. Espanhol se navegador for espanhol ou timezone de país hispânico
-    if (primary.startsWith('es') || tz.includes('madrid') || tz.includes('buenos_aires') || tz.includes('bogota') || tz.includes('santiago') || tz.includes('mexico') || tz.includes('montevideo') || tz.includes('lima')) {
-      chosenLang = 'es';
-    } 
-    // 2. Inglês se navegador for explicitamente inglês E timezone for de país anglófono / fora da América Latina
-    else if (primary.startsWith('en') && !tz.includes('america/sao_paulo') && !tz.includes('america/fortaleza') && !tz.includes('america/recife') && !tz.includes('america/bahia') && !tz.includes('america/belem') && !tz.includes('america/manaus') && !tz.includes('america/cuiaba') && !tz.includes('america/campo_grande') && !tz.includes('america/maceio') && !tz.includes('brazil')) {
-      chosenLang = 'en';
-    } 
-    // 3. Padrão oficial corporativo: Português (Brasil)
-    else {
+    if (primary.startsWith('pt') || tz.includes('sao_paulo') || tz.includes('cuiaba') || tz.includes('manaus') || tz.includes('belem')) {
       chosenLang = 'pt';
+    } else if (primary.startsWith('es') || tz.includes('madrid') || tz.includes('buenos_aires') || tz.includes('bogota') || tz.includes('santiago') || tz.includes('mexico')) {
+      chosenLang = 'es';
+    } else {
+      chosenLang = 'en';
     }
   }
 
