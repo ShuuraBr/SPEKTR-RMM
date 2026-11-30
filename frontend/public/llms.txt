@@ -1,0 +1,28 @@
+# Spektr RMM
+
+> Plataforma RMM (Remote Monitoring and Management) corporativa com inteligência preditiva para gestão de infraestrutura de TI, inventário em tempo real e controle remoto.
+
+## Visão Geral
+Spektr RMM é uma plataforma brasileira desenvolvida pela Objetiva Atacadista da Construção, focada em alta performance, soberania nacional de dados e conformidade estrita com a LGPD.
+
+## Características Técnicas Principais
+- **Agente Nativo em Go**: Binário único de ~12MB com consumo inferior a 15MB de memória RAM (vs 180MB+ em soluções legadas baseadas em .NET/Java).
+- **IA Preditiva de Falhas**: Análise heurística e preditiva de telemetria para prevenção proativa de indisponibilidade de máquinas e discos.
+- **Acesso Remoto Integrado**: Visualizador web canvas e cliente desktop nativo (`spektr-desktop.exe`) com controle multi-monitor, segundo cursor estilo AnyDesk e solicitação de autorização interativa.
+- **Segurança & LGPD**: Arquitetura Zero Trust, comunicação criptografada TLS 1.3 ponta a ponta, assinatura de comandos HMAC-SHA256 e trilha de auditoria criptográfica encadeada.
+- **Spektr Switch**: Script de migração automática em PowerShell para substituição de RMMs legados (NinjaOne, N-able, Datto) em uma única linha de comando sem reiniciar servidores.
+- **Smart Billing Guard**: Garantia anti-máquinas fantasma que desativa automaticamente a cobrança de dispositivos desconectados por mais de 30 dias.
+
+## Planos & Valores
+- Básico: R$ 4,90 / máquina / mês
+- Intermediário: R$ 8,90 / máquina / mês
+- Premium: R$ 14,90 / máquina / mês
+- Enterprise: R$ 19,90 / máquina / mês
+
+## URLs Oficiais
+- Site Institucional: https://institucional.spektr.objetivaatacadista.com.br/
+- Segurança e Compliance: https://institucional.spektr.objetivaatacadista.com.br/seguranca.html
+- Termos de Serviço: https://institucional.spektr.objetivaatacadista.com.br/termos.html
+- Política de Privacidade & DPO: https://institucional.spektr.objetivaatacadista.com.br/privacidade.html
+- Painel Operacional: https://spektr.objetivaatacadista.com.br/
+- API do Agente: https://api-spektr.objetivaatacadista.com.br/

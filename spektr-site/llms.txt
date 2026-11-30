@@ -22,5 +22,7 @@ Spektr RMM é uma plataforma brasileira desenvolvida pela Objetiva Atacadista da
 ## URLs Oficiais
 - Site Institucional: https://institucional.spektr.objetivaatacadista.com.br/
 - Segurança e Compliance: https://institucional.spektr.objetivaatacadista.com.br/seguranca.html
+- Termos de Serviço: https://institucional.spektr.objetivaatacadista.com.br/termos.html
+- Política de Privacidade & DPO: https://institucional.spektr.objetivaatacadista.com.br/privacidade.html
 - Painel Operacional: https://spektr.objetivaatacadista.com.br/
 - API do Agente: https://api-spektr.objetivaatacadista.com.br/
