@@ -748,10 +748,18 @@ if exist "%%SRC%%" (
     del /f /q "%%SRC%%" >nul 2>&1
 )
 
-:: 5. Iniciar servicos atualizados
+:: 5. Iniciar servicos atualizados ou processo direto
 sc.exe start SpektrAgent >> %%LOG%% 2>&1
 sc.exe start SpektrWatchdog >> %%LOG%% 2>&1
-echo [%%date%% %%time%%] Servicos iniciados com sucesso! >> %%LOG%%
+
+:: Fallback de alta resiliencia: se o servico nao existir ou nao estiver rodando, dispara o binario diretamente
+ping 127.0.0.1 -n 2 >nul
+sc.exe query SpektrAgent 2>&1 | findstr /i "RUNNING" >nul 2>&1
+if errorlevel 1 (
+    echo [%%date%% %%time%%] Servico SpektrAgent nao esta em execucao. Disparando binario diretamente... >> %%LOG%%
+    start "" "%%DST%%"
+)
+echo [%%date%% %%time%%] Processo / Servicos iniciados com sucesso! >> %%LOG%%
 `, tmpExe, exePath)
 
 	batPath := filepath.Join(os.TempDir(), "spektr_update.bat")

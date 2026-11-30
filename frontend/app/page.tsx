@@ -68,13 +68,20 @@ export default function MachinesPage() {
 
     fetchAll();
 
+    // Auto-polling silencioso em background a cada 15 segundos
+    const pollInterval = setInterval(() => {
+      fetchSilent();
+    }, 15000);
+
     const close = () => setMenuOpen(null);
     window.addEventListener('click', close);
-    return () => window.removeEventListener('click', close);
+    return () => {
+      clearInterval(pollInterval);
+      window.removeEventListener('click', close);
+    };
   }, []);
 
-  const fetchAll = async () => {
-    setLoading(true);
+  const fetchSilent = async () => {
     try {
       const [activeRes, inactiveRes, groupsRes] = await Promise.all([
         authFetch(`${API}/api/machines`).then(r => r.json()),
@@ -92,7 +99,14 @@ export default function MachinesPage() {
         members[g.id] = Array.isArray(res) ? res.map((m: any) => m.id) : [];
       }));
       setGroupMembers(members);
-    } catch (e) { console.error(e); }
+    } catch (e) {
+      console.warn('[POLLING] Sincronização em background falhou:', e);
+    }
+  };
+
+  const fetchAll = async () => {
+    setLoading(true);
+    await fetchSilent();
     setLoading(false);
   };
 
