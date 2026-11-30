@@ -1,0 +1,150 @@
+{
+  "pillar": {
+    "title": "O Que É RMM? O Guia Definitivo de Monitoramento e Gerenciamento Remoto de TI",
+    "keyword": "o que e rmm",
+    "volume": 2400,
+    "intent": "Informational",
+    "template": "ultimate-guide",
+    "wordCount": 3500,
+    "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/o-que-e-rmm-guia-completo"
+  },
+  "clusters": [
+    {
+      "name": "Comparativos & Desempenho",
+      "color": "#0E2E9B",
+      "posts": [
+        {
+          "title": "Melhores Softwares RMM no Brasil em 2026: Comparativo Completo e Preços",
+          "keyword": "melhores softwares rmm brasil",
+          "volume": 1600,
+          "intent": "Commercial",
+          "template": "best-of",
+          "wordCount": 2000,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/melhores-softwares-rmm-brasil"
+        },
+        {
+          "title": "RMM Go Nativo vs RMMs Legados (.NET/Java): Impacto Real no Desempenho e RAM",
+          "keyword": "rmm leve consumo de ram",
+          "volume": 850,
+          "intent": "Commercial",
+          "template": "comparison",
+          "wordCount": 1600,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/rmm-leve-agente-go-vs-legados"
+        },
+        {
+          "title": "Alternativas ao NinjaRMM, N-able e Datto: Vale a Pena Migrar para um RMM Nacional?",
+          "keyword": "alternativas ninjarmm n-able datto",
+          "volume": 720,
+          "intent": "Commercial",
+          "template": "comparison",
+          "wordCount": 1800,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/alternativas-ninjarmm-nable-datto"
+        }
+      ]
+    },
+    {
+      "name": "Gestão MSP & Modelos de Cobrança",
+      "color": "#00965E",
+      "posts": [
+        {
+          "title": "RMM para MSPs: Como Escalar Prestação de Serviços de TI com Lucratividade",
+          "keyword": "rmm para msp",
+          "volume": 1300,
+          "intent": "Commercial",
+          "template": "explainer",
+          "wordCount": 1500,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/rmm-para-msp-guia-gestao"
+        },
+        {
+          "title": "Quanto Custa um RMM? Modelos de Cobrança por Máquina e o Perigo das Máquinas Fantasma",
+          "keyword": "preco rmm por maquina custo",
+          "volume": 950,
+          "intent": "Commercial",
+          "template": "review",
+          "wordCount": 1500,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/preco-rmm-custo-maquinas-fantasma"
+        },
+        {
+          "title": "Calculadora de ROI para RMM: Como Reduzir Custos Operacionais de Suporte de TI",
+          "keyword": "calculadora roi rmm ti",
+          "volume": 480,
+          "intent": "Transactional",
+          "template": "listicle",
+          "wordCount": 1400,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/roi-software-rmm-reducao-custos"
+        }
+      ]
+    },
+    {
+      "name": "Segurança, Zero Trust & LGPD",
+      "color": "#78350F",
+      "posts": [
+        {
+          "title": "Segurança em RMM: Como Proteger Ambientes Corporativos contra Ataques na Cadeia de Suprimentos",
+          "keyword": "seguranca software rmm zero trust",
+          "volume": 890,
+          "intent": "Informational",
+          "template": "how-to",
+          "wordCount": 1800,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/seguranca-rmm-zero-trust"
+        },
+        {
+          "title": "RMM e a LGPD: O Que o Encarregado de Dados (DPO) Exige de uma Ferramenta de Suporte Remoto",
+          "keyword": "rmm conformidade lgpd dpo",
+          "volume": 620,
+          "intent": "Informational",
+          "template": "explainer",
+          "wordCount": 1600,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/rmm-conformidade-lgpd-dpo"
+        }
+      ]
+    },
+    {
+      "name": "Operação & Migração Técnica",
+      "color": "#451A03",
+      "posts": [
+        {
+          "title": "Como Migrar de RMM em Menos de 5 Minutos com PowerShell (Sem Reiniciar Servidores)",
+          "keyword": "como migrar de rmm powershell",
+          "volume": 550,
+          "intent": "Informational",
+          "template": "how-to",
+          "wordCount": 1400,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/como-migrar-rmm-powershell-spektr-switch"
+        },
+        {
+          "title": "Como Implementar IA Preditiva de Falhas de Hardware no Monitoramento de Servidores",
+          "keyword": "ia preditiva monitoramento hardware rmm",
+          "volume": 780,
+          "intent": "Informational",
+          "template": "how-to",
+          "wordCount": 1500,
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/blog/ia-preditiva-falhas-hardware-servidores"
+        }
+      ]
+    }
+  ],
+  "links": [
+    {"from": "pillar", "to": "melhores-softwares-rmm-brasil", "type": "mandatory", "anchor": "melhores ferramentas de RMM do mercado"},
+    {"from": "pillar", "to": "rmm-leve-agente-go-vs-legados", "type": "mandatory", "anchor": "consumo de memória RAM de agentes RMM"},
+    {"from": "pillar", "to": "rmm-para-msp-guia-gestao", "type": "mandatory", "anchor": "soluções RMM para prestadores de serviços gerenciados (MSPs)"},
+    {"from": "pillar", "to": "seguranca-rmm-zero-trust", "type": "mandatory", "anchor": "arquitetura Zero Trust em RMM"},
+    {"from": "melhores-softwares-rmm-brasil", "to": "pillar", "type": "mandatory", "anchor": "guia completo sobre o que é RMM"},
+    {"from": "melhores-softwares-rmm-brasil", "to": "alternativas-ninjarmm-nable-datto", "type": "spoke-to-spoke", "anchor": "comparativo de alternativas ao NinjaRMM"},
+    {"from": "rmm-leve-agente-go-vs-legados", "to": "pillar", "type": "mandatory", "anchor": "plataforma de monitoramento remoto (RMM)"},
+    {"from": "rmm-leve-agente-go-vs-legados", "to": "como-migrar-rmm-powershell-spektr-switch", "type": "spoke-to-spoke", "anchor": "script Spektr Switch para migração sem downtime"},
+    {"from": "rmm-para-msp-guia-gestao", "to": "pillar", "type": "mandatory", "anchor": "fundamentos do software RMM"},
+    {"from": "rmm-para-msp-guia-gestao", "to": "preco-rmm-custo-maquinas-fantasma", "type": "spoke-to-spoke", "anchor": "política anti-máquinas fantasma (Smart Billing Guard)"},
+    {"from": "preco-rmm-custo-maquinas-fantasma", "to": "roi-software-rmm-reducao-custos", "type": "spoke-to-spoke", "anchor": "calculadora de retorno sobre investimento (ROI)"},
+    {"from": "seguranca-rmm-zero-trust", "to": "rmm-conformidade-lgpd-dpo", "type": "spoke-to-spoke", "anchor": "requisitos legais da LGPD para acesso remoto"},
+    {"from": "como-migrar-rmm-powershell-spektr-switch", "to": "alternativas-ninjarmm-nable-datto", "type": "spoke-to-spoke", "anchor": "substituir NinjaRMM ou Datto em lote"}
+  ],
+  "meta": {
+    "seedKeyword": "RMM",
+    "totalPosts": 11,
+    "totalClusters": 4,
+    "totalLinks": 26,
+    "estimatedWords": 19800,
+    "targetCountry": "Brasil (pt-BR)"
+  }
+}

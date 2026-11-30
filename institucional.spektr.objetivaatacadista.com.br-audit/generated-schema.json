@@ -1,0 +1,125 @@
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#software",
+      "name": "Spektr RMM",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Windows 10, Windows 11, Windows Server 2016+, Linux",
+      "softwareVersion": "2.50.50",
+      "description": "Plataforma RMM de alto desempenho com agente nativo em Go (12MB), telemetria em tempo real, controle remoto integrado, auditoria criptográfica e IA preditiva de falhas.",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/",
+      "author": {
+        "@type": "Organization",
+        "@id": "https://institucional.spektr.objetivaatacadista.com.br/#organization"
+      },
+      "offers": {
+        "@type": "AggregateOffer",
+        "priceCurrency": "BRL",
+        "lowPrice": "4.90",
+        "highPrice": "19.90",
+        "offerCount": "4",
+        "offers": [
+          {
+            "@type": "Offer",
+            "name": "Plano Básico",
+            "price": "4.90",
+            "priceCurrency": "BRL",
+            "description": "Inventário completo, telemetria em tempo real, auditoria de hardware e agente leve em Go."
+          },
+          {
+            "@type": "Offer",
+            "name": "Plano Intermediário",
+            "price": "8.90",
+            "priceCurrency": "BRL",
+            "description": "Inclui controle remoto de área de trabalho RDP, histórico de sessões e transferências de arquivos."
+          },
+          {
+            "@type": "Offer",
+            "name": "Plano Premium",
+            "price": "14.90",
+            "priceCurrency": "BRL",
+            "description": "Inclui IA preditiva de falhas de hardware, motor de scripts PowerShell e auditoria imutável."
+          },
+          {
+            "@type": "Offer",
+            "name": "Plano Enterprise",
+            "price": "19.90",
+            "priceCurrency": "BRL",
+            "description": "SLA garantido de 99.9%, multi-tenant dedicado, API irrestrita e suporte sênior 24/7."
+          }
+        ]
+      }
+    },
+    {
+      "@type": "Organization",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#organization",
+      "name": "Objetiva Atacadista da Construção",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/",
+      "logo": "https://institucional.spektr.objetivaatacadista.com.br/icon-180.png",
+      "contactPoint": {
+        "@type": "ContactPoint",
+        "telephone": "+55-11-99999-9999",
+        "contactType": "technical support",
+        "availableLanguage": ["Portuguese", "English", "Spanish"]
+      }
+    },
+    {
+      "@type": "WebSite",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#website",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/",
+      "name": "Spektr RMM Institucional",
+      "publisher": {
+        "@id": "https://institucional.spektr.objetivaatacadista.com.br/#organization"
+      },
+      "inLanguage": "pt-BR"
+    },
+    {
+      "@type": "FAQPage",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/#faq",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "O que é o Spektr RMM?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "O Spektr RMM é uma plataforma brasileira de monitoramento e gerenciamento remoto de infraestrutura de TI com agente nativo em Go (12MB), telemetria em tempo real, controle remoto e inteligência artificial preditiva para prevenção de falhas."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Qual é a diferença do agente Go do Spektr para os RMMs tradicionais?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Enquanto os RMMs tradicionais consomem entre 180MB e 400MB de RAM por dependerem de runtimes pesados como .NET ou Java, o agente Spektr é compilado nativamente em Go, consumindo menos de 15MB de RAM e mantendo impacto nulo na máquina do usuário."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Como funciona o Smart Billing Guard (Garantia Anti-Máquina Fantasma)?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Máquinas offline por mais de 30 dias consecutivos deixam de ser cobradas automaticamente, garantindo que provedores e empresas nunca paguem por computadores desativados ou substituídos."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "O Spektr RMM é compatível com a LGPD?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Sim. Todos os dados são armazenados no Brasil com soberania nacional, trilha de auditoria criptográfica encadeada, expiração programada de logs e controle rigoroso de consentimento para sessões remotas."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "O que é o Spektr Switch?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "É uma ferramenta de migração automatizada em PowerShell que desinstala agentes legados (NinjaRMM, N-able, Datto) e instala o Spektr Agent em uma única linha de comando, sem necessidade de reinicialização."
+          }
+        }
+      ]
+    }
+  ]
+}

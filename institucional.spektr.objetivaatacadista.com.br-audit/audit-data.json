@@ -1,0 +1,239 @@
+{
+  "summary": {
+    "domain": "institucional.spektr.objetivaatacadista.com.br",
+    "url": "https://institucional.spektr.objetivaatacadista.com.br",
+    "health_score": 57,
+    "business_type": "B2B SaaS / MSP Infrastructure Software",
+    "top_findings": [
+      {
+        "title": "Arquivo robots.txt ausente (HTTP 404)",
+        "severity": "Critical",
+        "category": "Technical SEO",
+        "description": "O crawler de busca recebe 404 ao buscar /robots.txt, sem diretrizes explícitas de indexação, sitemap e regras para bots."
+      },
+      {
+        "title": "Sitemap XML ausente (HTTP 404)",
+        "severity": "Critical",
+        "category": "Technical SEO",
+        "description": "O endpoint /sitemap.xml não existe, impedindo a descoberta sistemática e atualizações de páginas pelo Google Search Console."
+      },
+      {
+        "title": "Ausência total de Schema.org JSON-LD (SoftwareApplication, Organization, FAQPage)",
+        "severity": "High",
+        "category": "Schema / Structured Data",
+        "description": "Nenhum bloco de dados estruturados presente. O site perde Rich Snippets nos resultados (FAQ accordion, estrelas, detalhes de software)."
+      },
+      {
+        "title": "Tags Open Graph e Twitter Cards ausentes",
+        "severity": "High",
+        "category": "On-Page SEO",
+        "description": "Não há og:title, og:description, og:image ou twitter:card. Compartilhamentos no WhatsApp, LinkedIn e Slack renderizam sem preview visual."
+      },
+      {
+        "title": "Tags Canonical (<link rel='canonical'>) ausentes",
+        "severity": "High",
+        "category": "Technical SEO",
+        "description": "Risco de diluição de autoridade e conteúdo duplicado entre parâmetros de URL, protocolo HTTP/HTTPS e barras finais."
+      }
+    ],
+    "quick_wins": [
+      "Criar e publicar robots.txt com link direto para o sitemap",
+      "Criar e publicar sitemap.xml incluindo / e /seguranca.html",
+      "Adicionar meta tags Open Graph (og:title, og:description, og:image, og:url)",
+      "Injetar Schema.org JSON-LD para SoftwareApplication, Organization e FAQPage",
+      "Criar llms.txt para otimização de busca por IA (Perplexity, ChatGPT Search, Gemini)"
+    ]
+  },
+  "categories": [
+    {
+      "name": "Technical SEO",
+      "weight": 22,
+      "score": 52,
+      "what_works": [
+        "HTTPS obrigatório com redirecionamento 301 automático a partir de HTTP",
+        "Servido via CDN Hostinger Edge (hcdn) com HTTP/3 habilitado",
+        "Documento limpo e bem estruturado sem scripts lentos de terceiros"
+      ],
+      "findings": [
+        {
+          "title": "robots.txt inexistente (404 Not Found)",
+          "severity": "Critical",
+          "description": "Acesso a /robots.txt retorna código 404.",
+          "recommendation": "Criar robots.txt permitindo indexação e referenciando sitemap.xml."
+        },
+        {
+          "title": "sitemap.xml inexistente (404 Not Found)",
+          "severity": "Critical",
+          "description": "Acesso a /sitemap.xml retorna código 404.",
+          "recommendation": "Gerar sitemap.xml com prioridades e frequências de atualização para todas as páginas públicas."
+        },
+        {
+          "title": "Tag Canonical ausente no index e em seguranca.html",
+          "severity": "High",
+          "description": "Sem link canonical auto-referencial.",
+          "recommendation": "Adicionar <link rel='canonical' href='https://institucional.spektr.objetivaatacadista.com.br/'> no index.html e na página de segurança."
+        },
+        {
+          "title": "Cabeçalhos de Segurança HTTP ausentes",
+          "severity": "Medium",
+          "description": "Faltam Strict-Transport-Security (HSTS), X-Content-Type-Options: nosniff e Referrer-Policy.",
+          "recommendation": "Configurar no .htaccess os headers HSTS, X-Content-Type-Options e Referrer-Policy."
+        },
+        {
+          "title": "Cache-Control configurado para no-cache em HTML",
+          "severity": "Medium",
+          "description": ".htaccess força no-cache, no-store, must-revalidate para todos os arquivos .html.",
+          "recommendation": "Utilizar políticas de cache eficientes com ETag e revalidação condicional ou stale-while-revalidate."
+        }
+      ]
+    },
+    {
+      "name": "Content Quality",
+      "weight": 23,
+      "score": 88,
+      "what_works": [
+        "Extrema profundidade técnica (4.875 palavras no index, 1.377 em segurança)",
+        "Diferencial competitivo claro com benchmarks reais (Go 12MB vs RMMs legados 180MB+)",
+        "FAQ abrangente com respostas detalhadas sobre precificação, compatibilidade e segurança",
+        "Demonstração técnica de transparência LGPD, Zero Trust e HMAC-SHA256"
+      ],
+      "findings": [
+        {
+          "title": "Dados formais de contato/endereço da empresa física não destacados",
+          "severity": "Low",
+          "description": "Para elevar ainda mais os sinais de E-E-A-T corporativo, faltam dados explícitos de CNPJ e endereço no rodapé.",
+          "recommendation": "Adicionar no rodapé a razão social, CNPJ e canal do Encarregado LGPD / DPO."
+        }
+      ]
+    },
+    {
+      "name": "On-Page SEO",
+      "weight": 20,
+      "score": 58,
+      "what_works": [
+        "Tag <title> perfeitamente dimensionada (61 caracteres) e com palavras-chave estratégicas",
+        "Meta description persuasiva (147 caracteres) e focada no público B2B",
+        "Declaração de idioma correta (<html lang='pt-BR'>)",
+        "Viewport responsivo devidamente configurado",
+        "Hierarquia de cabeçalhos sem múltiplos H1s"
+      ],
+      "findings": [
+        {
+          "title": "Ausência de Meta Tags Open Graph (Facebook/LinkedIn/WhatsApp)",
+          "severity": "High",
+          "description": "Sem og:title, og:description, og:image, og:url e og:type.",
+          "recommendation": "Implementar o pacote completo de meta tags Open Graph."
+        },
+        {
+          "title": "Ausência de Twitter Cards",
+          "severity": "Medium",
+          "description": "Sem twitter:card, twitter:title, twitter:description e twitter:image.",
+          "recommendation": "Adicionar twitter:card como summary_large_image."
+        }
+      ]
+    },
+    {
+      "name": "Schema / Structured Data",
+      "weight": 10,
+      "score": 0,
+      "what_works": [],
+      "findings": [
+        {
+          "title": "Nenhum Schema JSON-LD implementado",
+          "severity": "High",
+          "description": "0 blocos de dados estruturados detectados em todo o site.",
+          "recommendation": "Implementar schemas SoftwareApplication, Organization e FAQPage no index.html."
+        }
+      ]
+    },
+    {
+      "name": "Performance (Core Web Vitals)",
+      "weight": 10,
+      "score": 78,
+      "what_works": [
+        "Zero dependência de frameworks pesados no cliente (código vanilla puro)",
+        "Ícones em SVG inline eliminando requisições adicionais de imagem",
+        "Preconnect ativo para fontes do Google"
+      ],
+      "findings": [
+        {
+          "title": "Documento HTML monolítico (115KB)",
+          "severity": "Medium",
+          "description": "CSS, SVGs e JS inline aumentam o First Byte e First Contentful Paint inicial.",
+          "recommendation": "Garantir compressão Brotli ativa no servidor e avaliar minificação de whitespace."
+        }
+      ]
+    },
+    {
+      "name": "AI Search Readiness (GEO)",
+      "weight": 10,
+      "score": 25,
+      "what_works": [
+        "Conteúdo altamente estruturado em definições claras que facilitam citação por LLMs"
+      ],
+      "findings": [
+        {
+          "title": "Arquivo /llms.txt ausente (HTTP 404)",
+          "severity": "High",
+          "description": "Motores de IA como ChatGPT Search, Perplexity e Gemini não encontram resumo semântico para citação.",
+          "recommendation": "Publicar /llms.txt contendo documentação da plataforma, diferenciais e endpoints."
+        }
+      ]
+    },
+    {
+      "name": "Images",
+      "weight": 5,
+      "score": 60,
+      "what_works": [
+        "Favicons completos em SVG, ICO e PNG (32x32 e 180x180)"
+      ],
+      "findings": [
+        {
+          "title": "Ausência de imagem representativa de produto / Open Graph",
+          "severity": "Medium",
+          "description": "Não há imagem de preview para compartilhamentos ou indexação em Google Imagens.",
+          "recommendation": "Gerar e vincular uma imagem og-image.png (1200x630) do Spektr RMM."
+        }
+      ]
+    }
+  ],
+  "action_plan": {
+    "phases": [
+      {
+        "name": "Fase 1: Correções Críticas Imediatas",
+        "timeframe": "Dia 1",
+        "items": [
+          "Criar e enviar spektr-site/robots.txt com permissão de rastreio e link para sitemap",
+          "Criar e enviar spektr-site/sitemap.xml mapeando a home e a página de segurança",
+          "Inserir tags <link rel='canonical'> em index.html e seguranca.html"
+        ]
+      },
+      {
+        "name": "Fase 2: Metadados & Compartilhamento Social",
+        "timeframe": "Semana 1",
+        "items": [
+          "Adicionar meta tags Open Graph e Twitter Cards completas",
+          "Adicionar imagem de preview og-image.png (1200x630)",
+          "Configurar headers de segurança no .htaccess (HSTS, nosniff, Referrer-Policy)"
+        ]
+      },
+      {
+        "name": "Fase 3: Rich Snippets & Dados Estruturados",
+        "timeframe": "Semana 2",
+        "items": [
+          "Injetar Schema.org JSON-LD SoftwareApplication para o Spektr RMM",
+          "Injetar Schema.org JSON-LD Organization para a Objetiva Atacadista",
+          "Injetar Schema.org JSON-LD FAQPage para a seção de perguntas e respostas"
+        ]
+      },
+      {
+        "name": "Fase 4: IA Search Readiness (GEO)",
+        "timeframe": "Semana 3",
+        "items": [
+          "Publicar spektr-site/llms.txt e spektr-site/llms-full.txt para indexação por LLMs (Perplexity/ChatGPT/Gemini)",
+          "Submeter sitemap no Google Search Console e Bing Webmaster Tools"
+        ]
+      }
+    ]
+  }
+}

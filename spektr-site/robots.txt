@@ -1,0 +1,18 @@
+# Robots.txt — Spektr RMM Institucional
+# https://institucional.spektr.objetivaatacadista.com.br
+
+User-agent: *
+Allow: /
+
+# Motores de Busca por IA
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+# Sitemaps
+Sitemap: https://institucional.spektr.objetivaatacadista.com.br/sitemap.xml

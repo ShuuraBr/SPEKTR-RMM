@@ -2,10 +2,20 @@
 DirectoryIndex index.html index.php
 
 <IfModule mod_headers.c>
-    # Previne cache agressivo em edge/navegadores para o HTML
+    # Security Headers
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+
+    # Cache eficiente com ETag para HTML
     <FilesMatch "\.(html|htm)$">
-        Header set Cache-Control "no-cache, no-store, must-revalidate"
-        Header set Pragma "no-cache"
-        Header set Expires 0
+        Header set Cache-Control "public, max-age=0, must-revalidate"
+    </FilesMatch>
+
+    # Cache estático de longa duração para assets (imagens, fontes, ícones)
+    <FilesMatch "\.(ico|png|svg|jpg|jpeg|gif|webp|woff|woff2)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
     </FilesMatch>
 </IfModule>
