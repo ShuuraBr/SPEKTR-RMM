@@ -230,3 +230,42 @@ export const ResilienceRuleSchema = z.object({
   service_name: z.string().trim().min(1),
   auto_restart: z.union([z.boolean(), z.number()]).optional(),
 });
+
+export const WebhookCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Nome obrigatório').max(120),
+  channel: z.enum(['whatsapp', 'teams', 'slack', 'generic']).default('generic'),
+  webhook_url: z.string().trim().url('URL de webhook inválida').max(1000),
+  secret_header: optStr,
+  whatsapp_target: optStr,
+  events: z.array(
+    z.enum(['machine_offline', 'resilience_event', 'self_healing', 'hardware_change'])
+  ).min(1, 'Selecione ao menos um evento'),
+});
+
+export const SelfHealingRuleCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Nome obrigatório').max(160),
+  metric: z.enum(['cpu_pct', 'ram_pct', 'disk_pct']),
+  threshold: z.coerce.number().int().min(50).max(99),
+  action_type: z.enum(['clean_temp', 'restart_service', 'run_script']),
+  action_target: optStr,
+  target_machine_id: optStr,
+  cooldown_minutes: z.coerce.number().int().min(5).max(1440).default(30),
+  notify_on_trigger: z.union([z.boolean(), z.number()]).optional().default(true),
+}).refine(
+  (d) => d.action_type === 'clean_temp' || Boolean(d.action_target && d.action_target.trim().length > 0),
+  { message: 'Informe o nome do serviço ou ID do script para esta ação' }
+);
+
+export const RdpFileUploadSchema = z.object({
+  session_id: optStr,
+  filename: z.string().trim().min(1).max(180).refine(
+    (f) => !f.includes('..') && !f.includes('/') && !f.includes('\\'),
+    'Nome de arquivo inválido'
+  ),
+  content_base64: z.string().min(1).max(14_000_000, 'Arquivo excede limite máximo de 10MB'),
+});
+
+export const RdpCurtainSchema = z.object({
+  session_id: optStr,
+  enabled: z.boolean(),
+});

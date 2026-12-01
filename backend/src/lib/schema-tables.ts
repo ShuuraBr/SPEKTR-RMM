@@ -715,4 +715,62 @@ export const SCHEMA_TABLES: { name: string; sql: string }[] = [
       INDEX idx_tpr_machine (machine_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   },
+  {
+    name: 'notification_webhooks',
+    sql: `CREATE TABLE IF NOT EXISTS notification_webhooks (
+      id                CHAR(36)      NOT NULL,
+      client_id         CHAR(36)      NULL,
+      name              VARCHAR(120)  NOT NULL,
+      channel           ENUM('whatsapp','teams','slack','generic') NOT NULL DEFAULT 'generic',
+      webhook_url       VARCHAR(1000) NOT NULL,
+      secret_header     VARCHAR(255)  NULL,
+      whatsapp_target   VARCHAR(60)   NULL,
+      events            JSON          NOT NULL,
+      enabled           TINYINT(1)    NOT NULL DEFAULT 1,
+      last_status_code  INT           NULL,
+      last_error        TEXT          NULL,
+      last_triggered_at DATETIME(6)   NULL,
+      created_at        DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      INDEX idx_wh_client_enabled (client_id, enabled)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
+  {
+    name: 'self_healing_rules',
+    sql: `CREATE TABLE IF NOT EXISTS self_healing_rules (
+      id                CHAR(36)         NOT NULL,
+      client_id         CHAR(36)         NULL,
+      name              VARCHAR(160)     NOT NULL,
+      metric            ENUM('cpu_pct','ram_pct','disk_pct') NOT NULL,
+      threshold         TINYINT UNSIGNED NOT NULL,
+      action_type       ENUM('clean_temp','restart_service','run_script') NOT NULL,
+      action_target     VARCHAR(255)     NULL,
+      target_machine_id CHAR(36)         NULL,
+      cooldown_minutes  INT UNSIGNED     NOT NULL DEFAULT 30,
+      notify_on_trigger TINYINT(1)       NOT NULL DEFAULT 1,
+      enabled           TINYINT(1)       NOT NULL DEFAULT 1,
+      last_triggered_at DATETIME(6)      NULL,
+      created_at        DATETIME(6)      NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      INDEX idx_sh_client_enabled (client_id, enabled)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
+  {
+    name: 'self_healing_logs',
+    sql: `CREATE TABLE IF NOT EXISTS self_healing_logs (
+      id                CHAR(36)     NOT NULL,
+      rule_id           CHAR(36)     NOT NULL,
+      client_id         CHAR(36)     NULL,
+      machine_id        CHAR(36)     NOT NULL,
+      metric            VARCHAR(30)  NOT NULL,
+      metric_value      DECIMAL(5,2) NOT NULL,
+      action_dispatched VARCHAR(80)  NOT NULL,
+      status            VARCHAR(30)  NOT NULL DEFAULT 'triggered',
+      details           TEXT         NULL,
+      created_at        DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      INDEX idx_shl_client (client_id, created_at),
+      INDEX idx_shl_machine (machine_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
 ];

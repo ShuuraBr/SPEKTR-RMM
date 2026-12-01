@@ -4,6 +4,7 @@ import {
   Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2,
   Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste,
   GripHorizontal, ChevronUp, ChevronDown, Command, X,
+  Upload, Video, ShieldAlert,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
@@ -45,6 +46,132 @@ export default function RDPPage() {
   const [cursorPos, setCursorPos]   = useState({ x: 0, y: 0, visible: false });
   const [clipboardMsg, setClipboardMsg] = useState('');
   const [operatorLabel, setOperatorLabel] = useState('Você');
+  const [curtainEnabled, setCurtainEnabled] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [recordSeconds, setRecordSeconds] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const showNotice = (text: string) => {
+    setClipboardMsg(text);
+    setTimeout(() => setClipboardMsg(prev => (prev === text ? '' : prev)), 5000);
+  };
+
+  const toggleCurtain = async () => {
+    const mid = machineRef.current || selectedId;
+    if (!mid) return;
+    const next = !curtainEnabled;
+    try {
+      const r = await authFetch(`${API}/api/machines/${mid}/rdp/curtain`, {
+        method: 'POST',
+        body: JSON.stringify({ session_id: sessionRef.current, enabled: next }),
+      });
+      if (r.ok) {
+        setCurtainEnabled(next);
+        showNotice(next ? '🔒 Teclado/mouse físico do usuário bloqueado (Ctrl+Alt+Del libera)' : '🔓 Entrada física local liberada');
+      }
+    } catch {}
+  };
+
+  const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      showNotice('⚠ Arquivo excede o limite de 10 MB.');
+      return;
+    }
+    const mid = machineRef.current || selectedId;
+    if (!mid) return;
+    setUploadingFile(true);
+    try {
+      const base64: string = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = String(reader.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = () => reject(new Error('Falha ao ler arquivo'));
+        reader.readAsDataURL(file);
+      });
+      const r = await authFetch(`${API}/api/machines/${mid}/rdp/file-upload`, {
+        method: 'POST',
+        body: JSON.stringify({
+          session_id: sessionRef.current,
+          filename: file.name,
+          content_base64: base64,
+        }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && data.ok) {
+        showNotice(`📁 Enviado para: ${data.path}`);
+      } else {
+        showNotice(`⚠ Erro no envio: ${data.error || 'falha no agente'}`);
+      }
+    } catch {
+      showNotice('⚠ Falha ao enviar arquivo.');
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const stopRecording = useCallback(() => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+      recorderRef.current.stop();
+    }
+    setRecording(false);
+    setRecordSeconds(0);
+  }, []);
+
+  const toggleRecording = () => {
+    if (recording) {
+      stopRecording();
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas || typeof MediaRecorder === 'undefined') {
+      showNotice('⚠ Navegador não suporta gravação de canvas.');
+      return;
+    }
+    try {
+      const stream = canvas.captureStream(15);
+      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+      const rec = new MediaRecorder(stream, { mimeType: mime });
+      recordChunksRef.current = [];
+      rec.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+      rec.onstop = () => {
+        const blob = new Blob(recordChunksRef.current, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const mName = machines.find(m => m.id === (machineRef.current || selectedId))?.hostname || 'sessao';
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `spektr-rdp-${mName}-${stamp}.webm`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 3000);
+        showNotice('🎬 Gravação da sessão salva (.webm)');
+      };
+      rec.start(1000);
+      recorderRef.current = rec;
+      setRecording(true);
+      setRecordSeconds(0);
+      recordTimerRef.current = setInterval(() => setRecordSeconds(s => s + 1), 1000);
+    } catch {
+      showNotice('⚠ Não foi possível iniciar gravação.');
+    }
+  };
 
   useEffect(() => {
     try {
@@ -270,6 +397,8 @@ export default function RDPPage() {
   };
 
   const stopRDP = async (customMsg?: string) => {
+    stopRecording();
+    setCurtainEnabled(false);
     esRef.current?.close(); esRef.current = null;
     inputWsRef.current?.close(); inputWsRef.current = null;
     cancelAnimationFrame(rafRef.current);
@@ -726,6 +855,52 @@ export default function RDPPage() {
                 >
                   <ClipboardPaste size={12} className="text-sky-400" />
                   <span>Colar</span>
+                </button>
+
+                {/* File Transfer, Privacy Curtain & Session Recording */}
+                <span className="text-gray-700">|</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  className="hidden"
+                  onChange={handleFileSelected}
+                />
+                <button
+                  onClick={() => fileInputRef.current?.click()}
+                  disabled={uploadingFile}
+                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors disabled:opacity-50"
+                  title="Enviar arquivo (até 10 MB) para C:\\Users\\Public\\Downloads\\Spektr na máquina remota"
+                >
+                  <Upload size={12} className="text-emerald-400" />
+                  <span>{uploadingFile ? 'Enviando...' : 'Arquivo'}</span>
+                </button>
+                <button
+                  onClick={toggleCurtain}
+                  className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
+                    curtainEnabled
+                      ? 'bg-purple-500/25 border-purple-500/50 text-purple-200'
+                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
+                  }`}
+                  title="Modo Privacidade: bloqueia teclado e mouse físico local do usuário durante a manutenção"
+                >
+                  <ShieldAlert size={12} className={curtainEnabled ? 'text-purple-300' : 'text-purple-400'} />
+                  <span>{curtainEnabled ? 'Bloq. Local ON' : 'Cortina'}</span>
+                </button>
+                <button
+                  onClick={toggleRecording}
+                  className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
+                    recording
+                      ? 'bg-red-500/25 border-red-500/50 text-red-200 animate-pulse'
+                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
+                  }`}
+                  title="Gravar sessão remota em vídeo (.webm) para auditoria LGPD"
+                >
+                  <Video size={12} className={recording ? 'text-red-400' : 'text-rose-400'} />
+                  <span>
+                    {recording
+                      ? `REC ${String(Math.floor(recordSeconds / 60)).padStart(2, '0')}:${String(recordSeconds % 60).padStart(2, '0')}`
+                      : 'Gravar'}
+                  </span>
                 </button>
 
                 {/* Fullscreen Toggle */}

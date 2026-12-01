@@ -54,3 +54,17 @@ func TestParseWingetUpgradeOutputENUS(t *testing.T) {
 		t.Errorf("app[0] inesperado: %+v", apps[0])
 	}
 }
+
+func TestSanitizeRDPFilename(t *testing.T) {
+	if got := sanitizeRDPFilename("relatorio_2026.pdf"); got != "relatorio_2026.pdf" {
+		t.Errorf("esperava relatorio_2026.pdf, obteve %q", got)
+	}
+	if got := sanitizeRDPFilename(`..\..\Windows\System32\evil.exe`); got != "evil.exe" {
+		t.Errorf("path traversal nao foi sanitizado para basename: %q", got)
+	}
+	for _, bad := range []string{"", ".", "..", "a:b.txt", "bad|name.exe", "x*y.bat"} {
+		if got := sanitizeRDPFilename(bad); got != "" {
+			t.Errorf("esperava rejeicao para %q, obteve %q", bad, got)
+		}
+	}
+}

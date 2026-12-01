@@ -22,6 +22,8 @@ import {
   RdpClipboardSetSchema,
   RdpStopSchema,
   RdpMonitorSchema,
+  RdpFileUploadSchema,
+  RdpCurtainSchema,
   ResilienceRuleSchema,
 } from '../lib/context';
 
@@ -639,6 +641,54 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const signed = signCommand('rdp_monitor', { session_id, monitor_idx });
     socket.send(JSON.stringify(signed));
     return { ok: true };
+  });
+
+  app.post('/api/machines/:id/rdp/file-upload', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
+    const v = validate(RdpFileUploadSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, filename, content_base64 } = v.data;
+    try {
+      const result = await agentRequest(id, 'rdp_file_upload', {
+        session_id: session_id ?? '',
+        filename,
+        content_base64,
+      }, 30000);
+      await insertAudit({
+        userId: req.user?.id ?? 'system',
+        clientId: req.user?.client_id ?? 'system',
+        action: 'rdp_file_upload',
+        resource: id,
+        details: { session_id, filename, saved_path: result?.path, size_bytes: result?.size_bytes },
+        ip: req.ip,
+      }).catch(() => {});
+      return result;
+    } catch (err: any) {
+      return reply.status(503).send({ error: err?.message || 'Falha ao enviar arquivo ao agente' });
+    }
+  });
+
+  app.post('/api/machines/:id/rdp/curtain', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
+    const v = validate(RdpCurtainSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, enabled } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+
+    const signed = signCommand('rdp_curtain', { session_id: session_id ?? '', enabled });
+    socket.send(JSON.stringify(signed));
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'rdp_curtain',
+      resource: id,
+      details: { session_id, enabled },
+      ip: req.ip,
+    }).catch(() => {});
+    return { ok: true, enabled };
   });
 
   app.get('/api/machines/:id/rdp/stream/:sessionId', async (req: any, reply) => {

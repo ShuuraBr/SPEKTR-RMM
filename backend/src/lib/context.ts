@@ -23,7 +23,7 @@ export const n = (v: any): any => (v === undefined || v === '' ? null : v);
 export const JWT_SECRET = process.env.JWT_SECRET ?? 'spektr-dev-secret-key-change-in-production';
 export const JWT_EXPIRY = process.env.JWT_EXPIRY ?? '24h';
 
-export const CODE_AGENT_VERSION = '2.50.51';
+export const CODE_AGENT_VERSION = '2.50.52';
 export const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -272,15 +272,27 @@ export function scheduleOfflineAlert(machineId: string) {
   const timer = setTimeout(async () => {
     offlineAlertTimers.delete(machineId);
     const [rows] = await db.execute(
-      `SELECT m.hostname, m.status, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
+      `SELECT m.hostname, m.status, m.client_id, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
       [machineId]
     ) as any;
     const m = rows[0];
-    if (!m || m.status !== 'offline' || !m.contact_email) return;
-    await sendMail(m.contact_email, `⚠️ Máquina offline: ${m.hostname}`,
-      alertEmailHtml('Máquina offline', [
-        `A máquina <strong>${m.hostname}</strong> está desconectada há mais de 2 minutos.`,
-      ], '#ef4444'));
+    if (!m || m.status !== 'offline') return;
+    if (m.contact_email) {
+      await sendMail(m.contact_email, `⚠️ Máquina offline: ${m.hostname}`,
+        alertEmailHtml('Máquina offline', [
+          `A máquina <strong>${m.hostname}</strong> está desconectada há mais de 2 minutos.`,
+        ], '#ef4444'));
+    }
+    const { emitWebhookEvent } = await import('./webhooks');
+    await emitWebhookEvent({
+      clientId: m.client_id,
+      event: 'machine_offline',
+      severity: 'critical',
+      title: `Máquina Offline: ${m.hostname}`,
+      message: `A máquina ${m.hostname} está desconectada há mais de 2 minutos.`,
+      machineId,
+      hostname: m.hostname,
+    });
   }, OFFLINE_ALERT_DELAY_MS);
   offlineAlertTimers.set(machineId, timer);
 }
@@ -292,27 +304,46 @@ export function cancelOfflineAlert(machineId: string) {
 
 export async function sendResilienceAlert(machineId: string, service: string, event: string) {
   const [rows] = await db.execute(
-    `SELECT m.hostname, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
+    `SELECT m.hostname, m.client_id, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
     [machineId]
   ) as any;
   const m = rows[0];
-  if (!m?.contact_email) return;
-  if (event === 'down') {
-    await sendMail(m.contact_email, `⚠️ Serviço parado: ${service} em ${m.hostname}`,
-      alertEmailHtml('Serviço parado', [
-        `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> parou e não está configurado para reiniciar automaticamente.`,
-      ], '#ef4444'));
-  } else if (event === 'auto_restarted') {
-    await sendMail(m.contact_email, `🔄 Serviço reiniciado automaticamente: ${service} em ${m.hostname}`,
-      alertEmailHtml('Serviço reiniciado automaticamente', [
-        `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> parou e foi reiniciado automaticamente pela regra de resiliência.`,
-      ], '#f59e0b'));
-  } else if (event === 'recovered') {
-    await sendMail(m.contact_email, `✅ Serviço normalizado: ${service} em ${m.hostname}`,
-      alertEmailHtml('Serviço normalizado', [
-        `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> voltou a funcionar normalmente.`,
-      ], '#10b981'));
+  if (!m) return;
+  if (m.contact_email) {
+    if (event === 'down') {
+      await sendMail(m.contact_email, `⚠️ Serviço parado: ${service} em ${m.hostname}`,
+        alertEmailHtml('Serviço parado', [
+          `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> parou e não está configurado para reiniciar automaticamente.`,
+        ], '#ef4444'));
+    } else if (event === 'auto_restarted') {
+      await sendMail(m.contact_email, `🔄 Serviço reiniciado automaticamente: ${service} em ${m.hostname}`,
+        alertEmailHtml('Serviço reiniciado automaticamente', [
+          `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> parou e foi reiniciado automaticamente pela regra de resiliência.`,
+        ], '#f59e0b'));
+    } else if (event === 'recovered') {
+      await sendMail(m.contact_email, `✅ Serviço normalizado: ${service} em ${m.hostname}`,
+        alertEmailHtml('Serviço normalizado', [
+          `O serviço <strong>${service}</strong> na máquina <strong>${m.hostname}</strong> voltou a funcionar normalmente.`,
+        ], '#10b981'));
+    }
   }
+  const { emitWebhookEvent } = await import('./webhooks');
+  const sev = event === 'down' ? 'critical' : event === 'auto_restarted' ? 'warning' : 'info';
+  const title = event === 'down'
+    ? `Serviço Parado: ${service}`
+    : event === 'auto_restarted'
+      ? `Serviço Reiniciado Automaticamente: ${service}`
+      : `Serviço Normalizado: ${service}`;
+  await emitWebhookEvent({
+    clientId: m.client_id,
+    event: 'resilience_event',
+    severity: sev,
+    title,
+    message: `Evento "${event}" no serviço Windows "${service}" na máquina ${m.hostname}.`,
+    machineId,
+    hostname: m.hostname,
+    metadata: { service, resilience_event: event },
+  });
 }
 
 export async function insertAudit(event: {

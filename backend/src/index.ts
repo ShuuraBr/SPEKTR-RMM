@@ -44,6 +44,9 @@ import { SCHEMA_TABLES } from './lib/schema-tables';
 import { aiRoutes } from './routes/ai.routes';
 import { agentRoutes } from './routes/agent.routes';
 import { groupsRoutes } from './routes/groups.routes';
+import { webhooksRoutes } from './routes/webhooks.routes';
+import { emitWebhookEvent } from './lib/webhooks';
+import { evaluateSelfHealing } from './lib/self-healing';
 
 // ── saveInventory ─────────────────────────────────────────────
 async function saveInventory(machineId: string, inv: any, clientId: string, log: any) {
@@ -186,6 +189,16 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
         `INSERT INTO maintenance_history (machine_id,event_type,description,hash_before,hash_after,occurred_at) VALUES (?,'hardware_change','Hardware change detected by agent',?,?,?)`,
         [machineId, n(inv.prev_hash), n(inv.hardware_hash), now]
       );
+      emitWebhookEvent({
+        clientId,
+        event: 'hardware_change',
+        severity: 'critical',
+        title: `Alteração de Hardware Detectada: ${n(inv.hostname) ?? machineId}`,
+        message: `O fingerprint criptográfico de hardware mudou. Verifique possível troca não autorizada de CPU, RAM, disco ou placa-mãe.`,
+        machineId,
+        hostname: n(inv.hostname) ?? machineId,
+        metadata: { hash_before: n(inv.prev_hash), hash_after: n(inv.hardware_hash) },
+      }).catch(() => {});
     }
 
     if (inv.geo) {
@@ -246,6 +259,9 @@ async function saveTelemetry(machineId: string, tel: any) {
 
     // Refresh Redis online TTL cache
     await cache.setex(`machine:online:${machineId}`, 120, 'online');
+
+    // Avaliar regras condicionais de Auto-Remediação (assíncrono / latência zero)
+    evaluateSelfHealing(machineId, tel).catch(() => {});
   } catch (err: any) {
     console.error(`[TEL] Falha ao persistir telemetria da máquina ${machineId}: ${err?.message || err}`);
   }
@@ -455,6 +471,7 @@ async function main() {
   await app.register(aiRoutes);
   await app.register(agentRoutes);
   await app.register(groupsRoutes);
+  await app.register(webhooksRoutes);
 
   // ══════════════════════════════════════════════════════════════
   // WEBSOCKET GATEWAY — Agent Connection
@@ -691,7 +708,8 @@ async function main() {
             break;
           }
           case 'process_list':
-          case 'kill_ack': {
+          case 'kill_ack':
+          case 'rdp_file_result': {
             const reqId = msg.payload?.req_id ?? msg.payload?.request_id;
             const pending = reqId ? agentRequests.get(reqId) : null;
             if (pending) {

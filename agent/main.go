@@ -37,7 +37,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.51"
+	AgentVersion     = "2.50.52"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -197,6 +197,7 @@ func isPrivilegedCommand(t string) bool {
 	case "block_usb", "unblock_usb", "remote_command", "remote_shell_request",
 		"remote_shell_end", "deploy", "run_script", "install_patches",
 		"winget_upgrade", "scan_third_party_patches",
+		"rdp_file_upload", "rdp_curtain",
 		"kill_process", "restart_service", "reboot_machine", "set_resilience_rules", "apply_policy":
 		return true
 	default:
@@ -511,8 +512,28 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 				SessionID string `json:"session_id"`
 			}
 			json.Unmarshal(cmd["payload"], &p)
+			handleRDPCurtain(false)
 			a.stopRDPSession(p.SessionID)
 			stopCaptureHelper(p.SessionID)
+		case "rdp_file_upload":
+			var p struct {
+				RequestID     string `json:"request_id"`
+				ReqID         string `json:"req_id"`
+				Filename      string `json:"filename"`
+				ContentBase64 string `json:"content_base64"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			reqID := p.RequestID
+			if reqID == "" {
+				reqID = p.ReqID
+			}
+			go a.handleRDPFileUpload(reqID, p.Filename, p.ContentBase64)
+		case "rdp_curtain":
+			var p struct {
+				Enabled bool `json:"enabled"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			handleRDPCurtain(p.Enabled)
 		case "rdp_monitor":
 			var p struct {
 				SessionID  string `json:"session_id"`

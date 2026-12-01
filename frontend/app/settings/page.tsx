@@ -2,6 +2,7 @@
 import { useState, useEffect } from 'react';
 import { Settings, Server, Key, Bell, Shield, ShieldCheck, Database, Save, Eye, EyeOff, CheckCircle, Loader2, Download, FileLock2 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
+import WebhooksPanel from '@/components/WebhooksPanel';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 import { authFetch } from '@/lib/auth';
@@ -305,6 +306,9 @@ export default function SettingsPage() {
             </div>
             <SaveBtn onClick={() => saveSection('alerts')}/>
           </Section>
+
+          {/* Webhooks & Alertas em Tempo Real (WhatsApp / Teams / Slack / Genérico) */}
+          <WebhooksPanel />
 
           {/* Segurança */}
           <Section title="Segurança da Conta & 2FA" icon={<ShieldCheck size={14}/>} saved={false}>

@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -228,5 +229,106 @@ $reboot=(Get-WURebootStatus -Silent -ErrorAction SilentlyContinue)
 	}
 	time.Sleep(5 * time.Second)
 	a.scanPatches()
+}
+
+// ── RDP File Transfer & Privacy Curtain ───────────────────────
+
+const maxRDPFileUploadBytes = 10 * 1024 * 1024 // 10 MB
+
+func sanitizeRDPFilename(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.Contains(trimmed, ":") {
+		return ""
+	}
+	base := filepath.Base(trimmed)
+	if base == "" || base == "." || base == ".." || strings.ContainsAny(base, `/\:*?"<>|`) {
+		return ""
+	}
+	return base
+}
+
+func (a *Agent) handleRDPFileUpload(reqID, filename, contentBase64 string) {
+	safeName := sanitizeRDPFilename(filename)
+	if safeName == "" {
+		a.send(map[string]interface{}{
+			"type": "rdp_file_result",
+			"payload": map[string]interface{}{
+				"req_id":     reqID,
+				"request_id": reqID,
+				"ok":         false,
+				"error":      "Nome de arquivo inválido",
+			},
+		})
+		return
+	}
+	data, err := base64.StdEncoding.DecodeString(contentBase64)
+	if err != nil {
+		a.send(map[string]interface{}{
+			"type": "rdp_file_result",
+			"payload": map[string]interface{}{
+				"req_id":     reqID,
+				"request_id": reqID,
+				"ok":         false,
+				"error":      "Payload base64 inválido",
+			},
+		})
+		return
+	}
+	if len(data) > maxRDPFileUploadBytes {
+		a.send(map[string]interface{}{
+			"type": "rdp_file_result",
+			"payload": map[string]interface{}{
+				"req_id":     reqID,
+				"request_id": reqID,
+				"ok":         false,
+				"error":      "Arquivo excede o limite de 10 MB",
+			},
+		})
+		return
+	}
+	targetDir := `C:\Users\Public\Downloads\Spektr`
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		targetDir = os.TempDir()
+	}
+	destPath := filepath.Join(targetDir, safeName)
+	if err := os.WriteFile(destPath, data, 0644); err != nil {
+		a.send(map[string]interface{}{
+			"type": "rdp_file_result",
+			"payload": map[string]interface{}{
+				"req_id":     reqID,
+				"request_id": reqID,
+				"ok":         false,
+				"error":      err.Error(),
+			},
+		})
+		return
+	}
+	log.Printf("[RDP] Arquivo recebido e salvo em %s (%d bytes)", destPath, len(data))
+	a.send(map[string]interface{}{
+		"type": "rdp_file_result",
+		"payload": map[string]interface{}{
+			"req_id":     reqID,
+			"request_id": reqID,
+			"ok":         true,
+			"path":       destPath,
+			"size_bytes": len(data),
+		},
+	})
+}
+
+var (
+	user32CurtainDLL = syscall.NewLazyDLL("user32.dll")
+	procBlockInput   = user32CurtainDLL.NewProc("BlockInput")
+)
+
+// handleRDPCurtain bloqueia ou libera entrada física local (teclado/mouse do usuário)
+// durante manutenção sensível. O Windows sempre permite desbloqueio de emergência com Ctrl+Alt+Del.
+func handleRDPCurtain(enabled bool) {
+	var flag uintptr
+	if enabled {
+		flag = 1
+	}
+	_, _, _ = procBlockInput.Call(flag)
+	log.Printf("[RDP] Modo privacidade (BlockInput) alterado para: %v", enabled)
 }
 
