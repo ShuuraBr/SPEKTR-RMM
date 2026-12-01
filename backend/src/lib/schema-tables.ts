@@ -664,4 +664,55 @@ export const SCHEMA_TABLES: { name: string; sql: string }[] = [
       INDEX idx_rr_machine (machine_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   },
+  {
+    name: 'agent_command_queue',
+    sql: `CREATE TABLE IF NOT EXISTS agent_command_queue (
+      id             CHAR(36)     NOT NULL,
+      machine_id     CHAR(36)     NOT NULL,
+      client_id      CHAR(36)     NULL,
+      command_type   VARCHAR(50)  NOT NULL,
+      payload        LONGTEXT     NOT NULL,
+      status         ENUM('queued','dispatched','expired','failed') NOT NULL DEFAULT 'queued',
+      attempts       TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      max_attempts   TINYINT UNSIGNED NOT NULL DEFAULT 3,
+      expires_at     DATETIME(6)  NOT NULL,
+      dispatched_at  DATETIME(6)  NULL,
+      created_at     DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      INDEX idx_acq_machine_status (machine_id, status, created_at),
+      INDEX idx_acq_expires (expires_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
+  {
+    name: 'third_party_patches',
+    sql: `CREATE TABLE IF NOT EXISTS third_party_patches (
+      id                 CHAR(36)     NOT NULL,
+      machine_id         CHAR(36)     NOT NULL,
+      package_id         VARCHAR(150) NOT NULL,
+      name               VARCHAR(255) NOT NULL,
+      installed_version  VARCHAR(100) NULL,
+      available_version  VARCHAR(100) NULL,
+      source             VARCHAR(40)  NOT NULL DEFAULT 'winget',
+      detected_at        DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_tp_machine_pkg (machine_id, package_id),
+      INDEX idx_tp_machine (machine_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
+  {
+    name: 'third_party_patch_results',
+    sql: `CREATE TABLE IF NOT EXISTS third_party_patch_results (
+      id           CHAR(36)     NOT NULL,
+      job_id       CHAR(36)     NOT NULL,
+      machine_id   CHAR(36)     NOT NULL,
+      package_id   VARCHAR(150) NOT NULL,
+      status       VARCHAR(20)  NOT NULL DEFAULT 'pending',
+      output       MEDIUMTEXT   NULL,
+      exit_code    INT          NULL,
+      updated_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      INDEX idx_tpr_job (job_id),
+      INDEX idx_tpr_machine (machine_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
 ];

@@ -5,7 +5,7 @@ import { randomUUID, createHash } from 'crypto';
 import {
   db, requireAuth, validate,
   ScriptUpsertSchema, ScriptRunSchema, ScheduleCreateSchema,
-  agentSockets, signCommand,
+  dispatchOrQueueCommand,
 } from '../lib/context';
 
 export const scriptsRoutes: FastifyPluginAsync = async (app) => {
@@ -97,6 +97,8 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     }
     const script = scripts[0];
     const execIds: string[] = [];
+    let deliveredCount = 0;
+    let queuedCount = 0;
     for (const machineId of machine_ids) {
       const execId = randomUUID();
       const contentHash = createHash('sha256').update(script.content).digest('hex');
@@ -105,19 +107,17 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
         "INSERT INTO script_executions (id,schedule_id,script_id,machine_id,integrity_hash,status) VALUES (?,?,?,?,?,'pending')",
         [execId, schedule_id ?? null, req.params.id, machineId, hash]
       );
-      const socket = agentSockets.get(machineId);
-      if (socket) {
-        const signed = signCommand('run_script', {
-          exec_id: execId,
-          shell: script.shell,
-          content: script.content,
-          content_hash: contentHash,
-        });
-        socket.send(JSON.stringify(signed));
-      }
+      const res = await dispatchOrQueueCommand(machineId, cid, 'run_script', {
+        exec_id: execId,
+        shell: script.shell,
+        content: script.content,
+        content_hash: contentHash,
+      });
+      if (res.delivered) deliveredCount++;
+      else if (res.queued) queuedCount++;
       execIds.push(execId);
     }
-    return { exec_ids: execIds };
+    return { exec_ids: execIds, delivered_count: deliveredCount, queued_count: queuedCount };
   });
 
   app.get('/api/schedules', { preHandler: requireAuth }, async (req: any) => {

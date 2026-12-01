@@ -114,13 +114,19 @@ export const TerminalCommandSchema = z.object({
 export const TerminalEndSchema = z.object({
   session_id: z.string().min(1),
 });
+const wingetIdRegex = /^[A-Za-z0-9][A-Za-z0-9._+-]{1,120}$/;
+
 export const DeploySchema = z.object({
   name: z.string().trim().min(1),
-  source_type: z.string().trim().min(1),
-  source_url: z.string().trim().min(1),
+  source_type: z.enum(['url', 'upload', 'winget']).default('url'),
+  source_url: z.string().trim().optional().default(''),
+  package_id: z.string().trim().regex(wingetIdRegex, 'ID de pacote Winget inválido').optional().nullable(),
   args: optStr,
   machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
-});
+}).refine(
+  (d) => (d.source_type === 'winget' ? Boolean(d.package_id) : Boolean(d.source_url)),
+  { message: 'Informe o package_id (Winget) ou a source_url do instalador' }
+);
 export const GroupCreateSchema = z.object({
   name: z.string().trim().min(1),
   description: optStr,
@@ -183,6 +189,16 @@ export const PatchJobCreateSchema = z.object({
   name: z.string().trim().min(1),
   machine_ids: idList.min(1),
   kb_numbers: z.array(z.string().min(1)).min(1).max(100),
+});
+export const ThirdPartyScanSchema = z.object({
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+});
+export const ThirdPartyUpgradeSchema = z.object({
+  name: z.string().trim().min(1).optional(),
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+  package_ids: z.array(
+    z.string().trim().refine((v) => v === '*' || wingetIdRegex.test(v), 'ID de pacote Winget inválido')
+  ).min(1).max(100),
 });
 export const RdpStartSchema = z.object({
   mode: optStr,

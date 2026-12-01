@@ -22,6 +22,7 @@ import {
   scheduleOfflineAlert,
   cancelOfflineAlert,
   sendResilienceAlert,
+  flushQueuedCommands,
   setAiWorker,
   insertAudit,
   n,
@@ -494,6 +495,11 @@ async function main() {
     await cache.setex(`machine:online:${machineId}`, 120, 'online');
     cancelOfflineAlert(machineId);
 
+    // Descarregar comandos represados na fila offline (deploy, patches, scripts, winget)
+    setTimeout(() => {
+      flushQueuedCommands(machineId, socket, app.log).catch(() => {});
+    }, 2000);
+
     let lastSeen = Date.now();
     socket.on('message', async (raw: Buffer) => {
       lastSeen = Date.now();
@@ -595,6 +601,46 @@ async function main() {
             );
             if (status === 'success') {
               await db.execute('DELETE FROM patch_inventory WHERE machine_id=? AND kb_number=?', [machineId, kb_number]);
+            }
+            break;
+          }
+          case 'third_party_patch_inventory': {
+            const apps = Array.isArray(msg.payload?.apps) ? msg.payload.apps : [];
+            await db.execute('DELETE FROM third_party_patches WHERE machine_id=?', [machineId]);
+            for (const item of apps) {
+              if (!item?.package_id) continue;
+              await db.execute(
+                `INSERT INTO third_party_patches (id,machine_id,package_id,name,installed_version,available_version,source)
+                 VALUES (?,?,?,?,?,?,?)
+                 ON DUPLICATE KEY UPDATE name=VALUES(name),installed_version=VALUES(installed_version),available_version=VALUES(available_version),detected_at=NOW()`,
+                [
+                  randomUUID(),
+                  machineId,
+                  String(item.package_id).slice(0, 150),
+                  String(item.name || item.package_id).slice(0, 255),
+                  item.installed_version ? String(item.installed_version).slice(0, 100) : null,
+                  item.available_version ? String(item.available_version).slice(0, 100) : null,
+                  item.source ? String(item.source).slice(0, 40) : 'winget',
+                ]
+              );
+            }
+            app.log.info(`[WINGET_INV] ${machineId} — ${apps.length} app(s) de terceiros com atualização disponível`);
+            break;
+          }
+          case 'third_party_patch_result': {
+            const { job_id, package_id, status, output, exit_code } = msg.payload ?? {};
+            if (job_id && package_id) {
+              await db.execute(
+                `UPDATE third_party_patch_results SET status=?,output=?,exit_code=?,updated_at=NOW() WHERE job_id=? AND machine_id=? AND package_id=?`,
+                [status ?? 'error', output ?? '', exit_code ?? 0, job_id, machineId, package_id]
+              );
+              if (status === 'success') {
+                if (package_id === '*') {
+                  await db.execute('DELETE FROM third_party_patches WHERE machine_id=?', [machineId]);
+                } else {
+                  await db.execute('DELETE FROM third_party_patches WHERE machine_id=? AND package_id=?', [machineId, package_id]);
+                }
+              }
             }
             break;
           }

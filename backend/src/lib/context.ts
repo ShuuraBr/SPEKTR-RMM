@@ -7,7 +7,7 @@ import { sendMail } from './mailer';
 import { signCommand, verifyCommand } from './hmac';
 import jwt from 'jsonwebtoken';
 import { TOTP, Secret } from 'otpauth';
-import { randomBytes, randomInt, createHash } from 'crypto';
+import { randomBytes, randomInt, randomUUID, createHash } from 'crypto';
 import { join } from 'path';
 
 export { getDB } from './database';
@@ -23,7 +23,7 @@ export const n = (v: any): any => (v === undefined || v === '' ? null : v);
 export const JWT_SECRET = process.env.JWT_SECRET ?? 'spektr-dev-secret-key-change-in-production';
 export const JWT_EXPIRY = process.env.JWT_EXPIRY ?? '24h';
 
-export const CODE_AGENT_VERSION = '2.50.50';
+export const CODE_AGENT_VERSION = '2.50.51';
 export const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -88,6 +88,99 @@ export function agentRequest(machineId: string, msgType: string, payload: any = 
     const signed = signCommand(msgType, { ...payload, request_id: requestId });
     socket.send(JSON.stringify(signed));
   });
+}
+
+// ── Persistent Offline Command Queue ──────────────────────────
+export interface DispatchResult {
+  delivered: boolean;
+  queued: boolean;
+  queue_id?: string;
+}
+
+/**
+ * Envia comando imediatamente se o agente estiver conectado via WebSocket.
+ * Caso contrário, persiste na tabela `agent_command_queue` para entrega automática
+ * com assinatura HMAC fresca assim que o agente reconectar.
+ */
+export async function dispatchOrQueueCommand(
+  machineId: string,
+  clientId: string | null,
+  commandType: string,
+  payload: Record<string, any>,
+  ttlHours = 168
+): Promise<DispatchResult> {
+  const socket = agentSockets.get(machineId);
+  if (socket && socket.readyState === socket.OPEN) {
+    try {
+      const signed = signCommand(commandType, payload);
+      socket.send(JSON.stringify(signed));
+      return { delivered: true, queued: false };
+    } catch {
+      // Fallback silencioso para fila persistente caso o socket tenha caído no instante do envio
+    }
+  }
+  const queueId = randomUUID();
+  await db.execute(
+    `INSERT INTO agent_command_queue (id, machine_id, client_id, command_type, payload, status, expires_at)
+     VALUES (?, ?, ?, ?, ?, 'queued', DATE_ADD(NOW(), INTERVAL ? HOUR))`,
+    [queueId, machineId, clientId, commandType, JSON.stringify(payload), ttlHours]
+  );
+  return { delivered: false, queued: true, queue_id: queueId };
+}
+
+/**
+ * Descarrega comandos enfileirados (FIFO) para uma máquina recém-conectada,
+ * gerando assinatura HMAC com timestamp atual para evitar rejeição por anti-replay.
+ */
+export async function flushQueuedCommands(machineId: string, socket: any, log?: any): Promise<number> {
+  if (!socket || socket.readyState !== socket.OPEN) return 0;
+  try {
+    await db.execute(
+      `UPDATE agent_command_queue SET status='expired' WHERE machine_id=? AND status='queued' AND expires_at <= NOW()`,
+      [machineId]
+    ).catch(() => {});
+
+    const [rows] = await db.execute(
+      `SELECT id, command_type, payload, attempts, max_attempts
+       FROM agent_command_queue
+       WHERE machine_id=? AND status='queued' AND expires_at > NOW()
+       ORDER BY created_at ASC
+       LIMIT 50`,
+      [machineId]
+    ) as any;
+
+    if (!rows?.length) return 0;
+
+    let sent = 0;
+    for (const row of rows) {
+      if (socket.readyState !== socket.OPEN) break;
+      try {
+        const parsedPayload = typeof row.payload === 'string' ? JSON.parse(row.payload) : row.payload;
+        const signed = signCommand(row.command_type, parsedPayload);
+        socket.send(JSON.stringify(signed));
+        await db.execute(
+          `UPDATE agent_command_queue SET status='dispatched', attempts=attempts+1, dispatched_at=NOW() WHERE id=?`,
+          [row.id]
+        );
+        sent++;
+      } catch (err: any) {
+        const nextAttempts = Number(row.attempts ?? 0) + 1;
+        const nextStatus = nextAttempts >= Number(row.max_attempts ?? 3) ? 'failed' : 'queued';
+        await db.execute(
+          `UPDATE agent_command_queue SET status=?, attempts=? WHERE id=?`,
+          [nextStatus, nextAttempts, row.id]
+        ).catch(() => {});
+        log?.warn(`[QUEUE] Falha ao entregar comando ${row.id} (${row.command_type}) para ${machineId}: ${err?.message || err}`);
+      }
+    }
+    if (sent > 0) {
+      log?.info(`[QUEUE] ${machineId} recebeu ${sent} comando(s) represado(s) da fila offline`);
+    }
+    return sent;
+  } catch (err: any) {
+    log?.warn(`[QUEUE] Erro ao consultar fila offline de ${machineId}: ${err?.message || err}`);
+    return 0;
+  }
 }
 
 // ── JWT Helpers ───────────────────────────────────────────────

@@ -1,14 +1,19 @@
 // backend/src/routes/deploy.routes.ts
-// Spektr RMM — Software Deployment Jobs
+// Spektr RMM — Software Deployment Jobs (URL / Upload / Winget App Store 1-Clique)
 import { FastifyPluginAsync } from 'fastify';
 import { randomUUID } from 'crypto';
-import { db, requireAuth, validate, DeploySchema, agentSockets, signCommand } from '../lib/context';
+import { db, requireAuth, validate, DeploySchema, dispatchOrQueueCommand } from '../lib/context';
+import { WINGET_APP_CATALOG } from '../lib/app-catalog';
 
 export const deployRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/api/deploy/catalog', { preHandler: requireAuth }, async () => {
+    return WINGET_APP_CATALOG;
+  });
+
   app.post('/api/deploy', { preHandler: requireAuth }, async (req: any, reply) => {
     const v = validate(DeploySchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
-    const { name, source_type, source_url, args, machine_ids } = v.data;
+    const { name, source_type, source_url, package_id, args, machine_ids } = v.data;
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     if (cid && machine_ids.length) {
       const [owned] = await db.query(
@@ -22,19 +27,27 @@ export const deployRoutes: FastifyPluginAsync = async (app) => {
       }
     }
     const jobId = randomUUID();
+    const resolvedSourceUrl = source_type === 'winget' ? `winget://${package_id}` : source_url;
     await db.execute(
       `INSERT INTO deploy_jobs (id,client_id,name,source_type,source_url,args,created_by) VALUES (?,?,?,?,?,?,?)`,
-      [jobId, req.user.client_id ?? null, name, source_type, source_url, args ?? '', req.user.id]
+      [jobId, req.user.client_id ?? null, name, source_type, resolvedSourceUrl, args ?? '', req.user.id]
     );
+    let deliveredCount = 0;
+    let queuedCount = 0;
     for (const machineId of machine_ids) {
       await db.execute(`INSERT INTO deploy_targets (job_id,machine_id,status) VALUES (?,?,'pending')`, [jobId, machineId]);
-      const socket = agentSockets.get(machineId);
-      if (socket) {
-        const signed = signCommand('deploy', { job_id: jobId, name, source_url, args: args ?? '' });
-        socket.send(JSON.stringify(signed));
-      }
+      const res = await dispatchOrQueueCommand(machineId, cid, 'deploy', {
+        job_id: jobId,
+        name,
+        source_type,
+        source_url: resolvedSourceUrl,
+        package_id: package_id ?? '',
+        args: args ?? '',
+      });
+      if (res.delivered) deliveredCount++;
+      else if (res.queued) queuedCount++;
     }
-    return { job_id: jobId };
+    return { job_id: jobId, delivered_count: deliveredCount, queued_count: queuedCount };
   });
 
   app.get('/api/deploy', { preHandler: requireAuth }, async (req: any) => {

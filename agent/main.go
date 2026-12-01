@@ -37,7 +37,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.50"
+	AgentVersion     = "2.50.51"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -196,6 +196,7 @@ func isPrivilegedCommand(t string) bool {
 	switch t {
 	case "block_usb", "unblock_usb", "remote_command", "remote_shell_request",
 		"remote_shell_end", "deploy", "run_script", "install_patches",
+		"winget_upgrade", "scan_third_party_patches",
 		"kill_process", "restart_service", "reboot_machine", "set_resilience_rules", "apply_policy":
 		return true
 	default:
@@ -299,13 +300,32 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			a.endRemoteSession(p.SessionID)
 		case "deploy":
 			var p struct {
-				JobID     string `json:"job_id"`
-				Name      string `json:"name"`
-				SourceURL string `json:"source_url"`
-				Args      string `json:"args"`
+				JobID      string `json:"job_id"`
+				Name       string `json:"name"`
+				SourceType string `json:"source_type"`
+				SourceURL  string `json:"source_url"`
+				PackageID  string `json:"package_id"`
+				Args       string `json:"args"`
 			}
 			json.Unmarshal(cmd["payload"], &p)
-			go a.handleDeploy(p.JobID, p.Name, p.SourceURL, p.Args)
+			if p.SourceType == "winget" || p.PackageID != "" || strings.HasPrefix(p.SourceURL, "winget://") {
+				pkgID := p.PackageID
+				if pkgID == "" && strings.HasPrefix(p.SourceURL, "winget://") {
+					pkgID = strings.TrimPrefix(p.SourceURL, "winget://")
+				}
+				go a.handleWingetDeploy(p.JobID, p.Name, pkgID, p.Args)
+			} else {
+				go a.handleDeploy(p.JobID, p.Name, p.SourceURL, p.Args)
+			}
+		case "winget_upgrade":
+			var p struct {
+				JobID      string   `json:"job_id"`
+				PackageIDs []string `json:"package_ids"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleWingetUpgrade(p.JobID, p.PackageIDs)
+		case "scan_third_party_patches":
+			go a.scanThirdPartyPatches()
 		case "run_script":
 			var p struct {
 				ExecID      string `json:"exec_id"`
