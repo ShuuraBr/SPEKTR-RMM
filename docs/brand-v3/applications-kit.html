@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SPEKTR RMM — Kit de Aplicações B2B & Papelaria</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --obs-950:#050810; --obs-900:#0A0F1E; --obs-800:#111932; --amber:#EF9F27; --blue:#185FA5; --ice:#F0F6FF; --muted:#8B9BB4;
+    --border:rgba(240,246,255,0.1);
+    --spec:linear-gradient(90deg,#534AB7 0%,#185FA5 22%,#378ADD 44%,#EF9F27 66%,#1D9E75 84%,#5DCAA5 100%);
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{background:var(--obs-950);color:var(--ice);font-family:'Inter',sans-serif;padding:40px 28px 100px;line-height:1.5;}
+  .wrap{max-width:1160px;margin:0 auto;display:grid;gap:52px;}
+  .head{border-bottom:1px solid var(--border);padding-bottom:22px;display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:16px;}
+  .eyebrow{font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:2px;color:var(--amber);text-transform:uppercase;margin-bottom:8px;}
+  h1{font-family:'Space Grotesk',sans-serif;font-size:36px;letter-spacing:-0.02em;}
+  h2{font-family:'Space Grotesk',sans-serif;font-size:20px;margin-bottom:16px;display:flex;align-items:center;gap:10px;}
+  h2 span{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--amber);letter-spacing:1.5px;}
+
+  /* Business cards */
+  .bc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:24px;}
+  .bc{aspect-ratio:1.75/1;border-radius:14px;padding:28px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 24px 60px rgba(0,0,0,0.45);}
+  .bc-front{background:radial-gradient(circle at 85% 20%,rgba(239,159,39,0.14),transparent 45%),#0A0F1E;border:1px solid rgba(240,246,255,0.14);}
+  .bc-front::after{content:"";position:absolute;bottom:0;left:0;right:0;height:4px;background:var(--spec);}
+  .bc-back{background:#F8FAFF;color:#0A0F1E;border:1px solid #DCE5F5;}
+  .bc-back::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:var(--amber);}
+
+  /* Email signature box */
+  .sig-panel{background:var(--obs-900);border:1px solid var(--border);border-radius:16px;padding:28px;display:grid;gap:20px;}
+  .sig-preview{background:#FFFFFF;color:#0A0F1E;padding:28px;border-radius:12px;}
+  .btn{background:var(--amber);color:#050810;border:none;padding:10px 18px;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;cursor:pointer;justify-self:start;}
+  .btn:hover{filter:brightness(1.08);}
+
+  /* Social / LinkedIn Banner */
+  .linkedin-card{
+    background:radial-gradient(circle at 82% 45%, rgba(239,159,39,0.16), transparent 42%), radial-gradient(circle at 18% 90%, rgba(24,95,165,0.22), transparent 48%), #0A0F1E;
+    border:1px solid rgba(240,246,255,0.14);border-radius:16px;padding:44px 48px;position:relative;overflow:hidden;
+    display:grid;grid-template-columns:1.2fr 0.8fr;gap:32px;align-items:center;min-height:300px;
+  }
+  .linkedin-card::before{content:"";position:absolute;top:0;left:0;right:0;height:4px;background:var(--spec);}
+  .lk-stat{background:rgba(5,8,16,0.75);border:1px solid rgba(240,246,255,0.1);border-radius:12px;padding:18px;font-family:'JetBrains Mono',monospace;}
+
+  /* Letterhead A4 preview */
+  .a4{background:#FFFFFF;color:#0A0F1E;border-radius:12px;overflow:hidden;max-width:740px;box-shadow:0 24px 60px rgba(0,0,0,0.4);}
+  .a4-top{background:#0A0F1E;color:#F0F6FF;padding:26px 36px;display:flex;justify-content:space-between;align-items:center;}
+  .a4-spec{height:4px;background:var(--spec);}
+  .a4-body{padding:36px;font-size:13.5px;color:#334155;display:grid;gap:14px;}
+  .a4-foot{border-top:1px solid #E2E8F0;padding:14px 36px;font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#64748B;display:flex;justify-content:space-between;}
+
+  .toast{position:fixed;bottom:24px;right:24px;background:var(--amber);color:#050810;padding:10px 16px;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:700;opacity:0;transition:0.2s;}
+  .toast.show{opacity:1;}
+  @media(max-width:800px){.linkedin-card{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <div>
+      <div class="eyebrow">SPEKTR RMM · BRAND APPLICATIONS KIT v3.0</div>
+      <h1>Aplicações Práticas B2B</h1>
+    </div>
+    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--muted);">Cartão · Assinatura HTML · LinkedIn · Proposta A4</span>
+  </div>
+
+  <!-- 1. CARTAO DE VISITA -->
+  <section>
+    <h2><span>01</span> Cartão de Visita Executivo (90 × 50 mm · Obsidian + Foil Âmbar)</h2>
+    <div class="bc-grid">
+      <div class="bc bc-front">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div style="width:42px;height:42px;border-radius:10px;background:#050810;border:1px solid #1E2942;display:grid;place-items:center;position:relative;">
+              <div style="position:absolute;left:4px;top:9px;bottom:9px;width:2.5px;border-radius:2px;background:linear-gradient(180deg,#534AB7,#185FA5,#378ADD,#EF9F27,#1D9E75,#5DCAA5);"></div>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M13.5 2L6 13.5h5.5L9.5 22 18 10h-5.5L13.5 2Z" fill="#EF9F27"/></svg>
+            </div>
+            <div>
+              <div style="font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:22px;letter-spacing:4px;">SPEKTR</div>
+              <div style="font-family:'JetBrains Mono',monospace;font-size:9px;letter-spacing:2px;color:#EF9F27;">RMM PLATFORM</div>
+            </div>
+          </div>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:10px;color:#5E6E8A;">v3.0</span>
+        </div>
+        <div>
+          <div style="font-family:'Space Grotesk',sans-serif;font-size:15px;font-weight:600;letter-spacing:0.5px;">Full Spectrum Control.</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#8B9BB4;margin-top:4px;">spektr.objetivaatacadista.com.br</div>
+        </div>
+      </div>
+
+      <div class="bc bc-back">
+        <div>
+          <div style="font-family:'Space Grotesk',sans-serif;font-size:21px;font-weight:700;color:#0A0F1E;">Breno Vilela</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#185FA5;letter-spacing:1px;text-transform:uppercase;margin-top:2px;">Diretor de Tecnologia &amp; Produto</div>
+        </div>
+        <div style="display:grid;gap:5px;font-size:12.5px;color:#334155;font-family:'JetBrains Mono',monospace;">
+          <div><span style="color:#C97D12;">MAIL</span> &nbsp;breno@spektr.io</div>
+          <div><span style="color:#C97D12;">WEB </span> &nbsp;spektr.io · B2B Enterprise RMM</div>
+          <div><span style="color:#C97D12;">TECH</span> &nbsp;AI Predictive Telemetry · LGPD Ready</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2. ASSINATURA DE EMAIL -->
+  <section>
+    <h2><span>02</span> Assinatura de E-mail Corporativa (Gmail / Outlook / Apple Mail)</h2>
+    <div class="sig-panel">
+      <div class="sig-preview" id="emailSigContainer">
+        <table cellpadding="0" cellspacing="0" border="0" style="font-family:'Inter',Arial,sans-serif;max-width:520px;border-collapse:collapse;">
+          <tr><td colspan="2" style="height:3px;background:linear-gradient(90deg,#534AB7,#185FA5,#378ADD,#EF9F27,#1D9E75,#5DCAA5);"></td></tr>
+          <tr>
+            <td style="padding:16px 18px 16px 0;border-right:2px solid #EF9F27;vertical-align:middle;width:96px;text-align:center;">
+              <div style="display:inline-block;background:#0A0F1E;color:#EF9F27;font-weight:800;font-size:13px;letter-spacing:2.5px;padding:10px 12px;border-radius:8px;">SPEKTR</div>
+              <div style="font-size:9px;font-weight:700;color:#185FA5;letter-spacing:1.8px;margin-top:5px;">RMM · AI</div>
+            </td>
+            <td style="padding:16px 0 16px 18px;vertical-align:middle;">
+              <div style="font-size:15px;font-weight:700;color:#0A0F1E;margin:0;">Breno Vilela</div>
+              <div style="font-size:12px;font-weight:600;color:#185FA5;margin:2px 0 8px;">Diretor de Tecnologia · Spektr RMM</div>
+              <div style="font-size:11.5px;color:#475569;line-height:1.5;">
+                ✉ breno@spektr.io &nbsp;·&nbsp; 🌐 spektr.io<br/>
+                <span style="color:#94A3B8;font-size:10.5px;">Full Spectrum Control — Monitoramento Preditivo &amp; Soberania de Dados</span>
+              </div>
+            </td>
+          </tr>
+        </table>
+      </div>
+      <button class="btn" onclick="copyEmailHtml()">Copiar HTML da Assinatura (Pronto p/ Gmail &amp; Outlook)</button>
+    </div>
+  </section>
+
+  <!-- 3. LINKEDIN / BANNER B2B -->
+  <section>
+    <h2><span>03</span> Template LinkedIn / Social B2B (1200 × 627)</h2>
+    <div class="linkedin-card">
+      <div>
+        <div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:#EF9F27;letter-spacing:2.5px;margin-bottom:14px;">ENTERPRISE RMM · PREDICTIVE AI</div>
+        <div style="font-family:'Space Grotesk',sans-serif;font-size:36px;font-weight:700;line-height:1.08;letter-spacing:-0.02em;margin-bottom:14px;">Antecipe falhas antes do primeiro chamado.</div>
+        <p style="font-size:14.5px;color:#94A3B8;max-width:460px;">Telemetria em tempo real, automação remota segura e conformidade LGPD em uma plataforma construída para operações críticas B2B.</p>
+      </div>
+      <div style="display:grid;gap:12px;">
+        <div class="lk-stat"><div style="font-size:10px;color:#64748B;">UPTIME MONITORADO</div><div style="font-size:26px;font-weight:700;color:#5DCAA5;">99.98%</div></div>
+        <div class="lk-stat"><div style="font-size:10px;color:#64748B;">DETECÇÃO PREDITIVA</div><div style="font-size:26px;font-weight:700;color:#EF9F27;">-74% MTTR</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4. PAPEL TIMBRADO A4 / PROPOSTA -->
+  <section>
+    <h2><span>04</span> Papel Timbrado A4 / Cabeçalho de Proposta Comercial B2B</h2>
+    <div class="a4">
+      <div class="a4-top">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div style="width:34px;height:34px;border-radius:8px;background:#050810;border:1px solid #1E2942;display:grid;place-items:center;"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M13.5 2L6 13.5h5.5L9.5 22 18 10h-5.5L13.5 2Z" fill="#EF9F27"/></svg></div>
+          <div><div style="font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:4px;font-size:18px;">SPEKTR</div><div style="font-family:'JetBrains Mono',monospace;font-size:9px;color:#EF9F27;letter-spacing:2px;">FULL SPECTRUM CONTROL</div></div>
+        </div>
+        <div style="text-align:right;font-family:'JetBrains Mono',monospace;font-size:10.5px;color:#8B9BB4;">PROPOSTA TÉCNICA B2B<br/><strong style="color:#F0F6FF;">REF: SPK-2026-001</strong></div>
+      </div>
+      <div class="a4-spec"></div>
+      <div class="a4-body">
+        <h3 style="font-family:'Space Grotesk',sans-serif;font-size:20px;color:#0A0F1E;">Implantação Spektr RMM — Monitoramento Preditivo &amp; Governança de Endpoints</h3>
+        <p>Este documento apresenta a arquitetura de monitoramento contínuo, gestão automatizada de patches, acesso remoto auditado e conformidade LGPD para o parque tecnológico corporativo.</p>
+        <div style="background:#F8FAFF;border-left:3px solid #EF9F27;padding:14px 16px;font-size:12.5px;color:#0A0F1E;"><strong>Diferencial de Soberania:</strong> Telemetria criptografada TLS 1.3 com retenção controlada e trilha de auditoria imutável (SHA-256).</div>
+      </div>
+      <div class="a4-foot"><span>SPEKTR RMM PLATFORM · CONFIDENCIAL</span><span>Página 01 de 06</span></div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast">HTML copiado!</div>
+<script>
+  function copyEmailHtml(){
+    const html = document.getElementById('emailSigContainer').innerHTML.trim();
+    navigator.clipboard?.writeText(html);
+    const t = document.getElementById('toast');
+    t.classList.add('show');
+    setTimeout(()=>t.classList.remove('show'), 1800);
+  }
+</script>
+</body>
+</html>

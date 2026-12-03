@@ -8,8 +8,9 @@
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-sans);
-  --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-display: var(--font-display);
+  --font-mono: var(--font-mono);
+  --font-heading: var(--font-display);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -286,4 +287,49 @@ html.light .hover\:bg-gray-700:hover,
 html.light .hover\:bg-white\/5:hover,
 html.light .hover\:bg-white\/10:hover {
   background-color: #F1F5F9 !important;
+}
+
+/* ── Spektr RMM Brand Identity System v3.0 (Obsidian + Signature Amber + 6-Band Spectrum) ── */
+:root {
+  --spektr-obsidian-950: #050810;
+  --spektr-obsidian-900: #0A0F1E;
+  --spektr-obsidian-800: #11182E;
+  --spektr-amber-500: #EF9F27;
+  --spektr-amber-400: #F7BA52;
+  --spektr-amber-600: #C97D12;
+  --spektr-blue-600: #185FA5;
+  --spektr-blue-400: #378ADD;
+  --spektr-violet-500: #534AB7;
+  --spektr-teal-600: #1D9E75;
+  --spektr-teal-400: #5DCAA5;
+  --spektr-ice-50: #F0F6FF;
+  --spektr-spectrum: linear-gradient(
+    90deg,
+    #534AB7 0%,
+    #185FA5 22%,
+    #378ADD 44%,
+    #EF9F27 66%,
+    #1D9E75 84%,
+    #5DCAA5 100%
+  );
+}
+
+.spektr-spectrum-bar {
+  background: var(--spektr-spectrum) !important;
+}
+
+.font-display {
+  font-family: var(--font-display), 'Space Grotesk', system-ui, sans-serif;
+}
+
+/* Preserva a cápsula escura do emblema Spektr e a pílula Âmbar RMM mesmo em Light Mode */
+html.light .spektr-mark {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html.light .spektr-pill-rmm {
+  background-color: #EF9F27 !important;
+  color: #050810 !important;
+  border-color: transparent !important;
 }

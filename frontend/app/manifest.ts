@@ -4,11 +4,11 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: 'Spektr RMM',
     short_name: 'Spektr',
-    description: 'Remote Monitoring & Management',
+    description: 'Full Spectrum Control — Remote Monitoring & Management',
     start_url: '/',
     display: 'standalone',
-    background_color: '#030712',
-    theme_color: '#030712',
+    background_color: '#0A0F1E',
+    theme_color: '#0A0F1E',
     orientation: 'portrait-primary',
     icons: [
       { src: '/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },

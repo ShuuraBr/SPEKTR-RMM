@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { authFetch, getApiBase } from '@/lib/auth';
 import PlanModal from './PlanModal';
+import { SpektrLogo, SpektrMark } from './SpektrLogo';
 import {
   Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code,
   BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText,
@@ -167,16 +168,9 @@ export default function Sidebar() {
   return (
     <>
       {/* Mobile top bar */}
-      <div className="md:hidden fixed top-0 inset-x-0 z-40 h-14 bg-gray-900 border-b border-gray-800 flex items-center justify-between px-4">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
-            <Zap size={15} className="text-amber-400 fill-amber-400/20" />
-          </div>
-          <span className="text-lg font-black tracking-wider text-white">SPEKTR</span>
-          <span className="text-[9px] font-bold tracking-widest uppercase px-1.5 py-0.5 rounded border border-amber-500/40 text-amber-400 bg-amber-500/10">
-            RMM
-          </span>
-        </div>
+      <div className="md:hidden fixed top-0 inset-x-0 z-40 h-14 bg-[#0A0F1E] border-b border-gray-800 flex items-center justify-between px-4">
+        <div className="spektr-spectrum-bar absolute top-0 inset-x-0 h-[2px]" />
+        <SpektrLogo variant="mobile" />
         <button onClick={() => setMobileOpen(true)} aria-label="Abrir menu"
           className="p-2 -mr-2 text-gray-300 hover:text-white">
           <Menu size={22}/>
@@ -187,27 +181,18 @@ export default function Sidebar() {
         <div className="md:hidden fixed inset-0 z-40 bg-black/60" onClick={() => setMobileOpen(false)}/>
       )}
 
-      <aside className={`${collapsed ? 'w-16' : 'w-64 md:w-56'} bg-gray-900 border-r border-gray-800 flex-col
-        fixed md:static inset-y-0 left-0 z-50 flex transition-all duration-200
+      <aside className={`${collapsed ? 'w-16' : 'w-64 md:w-56'} bg-[#0A0F1E] border-r border-gray-800/90 flex-col
+        fixed md:static inset-y-0 left-0 z-50 flex transition-all duration-200 relative
         ${!mobileOpen ? 'max-md:hidden' : ''}`}>
+      <div className="spektr-spectrum-bar h-[2px] w-full shrink-0" />
 
-      {/* Logo — Padronizado com Raio em Âmbar */}
-      <div className={`p-4 border-b border-gray-800 flex items-center ${collapsed ? 'justify-center' : 'justify-between'}`}>
+      {/* Logo — Identidade Visual Spektr RMM v3.0 */}
+      <div className={`p-4 border-b border-gray-800/90 flex items-center ${collapsed ? 'justify-center' : 'justify-between'}`}>
         {!collapsed ? (
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center shrink-0">
-              <Zap size={18} className="text-amber-400 fill-amber-400/20" />
-            </div>
-            <div className="flex items-center gap-1.5">
-              <span className="text-xl font-black tracking-wider text-white">SPEKTR</span>
-              <span className="text-[10px] font-bold tracking-widest uppercase px-1.5 py-0.5 rounded-md border border-amber-500/40 text-amber-400 bg-amber-500/10">
-                RMM
-              </span>
-            </div>
-          </div>
+          <SpektrLogo variant="sidebar" />
         ) : (
-          <div className="w-9 h-9 rounded-lg bg-amber-500/20 border border-amber-500/40 flex items-center justify-center" title="Spektr RMM Platform">
-            <Zap size={20} className="text-amber-400 fill-amber-400/20" />
+          <div title="Spektr RMM — Full Spectrum Control">
+            <SpektrMark size={34} />
           </div>
         )}
         <div className="flex items-center gap-1">

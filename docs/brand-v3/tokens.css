@@ -1,0 +1,20 @@
+:root {
+  --spektr-obsidian-950: #050810;
+  --spektr-obsidian-900: #0A0F1E;
+  --spektr-obsidian-800: #11182E;
+  --spektr-amber-500: #EF9F27;
+  --spektr-amber-400: #F7BA52;
+  --spektr-amber-600: #C97D12;
+  --spektr-blue-600: #185FA5;
+  --spektr-blue-400: #378ADD;
+  --spektr-violet-500: #534AB7;
+  --spektr-teal-600: #1D9E75;
+  --spektr-teal-400: #5DCAA5;
+  --spektr-ice-50: #F0F6FF;
+  --spektr-slate-400: #8B9BB4;
+  --spektr-slate-500: #5E6E8A;
+  --spektr-spectrum: linear-gradient(90deg, #534AB7 0%, #185FA5 22%, #378ADD 44%, #EF9F27 66%, #1D9E75 84%, #5DCAA5 100%);
+  --spektr-font-display: 'Space Grotesk', system-ui, sans-serif;
+  --spektr-font-sans: 'Inter', system-ui, sans-serif;
+  --spektr-font-mono: 'JetBrains Mono', ui-monospace, monospace;
+}

@@ -2,8 +2,9 @@
 import { useState, useEffect, useRef } from 'react';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Zap } from 'lucide-react';
+import { Eye, EyeOff } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
+import { SpektrLogo } from '@/components/SpektrLogo';
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
@@ -163,20 +164,21 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gray-950 flex items-center justify-center p-4">
+    <div className="min-h-screen bg-[#050810] flex items-center justify-center p-4 relative overflow-hidden">
+      <div className="spektr-spectrum-bar fixed top-0 inset-x-0 h-[3px] z-30" />
       {TURNSTILE_SITE_KEY && (
         <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer onLoad={renderTurnstile}/>
       )}
-      <div className="w-full max-w-sm">
+      <div className="w-full max-w-sm relative z-10">
         {/* Language switcher */}
         <div className="flex justify-end mb-4">
-          <div className="inline-flex items-center gap-0.5 bg-gray-900 border border-gray-800 p-1 rounded-lg">
+          <div className="inline-flex items-center gap-0.5 bg-[#0A0F1E] border border-gray-800 p-1 rounded-lg">
             {(['pt', 'en', 'es'] as Language[]).map(l => (
               <button
                 key={l}
                 onClick={() => setLocale(l)}
                 className={`px-2 py-0.5 text-xs rounded font-medium transition-colors ${
-                  locale === l ? 'bg-amber-500 text-black font-bold' : 'text-gray-400 hover:text-white'
+                  locale === l ? 'bg-[#EF9F27] text-[#050810] font-bold' : 'text-gray-400 hover:text-white'
                 }`}
               >
                 {l === 'pt' ? '🇧🇷 PT' : l === 'en' ? '🇺🇸 EN' : '🇪🇸 ES'}
@@ -185,14 +187,11 @@ export default function LoginPage() {
           </div>
         </div>
 
-        <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 bg-amber-500/20 border border-amber-500/30 rounded-2xl mb-4">
-            <Zap size={28} className="text-amber-400 fill-amber-400/20"/>
-          </div>
-          <h1 className="text-2xl font-bold tracking-widest text-amber-400">SPEKTR</h1>
-          <p className="text-gray-500 text-sm mt-1">{t('login.title', 'Remote Monitoring & Management')}</p>
+        <div className="mb-8">
+          <SpektrLogo variant="hero" subtitle={t('login.title', 'Full Spectrum Control')} />
         </div>
-        <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 shadow-xl">
+        <div className="bg-[#0A0F1E] border border-gray-800/90 rounded-2xl p-6 shadow-2xl overflow-hidden relative">
+          <div className="spektr-spectrum-bar absolute top-0 inset-x-0 h-[2px]" />
           {needsConsent ? (
             <>
               <h2 className="text-white font-semibold text-lg mb-1">Termos de Serviço e Privacidade</h2>

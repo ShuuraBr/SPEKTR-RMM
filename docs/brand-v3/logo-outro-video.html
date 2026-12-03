@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>SPEKTR RMM — Vinheta Logo Outro (1920×1080)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #050810; color: #F0F6FF;
+    font-family: 'Space Grotesk', system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+
+  .stage {
+    position: relative;
+    width: 1920px; height: 1080px;
+    background:
+      radial-gradient(ellipse 68% 55% at 50% 46%, rgba(24, 95, 165, 0.14) 0%, rgba(10, 15, 30, 0.45) 55%, #050810 100%);
+    overflow: hidden;
+    transform-origin: center center;
+  }
+
+  /* Subtle precision grid */
+  .grid-layer {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(240,246,255,0.032) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(240,246,255,0.032) 1px, transparent 1px);
+    background-size: 80px 80px;
+    mask-image: radial-gradient(circle 680px at 50% 48%, rgba(0,0,0,0.95) 0%, transparent 100%);
+  }
+
+  /* Top 5px spectrum ribbon */
+  .top-ribbon {
+    position: absolute; top: 0; left: 0; height: 5px; width: 100%;
+    background: linear-gradient(90deg, #534AB7 0%, #185FA5 22%, #378ADD 44%, #EF9F27 66%, #1D9E75 84%, #5DCAA5 100%);
+    transform-origin: left center;
+    transform: scaleX(0);
+  }
+
+  /* Ambient amber bloom behind emblem */
+  .amber-bloom {
+    position: absolute; left: 50%; top: 38%;
+    width: 620px; height: 620px;
+    transform: translate(-50%, -50%) scale(0.5);
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(239,159,39,0.28) 0%, rgba(24,95,165,0.10) 42%, transparent 72%);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Expanding pulse rings */
+  .ring {
+    position: absolute; left: 50%; top: 38%;
+    width: 220px; height: 220px;
+    transform: translate(-50%, -50%) scale(0.8);
+    border-radius: 50%;
+    border: 1.5px solid rgba(239, 159, 39, 0.55);
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* Center composition */
+  .center-stack {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    padding-bottom: 36px;
+  }
+
+  /* Emblem wrapper */
+  .emblem-wrap {
+    position: relative;
+    width: 220px; height: 220px;
+    margin-bottom: 46px;
+  }
+
+  /* Shimmer overlay across emblem */
+  .shimmer-mask {
+    position: absolute; inset: 0; border-radius: 50px; overflow: hidden; pointer-events: none;
+  }
+  .shimmer-bar {
+    position: absolute; top: -40%; bottom: -40%; width: 90px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,0.52), transparent);
+    transform: translateX(-260px) rotate(24deg);
+    opacity: 0;
+  }
+
+  /* Wordmark S P E K T R */
+  .wordmark {
+    display: flex; gap: 22px; align-items: center; justify-content: center;
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 92px; font-weight: 700; line-height: 1;
+    color: #F0F6FF;
+    margin-bottom: 22px;
+  }
+  .wordmark .ch {
+    display: inline-block;
+    opacity: 0;
+    transform: translateY(28px);
+    filter: blur(8px);
+  }
+
+  /* Tagline row */
+  .tagline-row {
+    display: flex; align-items: center; gap: 20px;
+    opacity: 0; transform: translateY(18px);
+  }
+  .pill-rmm {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 18px; font-weight: 700; letter-spacing: 4px;
+    color: #050810; background: #EF9F27;
+    padding: 6px 16px; border-radius: 8px;
+  }
+  .tagline-text {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 24px; font-weight: 500; letter-spacing: 6px;
+    color: rgba(240, 246, 255, 0.84);
+  }
+
+  /* Footer metadata */
+  .footer-meta {
+    position: absolute; bottom: 58px; left: 0; right: 0;
+    display: flex; flex-direction: column; align-items: center; gap: 18px;
+    opacity: 0; transform: translateY(12px);
+  }
+  .hairline {
+    width: 480px; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(240,246,255,0.22), transparent);
+  }
+  .meta-line {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 14px; font-weight: 500; letter-spacing: 4.5px;
+    text-transform: uppercase;
+    color: rgba(240, 246, 255, 0.48);
+  }
+  .meta-line span { color: #EF9F27; margin: 0 10px; }
+
+  /* Preview-only Replay button */
+  .replay-btn {
+    position: fixed; bottom: 20px; right: 20px; z-index: 99;
+    background: rgba(10,15,30,0.85); color: #EF9F27;
+    border: 1px solid rgba(239,159,39,0.45);
+    padding: 9px 16px; border-radius: 8px;
+    font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 600;
+    cursor: pointer; backdrop-filter: blur(8px);
+  }
+  .replay-btn:hover { background: #EF9F27; color: #050810; }
+  body.render-mode .replay-btn { display: none !important; }
+</style>
+</head>
+<body>
+<div class="stage" id="stage">
+  <div class="grid-layer" id="gridLayer"></div>
+  <div class="top-ribbon" id="topRibbon"></div>
+  <div class="amber-bloom" id="amberBloom"></div>
+  <div class="ring" id="ring1"></div>
+  <div class="ring" id="ring2"></div>
+
+  <div class="center-stack">
+    <div class="emblem-wrap" id="emblemWrap">
+      <svg id="emblemSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="220" height="220" fill="none" style="overflow:visible;">
+        <defs>
+          <linearGradient id="bgObs" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#121C36"/>
+            <stop offset="100%" stop-color="#060A15"/>
+          </linearGradient>
+          <linearGradient id="boltGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#F9CA72"/>
+            <stop offset="100%" stop-color="#EF9F27"/>
+          </linearGradient>
+        </defs>
+
+        <!-- Base container -->
+        <g id="segBase" opacity="0">
+          <rect width="512" height="512" rx="116" fill="url(#bgObs)"/>
+          <rect x="6" y="6" width="500" height="500" rx="110" stroke="#24355B" stroke-width="5"/>
+        </g>
+
+        <!-- 6 Segmented Spectral Bars (left column) -->
+        <rect id="bar0" x="44" y="106" width="20" height="44" rx="10" fill="#534AB7" opacity="0"/>
+        <rect id="bar1" x="44" y="157" width="20" height="44" rx="10" fill="#185FA5" opacity="0"/>
+        <rect id="bar2" x="44" y="208" width="20" height="44" rx="10" fill="#378ADD" opacity="0"/>
+        <rect id="bar3" x="44" y="259" width="20" height="44" rx="10" fill="#EF9F27" opacity="0"/>
+        <rect id="bar4" x="44" y="310" width="20" height="44" rx="10" fill="#1D9E75" opacity="0"/>
+        <rect id="bar5" x="44" y="361" width="20" height="44" rx="10" fill="#5DCAA5" opacity="0"/>
+
+        <!-- Segmented Lightning Bolt (Upper + Lower geometric shards) -->
+        <path id="boltTop" d="M294 86 L158 274 L268 274 L305 198 L276 198 Z" fill="url(#boltGrad)" opacity="0"/>
+        <path id="boltBot" d="M372 198 L276 198 L244 274 L254 274 L196 426 Z" fill="url(#boltGrad)" opacity="0"/>
+      </svg>
+      <div class="shimmer-mask"><div class="shimmer-bar" id="shimmerBar"></div></div>
+    </div>
+
+    <div class="wordmark" id="wordmark">
+      <span class="ch">S</span><span class="ch">P</span><span class="ch">E</span><span class="ch">K</span><span class="ch">T</span><span class="ch">R</span>
+    </div>
+
+    <div class="tagline-row" id="taglineRow">
+      <span class="pill-rmm">RMM</span>
+      <span class="tagline-text">FULL SPECTRUM CONTROL</span>
+    </div>
+  </div>
+
+  <div class="footer-meta" id="footerMeta">
+    <div class="hairline"></div>
+    <div class="meta-line">PREDICTIVE AI TELEMETRY <span>·</span> LGPD SOVEREIGNTY <span>·</span> SPEKTR.IO</div>
+  </div>
+</div>
+
+<button class="replay-btn" id="replayBtn" onclick="startPlayback()">↻ Replay Vinheta</button>
+
+<script>
+  const DURATION = 5.5;
+  const params = new URLSearchParams(location.search);
+  const isRender = params.get('render') === '1';
+  if (isRender) document.body.classList.add('render-mode');
+
+  // Auto-scale 1920x1080 stage to fit viewport cleanly
+  function fitStage() {
+    const stage = document.getElementById('stage');
+    if (isRender) {
+      stage.style.transform = 'none';
+      return;
+    }
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.transform = `scale(${scale})`;
+  }
+  window.addEventListener('resize', fitStage);
+  fitStage();
+
+  // Easing helpers
+  const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+  const prog = (t, start, dur) => clamp((t - start) / dur, 0, 1);
+  const easeOutCubic = x => 1 - Math.pow(1 - x, 3);
+  const easeOutExpo = x => (x === 1 ? 1 : 1 - Math.pow(2, -10 * x));
+  const easeInOutCubic = x => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+  const chars = Array.from(document.querySelectorAll('#wordmark .ch'));
+  const bars = [0,1,2,3,4,5].map(i => document.getElementById('bar' + i));
+  const segBase = document.getElementById('segBase');
+  const boltTop = document.getElementById('boltTop');
+  const boltBot = document.getElementById('boltBot');
+  const emblemSvg = document.getElementById('emblemSvg');
+  const topRibbon = document.getElementById('topRibbon');
+  const amberBloom = document.getElementById('amberBloom');
+  const ring1 = document.getElementById('ring1');
+  const ring2 = document.getElementById('ring2');
+  const shimmerBar = document.getElementById('shimmerBar');
+  const taglineRow = document.getElementById('taglineRow');
+  const footerMeta = document.getElementById('footerMeta');
+  const gridLayer = document.getElementById('gridLayer');
+
+  // Deterministic timeline function (used both by live playback and FFmpeg capture)
+  window.setTime = function(t) {
+    // Grid subtle fade-in
+    gridLayer.style.opacity = easeOutCubic(prog(t, 0.0, 0.7));
+
+    // Top 5px spectrum ribbon sweep (0.05s -> 0.85s)
+    const rP = easeOutExpo(prog(t, 0.05, 0.85));
+    topRibbon.style.transform = `scaleX(${rP})`;
+
+    // Emblem base container (0.2s -> 0.9s)
+    const bP = easeOutExpo(prog(t, 0.2, 0.7));
+    const bScale = 1.32 - 0.32 * bP;
+    segBase.setAttribute('opacity', bP.toFixed(4));
+    segBase.setAttribute('transform', `translate(${256*(1-bScale)},${256*(1-bScale)}) scale(${bScale})`);
+
+    // 6 Spectral bars staggered entry (0.45s + i*0.08s)
+    bars.forEach((bar, idx) => {
+      const p = easeOutExpo(prog(t, 0.45 + idx * 0.08, 0.48));
+      const dx = -120 * (1 - p);
+      const dy = (idx % 2 === 0 ? -36 : 36) * (1 - p);
+      bar.setAttribute('opacity', p.toFixed(4));
+      bar.setAttribute('transform', `translate(${dx.toFixed(2)}, ${dy.toFixed(2)})`);
+    });
+
+    // Lightning bolt top shard (0.78s -> 1.38s) slides from top-right
+    const bt = easeOutExpo(prog(t, 0.78, 0.6));
+    boltTop.setAttribute('opacity', bt.toFixed(4));
+    boltTop.setAttribute('transform', `translate(${(140*(1-bt)).toFixed(2)}, ${(-140*(1-bt)).toFixed(2)})`);
+
+    // Lightning bolt bottom shard (0.88s -> 1.48s) slides from bottom-left
+    const bb = easeOutExpo(prog(t, 0.88, 0.6));
+    boltBot.setAttribute('opacity', bb.toFixed(4));
+    boltBot.setAttribute('transform', `translate(${(-140*(1-bb)).toFixed(2)}, ${(140*(1-bb)).toFixed(2)})`);
+
+    // Glow Bloom + Impact Pulse (starts at 1.45s)
+    const bloomIn = easeOutCubic(prog(t, 1.42, 0.65));
+    const breathe = t > 2.2 ? Math.sin((t - 2.2) * 2.4) * 0.06 : 0;
+    const bloomOp = clamp(bloomIn * 0.95 + breathe, 0, 1);
+    const bloomScale = 0.62 + 0.42 * bloomIn + breathe * 0.3;
+    amberBloom.style.opacity = bloomOp.toFixed(4);
+    amberBloom.style.transform = `translate(-50%, -50%) scale(${bloomScale.toFixed(4)})`;
+
+    const glowPx = 30 * bloomIn + breathe * 35;
+    emblemSvg.style.filter = bloomIn > 0.01
+      ? `drop-shadow(0 0 ${glowPx.toFixed(1)}px rgba(239, 159, 39, ${(0.48 * bloomIn).toFixed(3)}))`
+      : 'none';
+
+    // Pulse rings (1.45s & 1.62s)
+    const r1 = prog(t, 1.45, 0.95);
+    ring1.style.opacity = (Math.sin(r1 * Math.PI) * 0.65 * (1 - r1)).toFixed(4);
+    ring1.style.transform = `translate(-50%, -50%) scale(${(0.95 + easeOutCubic(r1) * 2.1).toFixed(4)})`;
+
+    const r2 = prog(t, 1.62, 1.05);
+    ring2.style.opacity = (Math.sin(r2 * Math.PI) * 0.42 * (1 - r2)).toFixed(4);
+    ring2.style.transform = `translate(-50%, -50%) scale(${(0.95 + easeOutCubic(r2) * 2.6).toFixed(4)})`;
+
+    // Shimmer sweep across emblem (1.50s -> 2.15s)
+    const sh = easeInOutCubic(prog(t, 1.50, 0.65));
+    if (sh > 0 && sh < 1) {
+      shimmerBar.style.opacity = (Math.sin(sh * Math.PI) * 0.9).toFixed(4);
+      shimmerBar.style.transform = `translateX(${(-160 + sh * 480).toFixed(1)}px) rotate(24deg)`;
+    } else {
+      shimmerBar.style.opacity = '0';
+    }
+
+    // Wordmark staggered letter reveal (1.90s + i*0.085s)
+    chars.forEach((ch, idx) => {
+      const p = easeOutCubic(prog(t, 1.90 + idx * 0.085, 0.55));
+      ch.style.opacity = p.toFixed(4);
+      ch.style.transform = `translateY(${(28 * (1 - p)).toFixed(2)}px)`;
+      ch.style.filter = `blur(${(8 * (1 - p)).toFixed(2)}px)`;
+    });
+
+    // Tagline reveal (2.65s -> 3.30s)
+    const tg = easeOutCubic(prog(t, 2.65, 0.65));
+    taglineRow.style.opacity = tg.toFixed(4);
+    taglineRow.style.transform = `translateY(${(18 * (1 - tg)).toFixed(2)}px)`;
+
+    // Footer metadata reveal (3.25s -> 3.95s)
+    const fm = easeOutCubic(prog(t, 3.25, 0.7));
+    footerMeta.style.opacity = fm.toFixed(4);
+    footerMeta.style.transform = `translateY(${(12 * (1 - fm)).toFixed(2)}px)`;
+  };
+
+  let rafId = null;
+  function startPlayback() {
+    if (rafId) cancelAnimationFrame(rafId);
+    const t0 = performance.now();
+    function tick(now) {
+      const elapsed = (now - t0) / 1000;
+      window.setTime(Math.min(elapsed, DURATION));
+      if (elapsed < DURATION) {
+        rafId = requestAnimationFrame(tick);
+      }
+    }
+    rafId = requestAnimationFrame(tick);
+  }
+
+  if (isRender) {
+    window.setTime(0);
+  } else {
+    startPlayback();
+  }
+</script>
+</body>
+</html>
