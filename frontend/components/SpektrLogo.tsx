@@ -1,5 +1,7 @@
 'use client';
 
+import { useId } from 'react';
+
 interface SpektrMarkProps {
   size?: number;
   className?: string;
@@ -8,9 +10,14 @@ interface SpektrMarkProps {
 /**
  * Emblema oficial Spektr RMM v3.0:
  * Cápsula Obsidian (#0A0F1E) + Coluna Espectral 6 faixas + Raio Âmbar (#EF9F27).
- * Mantém a cápsula escura tanto em Dark Mode quanto em Light Mode para contraste máximo.
+ * Usa useId() para evitar colisão de IDs de linearGradient quando mobile (display:none)
+ * e desktop coexistem no DOM.
  */
 export function SpektrMark({ size = 34, className = '' }: SpektrMarkProps) {
+  const uid = useId().replace(/:/g, '');
+  const bgId = `spektr-bg-${uid}`;
+  const boltId = `spektr-bolt-${uid}`;
+
   return (
     <svg
       xmlns="http://www.w3.org/2000/svg"
@@ -22,16 +29,16 @@ export function SpektrMark({ size = 34, className = '' }: SpektrMarkProps) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id="spektr-mark-bg" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={bgId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#121C36" />
           <stop offset="100%" stopColor="#050810" />
         </linearGradient>
-        <linearGradient id="spektr-mark-bolt" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={boltId} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#F9CA72" />
           <stop offset="100%" stopColor="#EF9F27" />
         </linearGradient>
       </defs>
-      <rect width="512" height="512" rx="116" fill="url(#spektr-mark-bg)" />
+      <rect width="512" height="512" rx="116" fill={`url(#${bgId})`} />
       <rect x="6" y="6" width="500" height="500" rx="110" stroke="#24355B" strokeWidth="8" />
       <rect x="44" y="106" width="22" height="44" rx="11" fill="#534AB7" />
       <rect x="44" y="157" width="22" height="44" rx="11" fill="#185FA5" />
@@ -41,7 +48,7 @@ export function SpektrMark({ size = 34, className = '' }: SpektrMarkProps) {
       <rect x="44" y="361" width="22" height="44" rx="11" fill="#5DCAA5" />
       <path
         d="M294 86 L158 274 L254 274 L196 426 L372 198 L276 198 Z"
-        fill="url(#spektr-mark-bolt)"
+        fill={`url(#${boltId})`}
       />
     </svg>
   );

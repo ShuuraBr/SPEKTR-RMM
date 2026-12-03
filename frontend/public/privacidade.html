@@ -67,17 +67,17 @@
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Poppins:wght@400;500;600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 
 <style>
 :root {
-  --bg: #01040F;
-  --bg-card: #040817;
+  --bg: #050810;
+  --bg-card: #0A0F1E;
   --bg-card-hover: #070F28;
   --primary: #0E2E9B;
   --primary-hover: #143BB8;
   --amber-metallic: linear-gradient(135deg, #FFE8B8 0%, #F59E0B 35%, #D97706 75%, #B45309 100%);
-  --amber-solid: #F59E0B;
+  --amber-solid: #EF9F27;
   --amber-light: #FCD34D;
   --amber-glow: rgba(245, 158, 11, 0.4);
   --green: #00965E;
@@ -312,6 +312,195 @@ footer {
   .legal-card { padding: 24px 18px; }
   .dpo-banner { flex-direction: column; align-items: flex-start; }
 }
+
+#antigravity-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 0; }
+nav, main, section, header, footer, .container { position: relative; z-index: 2; }
+nav { position: fixed !important; z-index: 100 !important; }
+
+/* ── SPEKTR BRAND v3.1: SPECTRUM RIBBON + LOGO + LIGHT/DARK MODE POLISHED ── */
+nav::before {
+  content: "";
+  position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, #534AB7 0%, #185FA5 22%, #378ADD 44%, #EF9F27 66%, #1D9E75 84%, #5DCAA5 100%);
+}
+nav { background: rgba(5, 8, 16, 0.90); }
+.logo { font-family: 'Space Grotesk', 'Poppins', sans-serif; gap: 10px; }
+.logo .logo-word { font-weight: 700; letter-spacing: 3px; font-size: 20px; }
+.logo .spektr-mark-svg { flex-shrink: 0; border-radius: 8px; }
+.theme-toggle-btn {
+  width: 36px; height: 36px; border-radius: 8px;
+  background: rgba(240, 246, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 15px; transition: all 0.2s ease; flex-shrink: 0;
+}
+.theme-toggle-btn:hover { border-color: #EF9F27; background: rgba(239, 159, 39, 0.14); }
+.theme-toggle-mobile { width: 100%; text-align: center; cursor: pointer; }
+.faq-section { background: transparent !important; }
+
+/* ── MODO CLARO OFICIAL SPEKTR v3.1 (100% WCAG AA/AAA) ── */
+html.light {
+  --bg: #F4F7FD;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F8FAFF;
+  --primary: #185FA5;
+  --primary-hover: #0E4A85;
+  --amber-metallic: linear-gradient(135deg, #D97706 0%, #B45309 55%, #92400E 100%);
+  --amber-metallic-hover: linear-gradient(135deg, #EF9F27 0%, #C97D12 55%, #92400E 100%);
+  --amber-solid: #C97D12;
+  --amber-light: #B45309;
+  --amber-deep: #92400E;
+  --amber-glow: rgba(201, 125, 18, 0.22);
+  --text: #0A0F1E;
+  --muted: #475569;
+  --border: #DCE5F5;
+  --border-amber-metallic: rgba(201, 125, 18, 0.35);
+}
+html.light body { background: #F4F7FD !important; color: #0A0F1E !important; }
+html.light #antigravity-canvas { opacity: 1 !important; filter: none !important; }
+html.light nav {
+  background: rgba(255, 255, 255, 0.93) !important;
+  border-bottom-color: #DCE5F5 !important;
+  box-shadow: 0 2px 14px rgba(10, 15, 30, 0.05);
+}
+html.light .logo { color: #0A0F1E !important; }
+html.light .logo span {
+  -webkit-text-fill-color: #92400E !important;
+  background: rgba(239, 159, 39, 0.16) !important;
+  border-color: rgba(201, 125, 18, 0.4) !important;
+}
+html.light .theme-toggle-btn {
+  background: #F1F5F9 !important; border-color: #CBD5E1 !important; color: #0A0F1E !important;
+}
+html.light .nav-links a { color: #334155 !important; }
+html.light .nav-links a:hover { color: #0A0F1E !important; }
+html.light .nav-cta.ghost { color: #0A0F1E !important; border-color: #CBD5E1 !important; background: #FFFFFF !important; }
+html.light .nav-cta.ghost:hover { background: #F1F5F9 !important; }
+html.light .lang-select { background: #FFFFFF !important; color: #0A0F1E !important; border-color: #CBD5E1 !important; }
+html.light .mobile-menu { background: #FFFFFF !important; color: #0A0F1E !important; }
+html.light .mobile-nav-links a { color: #0A0F1E !important; border-color: #E2E8F0 !important; }
+html.light .nav-toggle span { background: #0A0F1E !important; }
+
+/* Todas as secoes transparentes no claro (pontinhos continuos sem faixas cinzas!) */
+html.light section,
+html.light .faq-section,
+html.light .cta-section,
+html.light .speed-section,
+html.light .features-section,
+html.light .plans-section {
+  background: transparent !important;
+  color: #0A0F1E;
+}
+html.light footer { background: #FFFFFF !important; border-top: 1px solid #DCE5F5 !important; color: #0A0F1E !important; }
+
+/* Cards claros limpos (incluindo .switch-box!) */
+html.light .hero-badge,
+html.light .card, html.light .feature-card, html.light .plan-card, html.light .faq-item,
+html.light .stat-card, html.light .speed-card, html.light .switch-card, html.light .switch-box,
+html.light .metric-box, html.light .trust-item, html.light .comp-table, html.light .roi-box,
+html.light .security-card, html.light .pillar-card, html.light .sec-card, html.light .doc-card,
+html.light .legal-card, html.light .callout-box {
+  background: #FFFFFF !important;
+  border-color: #DCE5F5 !important;
+  color: #0A0F1E !important;
+  box-shadow: 0 8px 28px rgba(10, 15, 30, 0.06) !important;
+}
+
+/* Switch box: terminal interno fica escuro, resto do card fica branco nitido */
+html.light .switch-box h2,
+html.light .switch-box h3,
+html.light .switch-box strong { color: #0A0F1E !important; }
+html.light .switch-box p,
+html.light .switch-box span { color: #334155; }
+html.light .switch-box .cmd-box {
+  background: #0A0F1E !important;
+  border-color: #1E2942 !important;
+  color: #7DD3FC !important;
+}
+html.light .switch-box .cmd-box code,
+html.light .switch-box .cmd-box span { color: #7DD3FC !important; background: transparent !important; }
+html.light .switch-box .cmd-copy-btn { color: #FFFFFF !important; }
+html.light .switch-box a[download] {
+  background: #0A0F1E !important;
+  color: #FFFFFF !important;
+  border-color: #0A0F1E !important;
+}
+
+/* Planos, Precos e Billing Switcher em Light Mode */
+html.light .billing-switcher {
+  background: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 6px 20px rgba(10, 15, 30, 0.08) !important;
+}
+html.light .billing-toggle-btn { color: #334155 !important; }
+html.light .billing-toggle-btn:hover { color: #0A0F1E !important; }
+html.light .billing-toggle-btn.active { color: #FFFFFF !important; }
+html.light .billing-discount-badge {
+  background: #0A0F1E !important; color: #F7BA52 !important; border-color: #0A0F1E !important;
+}
+html.light .billing-hint { color: #334155 !important; }
+html.light .billing-hint strong { color: #0A0F1E !important; text-decoration-color: #C97D12 !important; }
+
+html.light .plan-card.featured {
+  background: linear-gradient(#FFFFFF, #FFFFFF) padding-box,
+              linear-gradient(135deg, #EF9F27, #C97D12, #92400E) border-box !important;
+  border: 2px solid transparent !important;
+  box-shadow: 0 16px 40px rgba(201, 125, 18, 0.16) !important;
+}
+html.light .plan-badge { color: #FFFFFF !important; }
+html.light .plan-name { color: #0A0F1E !important; }
+html.light .plan-price .amount { color: #0A0F1E !important; }
+html.light .plan-price .period { color: #475569 !important; }
+html.light .plan-devices {
+  background: #F1F5F9 !important; border-color: #E2E8F0 !important; color: #0A0F1E !important;
+}
+html.light .plan-cta.primary { color: #FFFFFF !important; }
+html.light .plan-cta.secondary {
+  background: rgba(239, 159, 39, 0.12) !important;
+  color: #92400E !important;
+  border-color: #C97D12 !important;
+}
+html.light .plan-cta.secondary:hover { color: #FFFFFF !important; }
+
+/* Banners (Promo + Billing Guard) */
+html.light .promo-banner,
+html.light .billing-guard-banner {
+  background: linear-gradient(135deg, #FFFFFF 0%, #EEF4FF 100%) !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 6px 20px rgba(10, 15, 30, 0.06) !important;
+}
+html.light .promo-title,
+html.light .guard-content h4 { color: #0A0F1E !important; }
+html.light .promo-sub,
+html.light .guard-content p { color: #334155 !important; }
+html.light .promo-tag {
+  background: #F1F5F9 !important; border-color: #CBD5E1 !important; color: #0A0F1E !important;
+}
+html.light .guard-badge { color: #FFFFFF !important; }
+
+/* Hero CTAs & Dashboard Mock */
+html.light .hero-cta-group a[href="#plans"],
+html.light .cta-actions a[href="#plans"] {
+  background: #FFFFFF !important;
+  color: #0A0F1E !important;
+  border-color: #C97D12 !important;
+  box-shadow: 0 4px 16px rgba(10, 15, 30, 0.08) !important;
+}
+html.light .btn-download-desktop#btnDownloadHero,
+html.light .btn-download-desktop[download] { color: #FFFFFF !important; }
+html.light .btn-download-desktop[download] svg { fill: #FFFFFF !important; }
+html.light .dashboard-mock { background: #0A0F1E !important; color: #F0F6FF !important; }
+html.light .dashboard-mock h3, html.light .dashboard-mock h4 { color: #F0F6FF !important; }
+html.light .dashboard-mock p { color: #94A3B8 !important; }
+html.light pre, html.light .code-block { background: #0A0F1E !important; color: #F0F6FF !important; }
+
+/* Tipografia base no Light Mode */
+html.light h1, html.light h2, html.light h3, html.light h4, html.light .footer-logo { color: #0A0F1E !important; }
+html.light p, html.light li, html.light .muted, html.light .subtitle { color: #334155 !important; }
+html.light .faq-q { color: #0A0F1E !important; }
+html.light .faq-a { color: #334155 !important; }
+
 </style>
 </head>
 <body>
@@ -319,12 +508,7 @@ footer {
 <!-- NAV -->
 <nav>
   <div class="nav-inner">
-    <a href="index.html" class="logo">
-      <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-        <path d="M13 2L3 14H12L11 22L21 10H12L13 2Z" fill="#F59E0B" stroke="#F59E0B" stroke-width="1.5" stroke-linejoin="round"/>
-      </svg>
-      SPEKTR <span>RMM</span>
-    </a>
+    <a href="index.html" class="logo"><svg class="spektr-mark-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="32" height="32" fill="none" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#0A0F1E"/><rect x="6" y="6" width="500" height="500" rx="110" stroke="#24355B" stroke-width="8"/><rect x="44" y="106" width="22" height="44" rx="11" fill="#534AB7"/><rect x="44" y="157" width="22" height="44" rx="11" fill="#185FA5"/><rect x="44" y="208" width="22" height="44" rx="11" fill="#378ADD"/><rect x="44" y="259" width="22" height="44" rx="11" fill="#EF9F27"/><rect x="44" y="310" width="22" height="44" rx="11" fill="#1D9E75"/><rect x="44" y="361" width="22" height="44" rx="11" fill="#5DCAA5"/><path d="M294 86 L158 274 L254 274 L196 426 L372 198 L276 198 Z" fill="#EF9F27"/></svg><strong class="logo-word">SPEKTR</strong><span>RMM</span></a>
     <div class="nav-links">
       <a href="index.html#features">Recursos</a>
       <a href="index.html#speed">Performance</a>
@@ -335,6 +519,7 @@ footer {
       <a href="privacidade.html" class="active" style="color:var(--amber-solid)">Privacidade</a>
     </div>
     <div class="nav-actions">
+      <button type="button" id="themeToggle" class="theme-toggle-btn" aria-label="Alternar modo claro e escuro" title="Alternar modo claro / escuro"><span class="theme-icon" aria-hidden="true">☀️</span></button>
       <a href="mailto:privacidade@spektr.com.br" class="nav-cta ghost">Falar com DPO</a>
       <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary">Acessar Plataforma</a>
     </div>
@@ -469,6 +654,172 @@ footer {
     </div>
   </div>
 </footer>
+
+
+<script id="spektr-particles-v31">
+(function initSpektrParticlesV31() {
+  var canvas = document.getElementById('antigravity-canvas');
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.id = 'antigravity-canvas';
+    canvas.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;';
+    document.body.insertBefore(canvas, document.body.firstChild);
+  }
+  var ctx = canvas.getContext('2d');
+  var width = 0, height = 0, points = [];
+  var mouse = { x: -3000, y: -3000, active: false };
+
+  var darkTones = ['#FFE8B8', '#EF9F27', '#F7BA52', '#D97706', '#378ADD'];
+  var lightTones = ['#0A0F1E', '#185FA5', '#C97D12', '#D97706', '#534AB7'];
+
+  function resize() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    createPoints(width, height);
+  }
+
+  function createPoints(w, h) {
+    points = [];
+    var count = Math.min(Math.max(Math.floor((w * h) / 4200), 210), 380);
+    for (var i = 0; i < count; i++) {
+      var x = Math.random() * w;
+      var y = Math.random() * h;
+      var z = (Math.random() - 0.5) * 85;
+      points.push({
+        baseX: x, baseY: y, baseZ: z,
+        x: x, y: y, z: z,
+        vx: 0, vy: 0, vz: 0,
+        baseRadius: Math.random() * 1.8 + 1.35,
+        toneIdx: Math.floor(Math.random() * darkTones.length),
+        phase: Math.random() * Math.PI * 2
+      });
+    }
+  }
+
+  window.addEventListener('resize', resize);
+  window.addEventListener('mousemove', function(e) { mouse.x = e.clientX; mouse.y = e.clientY; mouse.active = true; });
+  window.addEventListener('mouseout', function(e) { if (!e.relatedTarget && !e.toElement) { mouse.active = false; mouse.x = -3000; mouse.y = -3000; } });
+
+  var lastScrollY = window.scrollY, scrollDelta = 0;
+  window.addEventListener('scroll', function() {
+    var curY = window.scrollY;
+    scrollDelta = (curY - lastScrollY) * 0.15;
+    lastScrollY = curY;
+  }, { passive: true });
+
+  var time = 0, visible = true;
+  document.addEventListener('visibilitychange', function() { visible = !document.hidden; });
+
+  function animate() {
+    if (!visible) { requestAnimationFrame(animate); return; }
+    time += 0.024;
+    scrollDelta *= 0.90;
+    ctx.clearRect(0, 0, width, height);
+
+    var isLight = document.documentElement.classList.contains('light');
+    var palette = isLight ? lightTones : darkTones;
+    var focalRingRadius = 115, focalRingWidth = 58, cameraDist = 480;
+
+    for (var i = 0; i < points.length; i++) {
+      var p = points[i];
+      var waveZ = Math.sin(time * 1.2 + p.baseX * 0.006 + p.phase) * 18 + Math.cos(time * 0.9 + p.baseY * 0.006 + p.phase) * 14;
+      var waveX = Math.cos(time * 0.7 + p.baseY * 0.004) * 6;
+      var waveY = Math.sin(time * 0.8 + p.baseX * 0.004) * 6;
+
+      var targetX = p.baseX + waveX;
+      var targetY = p.baseY + waveY - scrollDelta * (p.baseZ / 45);
+      var targetZ = p.baseZ + waveZ;
+      var ringT = 0;
+
+      if (mouse.active) {
+        var dx = targetX - mouse.x, dy = targetY - mouse.y;
+        var dist = Math.hypot(dx, dy);
+        if (dist < 260) {
+          targetZ += Math.max(0, 1 - dist / 260) * 120;
+          var diffRing = dist - focalRingRadius;
+          if (Math.abs(diffRing) < focalRingWidth && dist > 1) {
+            var pull = -Math.sin((diffRing / focalRingWidth) * Math.PI) * 18;
+            var ang = Math.atan2(dy, dx);
+            targetX += Math.cos(ang) * pull;
+            targetY += Math.sin(ang) * pull;
+            ringT = 1 - Math.abs(diffRing) / focalRingWidth;
+          }
+        }
+      }
+
+      p.vx = (p.vx + (targetX - p.x) * 0.06) * 0.84;
+      p.vy = (p.vy + (targetY - p.y) * 0.06) * 0.84;
+      p.vz = (p.vz + (targetZ - p.z) * 0.08) * 0.84;
+      p.x += p.vx; p.y += p.vy; p.z += p.vz;
+
+      var scale = Math.max(0.45, cameraDist / (cameraDist - p.z));
+      var r = p.baseRadius * scale;
+      var baseAlpha = isLight ? 0.56 : 0.52;
+      var alpha = baseAlpha * scale;
+      if (ringT > 0) alpha = Math.min(1.0, 0.55 + ringT * 0.45);
+      alpha = Math.max(isLight ? 0.28 : 0.22, Math.min(1.0, alpha));
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = (ringT > 0.4) ? (isLight ? '#C97D12' : '#FFE8B8') : palette[p.toneIdx];
+      ctx.globalAlpha = alpha;
+      if (ringT > 0.3 || p.z > 28) {
+        ctx.shadowBlur = isLight ? 6 * scale : 12 * scale;
+        ctx.shadowColor = isLight ? 'rgba(201, 125, 18, 0.45)' : 'rgba(239, 159, 39, 0.72)';
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+    requestAnimationFrame(animate);
+  }
+
+  resize();
+  animate();
+})();
+</script>
+
+
+<script id="spektr-theme-v3">
+(function() {
+  var KEY = 'spektr_site_theme';
+  function applyTheme(theme) {
+    var isLight = theme === 'light';
+    document.documentElement.classList.toggle('light', isLight);
+    var btn = document.getElementById('themeToggle');
+    if (btn) {
+      var ic = btn.querySelector('.theme-icon');
+      if (ic) ic.textContent = isLight ? '🌙' : '☀️';
+      btn.title = isLight ? 'Ativar Modo Escuro (Obsidian)' : 'Ativar Modo Claro';
+    }
+    var mbtn = document.getElementById('themeToggleMobile');
+    if (mbtn) mbtn.textContent = isLight ? '🌙 Ativar Modo Escuro' : '☀️ Ativar Modo Claro';
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY) || localStorage.getItem('spektr_theme'); } catch(e) {}
+  applyTheme(saved === 'light' ? 'light' : 'dark');
+
+  function toggle() {
+    var next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
+    try { localStorage.setItem(KEY, next); } catch(e) {}
+    applyTheme(next);
+  }
+  function bindThemeBtns() {
+    var b1 = document.getElementById('themeToggle');
+    var b2 = document.getElementById('themeToggleMobile');
+    if (b1) b1.addEventListener('click', toggle);
+    if (b2) b2.addEventListener('click', toggle);
+    applyTheme(document.documentElement.classList.contains('light') ? 'light' : 'dark');
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindThemeBtns); else bindThemeBtns();
+})();
+</script>
 
 </body>
 </html>
