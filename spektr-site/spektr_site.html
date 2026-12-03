@@ -1098,6 +1098,117 @@ footer {
   .mock-stat-val { font-size: 18px; }
   .plan-price .amount { font-size: 28px; }
 }
+
+/* ── SPEKTR BRAND v3.0: SPECTRUM RIBBON + LOGO + LIGHT/DARK MODE ── */
+nav::before {
+  content: "";
+  position: absolute; top: 0; left: 0; right: 0; height: 3px;
+  background: linear-gradient(90deg, #534AB7 0%, #185FA5 22%, #378ADD 44%, #EF9F27 66%, #1D9E75 84%, #5DCAA5 100%);
+}
+nav { background: rgba(5, 8, 16, 0.90); }
+.logo { font-family: 'Space Grotesk', 'Poppins', sans-serif; gap: 10px; }
+.logo .logo-word { font-weight: 700; letter-spacing: 3px; font-size: 20px; }
+.logo .spektr-mark-svg { flex-shrink: 0; border-radius: 8px; }
+.theme-toggle-btn {
+  width: 36px; height: 36px; border-radius: 8px;
+  background: rgba(240, 246, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 15px; transition: all 0.2s ease; flex-shrink: 0;
+}
+.theme-toggle-btn:hover {
+  border-color: #EF9F27; background: rgba(239, 159, 39, 0.14);
+}
+.theme-toggle-mobile { width: 100%; text-align: center; cursor: pointer; }
+
+/* ── MODO CLARO OFICIAL SPEKTR v3.0 (WCAG AA/AAA) ── */
+html.light {
+  --bg: #F4F7FD;
+  --amber-metallic: linear-gradient(135deg, #D97706 0%, #B45309 55%, #92400E 100%);
+  --amber-metallic-hover: linear-gradient(135deg, #EF9F27 0%, #C97D12 55%, #92400E 100%);
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F8FAFF;
+  --primary: #185FA5;
+  --primary-hover: #0E4A85;
+  --amber-solid: #C97D12;
+  --amber-light: #B45309;
+  --amber-deep: #92400E;
+  --amber-glow: rgba(201, 125, 18, 0.22);
+  --text: #0A0F1E;
+  --muted: #475569;
+  --border: #DCE5F5;
+  --border-amber-metallic: rgba(201, 125, 18, 0.35);
+}
+html.light body { background: #F4F7FD !important; color: #0A0F1E !important; }
+html.light #antigravity-canvas { opacity: 0.16 !important; filter: invert(0.85) hue-rotate(180deg); }
+html.light nav {
+  background: rgba(255, 255, 255, 0.92) !important;
+  border-bottom-color: #DCE5F5 !important;
+  box-shadow: 0 2px 14px rgba(10, 15, 30, 0.05);
+}
+html.light .logo { color: #0A0F1E !important; }
+html.light .logo span {
+  -webkit-text-fill-color: #92400E !important;
+  background: rgba(239, 159, 39, 0.16) !important;
+  border-color: rgba(201, 125, 18, 0.4) !important;
+}
+html.light .theme-toggle-btn {
+  background: #F1F5F9 !important; border-color: #CBD5E1 !important; color: #0A0F1E !important;
+}
+html.light .nav-links a { color: #334155 !important; }
+html.light .nav-links a:hover { color: #0A0F1E !important; }
+html.light .nav-cta.ghost { color: #0A0F1E !important; border-color: #CBD5E1 !important; background: #FFFFFF !important; }
+html.light .nav-cta.ghost:hover { background: #F1F5F9 !important; }
+html.light .lang-select { background: #FFFFFF !important; color: #0A0F1E !important; border-color: #CBD5E1 !important; }
+html.light .mobile-menu { background: #FFFFFF !important; color: #0A0F1E !important; }
+html.light .mobile-nav-links a { color: #0A0F1E !important; border-color: #E2E8F0 !important; }
+html.light .nav-toggle span { background: #0A0F1E !important; }
+html.light section, html.light footer { color: #0A0F1E; }
+html.light footer { background: #FFFFFF !important; border-top: 1px solid #DCE5F5 !important; }
+html.light .hero-badge,
+html.light .card, html.light .feature-card, html.light .plan-card, html.light .faq-item,
+html.light .stat-card, html.light .speed-card, html.light .switch-card, html.light .metric-box,
+html.light .trust-item, html.light .comp-table, html.light .terminal-box, html.light .roi-box,
+html.light .security-card, html.light .pillar-card {
+  background: #FFFFFF !important;
+  border-color: #DCE5F5 !important;
+  color: #0A0F1E !important;
+  box-shadow: 0 4px 18px rgba(10, 15, 30, 0.05) !important;
+}
+html.light .terminal-box, html.light pre, html.light code {
+  background: #0A0F1E !important;
+  color: #F0F6FF !important;
+}
+html.light h1, html.light h2, html.light h3, html.light h4, html.light .footer-logo {
+  color: #0A0F1E !important;
+}
+html.light p, html.light li, html.light .muted, html.light .subtitle {
+  color: #334155 !important;
+}
+html.light .badge, html.light .pill {
+  color: #0A0F1E;
+}
+html.light .hero-cta-group a[href="#plans"],
+html.light .cta-actions a[href="#plans"] {
+  background: #FFFFFF !important;
+  color: #0A0F1E !important;
+  border-color: #C97D12 !important;
+  box-shadow: 0 4px 16px rgba(10, 15, 30, 0.08) !important;
+}
+html.light .btn-download-desktop#btnDownloadHero,
+html.light .btn-download-desktop[download] {
+  color: #FFFFFF !important;
+}
+html.light .btn-download-desktop[download] svg {
+  fill: #FFFFFF !important;
+}
+html.light .dashboard-mock {
+  background: #0A0F1E !important;
+  color: #F0F6FF !important;
+}
+
+
 </style>
 </head>
 <body>
@@ -1108,7 +1219,7 @@ footer {
 <!-- NAV -->
 <nav>
   <div class="nav-inner">
-    <a href="#" class="logo">SPEKTR<span>RMM Platform</span></a>
+    <a href="#" class="logo"><svg class="spektr-mark-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="32" height="32" fill="none" aria-hidden="true"><defs><linearGradient id="sm-bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#121C36"/><stop offset="100%" stop-color="#050810"/></linearGradient><linearGradient id="sm-bolt" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#F9CA72"/><stop offset="100%" stop-color="#EF9F27"/></linearGradient></defs><rect width="512" height="512" rx="116" fill="url(#sm-bg)"/><rect x="6" y="6" width="500" height="500" rx="110" stroke="#24355B" stroke-width="8"/><rect x="44" y="106" width="22" height="44" rx="11" fill="#534AB7"/><rect x="44" y="157" width="22" height="44" rx="11" fill="#185FA5"/><rect x="44" y="208" width="22" height="44" rx="11" fill="#378ADD"/><rect x="44" y="259" width="22" height="44" rx="11" fill="#EF9F27"/><rect x="44" y="310" width="22" height="44" rx="11" fill="#1D9E75"/><rect x="44" y="361" width="22" height="44" rx="11" fill="#5DCAA5"/><path d="M294 86 L158 274 L254 274 L196 426 L372 198 L276 198 Z" fill="url(#sm-bolt)"/></svg><strong class="logo-word">SPEKTR</strong><span>RMM</span></a>
     <div class="nav-links">
       <a href="#features" data-i18n="navFeatures">Funcionalidades</a>
       <a href="#speed" data-i18n="navSpeed">Performance</a>
@@ -1118,6 +1229,7 @@ footer {
       <a href="#faq" data-i18n="navFaq">FAQ</a>
     </div>
     <div class="nav-actions">
+      <button type="button" id="themeToggle" class="theme-toggle-btn" aria-label="Alternar modo claro e escuro" title="Alternar modo claro / escuro"><span class="theme-icon" aria-hidden="true">☀️</span></button>
       <!-- Seletor Unificado de Idioma e Moeda Automática (Espanha = Euro €) -->
       <div class="lang-selector-box">
         <select id="langSelect" aria-label="Idioma" class="lang-select">
@@ -1153,6 +1265,7 @@ footer {
     <a href="#faq" data-i18n="navFaq"><span>❓</span> Perguntas Frequentes</a>
   </div>
   <div class="mobile-actions">
+    <button type="button" id="themeToggleMobile" class="nav-cta ghost theme-toggle-mobile" aria-label="Alternar modo claro e escuro">☀️ Alternar Tema (Claro / Escuro)</button>
     <div class="lang-selector-box">
       <select id="langSelectMobile" aria-label="Idioma" class="lang-select">
         <option value="pt">🇧🇷 Português (R$)</option>
@@ -2702,5 +2815,41 @@ document.querySelectorAll('a[href^="#"]').forEach(a => {
   });
 });
 </script>
+
+<script id="spektr-theme-v3">
+(function() {
+  var KEY = 'spektr_site_theme';
+  function applyTheme(theme) {
+    var isLight = theme === 'light';
+    document.documentElement.classList.toggle('light', isLight);
+    var btn = document.getElementById('themeToggle');
+    if (btn) {
+      btn.querySelector('.theme-icon').textContent = isLight ? '🌙' : '☀️';
+      btn.title = isLight ? 'Ativar Modo Escuro (Obsidian)' : 'Ativar Modo Claro';
+    }
+    var mbtn = document.getElementById('themeToggleMobile');
+    if (mbtn) {
+      mbtn.textContent = isLight ? '🌙 Ativar Modo Escuro' : '☀️ Ativar Modo Claro';
+    }
+  }
+  var saved = null;
+  try { saved = localStorage.getItem(KEY) || localStorage.getItem('spektr_theme'); } catch(e) {}
+  applyTheme(saved === 'light' ? 'light' : 'dark');
+
+  function toggle() {
+    var next = document.documentElement.classList.contains('light') ? 'dark' : 'light';
+    try { localStorage.setItem(KEY, next); } catch(e) {}
+    applyTheme(next);
+  }
+  document.addEventListener('DOMContentLoaded', function() {
+    var b1 = document.getElementById('themeToggle');
+    var b2 = document.getElementById('themeToggleMobile');
+    if (b1) b1.addEventListener('click', toggle);
+    if (b2) b2.addEventListener('click', toggle);
+    applyTheme(document.documentElement.classList.contains('light') ? 'light' : 'dark');
+  });
+})();
+</script>
+
 </body>
 </html>
