@@ -4,13 +4,15 @@
 
 [![Status](https://img.shields.io/badge/Status-Produção%20Ativa-00965E?style=flat-square)](https://spektr.objetivaatacadista.com.br)
 [![Frontend](https://img.shields.io/badge/Frontend-spektr.objetivaatacadista.com.br-0E2E9B?style=flat-square)](https://spektr.objetivaatacadista.com.br)
+[![Site Institucional](https://img.shields.io/badge/Institucional-institucional.spektr.objetivaatacadista.com.br-00965E?style=flat-square)](https://institucional.spektr.objetivaatacadista.com.br)
 [![API Backend](https://img.shields.io/badge/API-api--spektr.objetivaatacadista.com.br-blueviolet?style=flat-square)](https://api-spektr.objetivaatacadista.com.br)
-[![Agente Windows](https://img.shields.io/badge/Agente%20Windows-Go%20v2.50.45.0-00ADD8?style=flat-square&logo=go)](agent/)
-[![Fastify](https://img.shields.io/badge/Fastify-5.7.2-000000?style=flat-square&logo=fastify)](https://fastify.dev)
+[![Agente Windows](https://img.shields.io/badge/Agente%20Windows-Go%20v2.50.52-00ADD8?style=flat-square&logo=go)](agent/)
+[![Fastify](https://img.shields.io/badge/Fastify-5.12.8-000000?style=flat-square&logo=fastify)](https://fastify.dev)
 [![Next.js](https://img.shields.io/badge/Next.js-16.4.6-000000?style=flat-square&logo=next.js)](https://nextjs.org)
-[![React](https://img.shields.io/badge/React-19.2.8-61DAFB?style=flat-square&logo=react)](https://react.dev)
+[![React](https://img.shields.io/badge/React-19.3.1-61DAFB?style=flat-square&logo=react)](https://react.dev)
+[![Tailwind](https://img.shields.io/badge/Tailwind-4.3.5-06B6D4?style=flat-square&logo=tailwindcss)](https://tailwindcss.com)
 [![MySQL](https://img.shields.io/badge/MySQL-8.0-4479A1?style=flat-square&logo=mysql)](https://mysql.com)
-[![Redis](https://img.shields.io/badge/Redis-IoRedis-DC382D?style=flat-square&logo=redis)](https://redis.io)
+[![Redis](https://img.shields.io/badge/Redis-IoRedis%20%2B%20Upstash-DC382D?style=flat-square&logo=redis)](https://redis.io)
 
 ---
 
@@ -20,20 +22,23 @@ O **Spektr RMM** é a solução de telemetria e gestão de infraestrutura de TI 
 
 Projetado para substituir ferramentas legadas e caras de mercado (como TeamViewer, AnyDesk, Datto e NinjaRMM), o Spektr combina um agente leve de baixo consumo em Go instalado nas estações de trabalho e servidores com um backend assíncrono em Fastify e um dashboard executivo em Next.js.
 
-### Principais Recursos & Capacidades:
-1. **Agente Windows Nativo em Go (v2.50.45.0)**:
-   * Consumo mínimo de hardware (< 20MB de RAM e < 0.5% de CPU).
-   * Coleta profunda de hardware e SO via WMI (CPU, RAM, Discos, GPUs, Temperatura, Processos ativos).
+### Principais Recursos & Capacidades (Identidade Visual v3.0):
+1. **Agente Windows Nativo em Go (`v2.50.52` — Go 1.26.0)**:
+   * Consumo mínimo de hardware (< 20MB de RAM e < 0.5% de CPU), blindado contra encerramento acidental e compatível com `sc.exe` em Windows pt-BR.
+   * Coleta profunda de hardware e SO via WMI (CPU, RAM, Discos, GPUs, Temperatura, Processos ativos e inventário de software).
    * Comunicação contínua via WebSocket criptografado (`wss://api-spektr.objetivaatacadista.com.br/ws`).
-   * **Mecanismo Store-and-Forward**: Armazenamento local em SQLite caso a internet caia, descarregando os dados automaticamente assim que a conexão é restabelecida sem perda de histórico.
-2. **Suporte & Desktop Remoto Seguro**:
-   * Captura de tela em tempo real e controle remoto sem dependência de DLLs pesadas ou VNC de terceiros.
-   * Utilização de chamadas Win32 nativas (`WTSQueryUserToken`, `CreateProcessAsUser`) para operar mesmo em telas de bloqueio do Windows (Session 1 / UAC).
-3. **IA Preditiva de Falhas de TI (`ai-worker.ts`)**:
-   * Worker autônomo com suporte multimodelo (Anthropic Claude, Google Gemini e OpenAI).
-   * Análise proativa de anomalias de hardware (ex: disco rígido atingindo 95% de capacidade ou perda súbita de pacotes na filial).
-4. **Governança & Rastreabilidade de Chaves**:
-   * Validação rígida de integridade por chave mestre (`agent_keys`).
+   * **Fila Persistente Offline (Store-and-Forward SQLite)**: Armazena comandos e telemetria localmente via `modernc.org/sqlite` em quedas de rede e sincroniza automaticamente na reconexão.
+   * **Patching 3rd-Party via Winget & App Store 1-Clique**: Atualização centralizada de aplicativos de terceiros e instalação remota com 1 clique diretamente pelo painel.
+   * **Motor Self-Healing Condicional**: Ações corretivas automáticas baseadas em regras/políticas quando serviços ou métricas ultrapassam limiares críticos.
+   * **Auto-Update In-Place Infalível**: Atualização remota automatizada via rename de binário e runner `cmd` com verificação de checksum SHA-256.
+2. **Suporte & Desktop Remoto Seguro (RDP / WTS)**:
+   * Captura de tela em tempo real e controle remoto nativo sem dependência de DLLs ou VNC de terceiros.
+   * Chamadas Win32 nativas (`WTSQueryUserToken`, `CreateProcessAsUser`) com popup de autorização em sessões WTS e operação em telas de bloqueio/UAC.
+3. **Webhooks Corporativos & IA Preditiva (`ai-worker.ts` + `webhooks.routes.ts`)**:
+   * Alertas instantâneos via **Webhooks para WhatsApp, Microsoft Teams e Slack**.
+   * Worker autônomo de IA preditiva multimodelo (**Anthropic Claude**, **Google GenAI** e **OpenAI**) para detecção proativa de falhas de disco, memória e rede.
+4. **Site Institucional v3.0 & SEO Técnico (`spektr-site/`)**:
+   * Identidade visual v3.0 com barra de espectro, alternância Dark/Light Mode, partículas 3D, `robots.txt`, `sitemap.xml`, Open Graph, schemas JSON-LD, `llms.txt`, Termos de Serviço e Política de Privacidade.
 
 ---
 
@@ -43,7 +48,7 @@ Projetado para substituir ferramentas legadas e caras de mercado (como TeamViewe
 ┌──────────────────────────────────────────────────────────────────────────────────┐
 │                             ESTAÇÕES & SERVIDORES WINDOWS                        │
 └──────────────────────────────────────────────────────────────────────────────────┘
-   [spektr-agent.exe (Go v2.50.45.0)] ─── Windows Service (SpektrAgent)
+   [spektr-agent.exe (Go v2.50.52)] ─── Windows Service (SpektrAgent)
          │
          ├── WMI Engine: Monitoramento de CPU, RAM, SMART de Discos, Rede
          ├── SQLite Local Buffer: Fila de contingência store-and-forward
@@ -82,27 +87,26 @@ Projetado para substituir ferramentas legadas e caras de mercado (como TeamViewe
 ## 3. Tecnologias, Linguagens & Versões
 
 ### Agente Windows (`/agent`):
-* **Linguagem**: Go (Golang) `1.21+`
-* **Arquitetura**: x86_64 Windows Service nativo (`golang.org/x/sys/windows`)
-* **Persistência Local**: SQLite store-and-forward
-* **Comunicação**: Gorilla WebSocket com TLS e reconexão exponencial com jitter
+* **Linguagem**: Go (Golang) `1.26.0` (binário atual `v2.50.52`)
+* **Arquitetura**: x86_64 Windows Service nativo (`golang.org/x/sys v0.50.0`)
+* **Persistência Local**: SQLite store-and-forward (`modernc.org/sqlite v1.62.0`)
+* **Comunicação & Coleta**: Gorilla WebSocket (`v1.5.3`), WMI (`v1.2.4`), Winget CLI, Win32 WTS
 
-### Backend API & Workers (`/backend`):
-* **Framework**: Fastify `^5.7.2`
-* **Linguagem**: TypeScript `^5.3.3` (executado via `ts-node` em dev / compilado em prod)
-* **WebSockets**: `@fastify/websocket ^11.3.0`
-* **Cache & Filas**: Redis (`ioredis ^6.0.0` e `@upstash/redis ^1.38.2`)
-* **Banco de Dados**: MySQL 8.0 (`mysql2 ^3.23.4`)
-* **Segurança**: `@fastify/helmet`, `@fastify/rate-limit`, `jose ^6.2.10`, `bcrypt ^6.0.0`
-* **Inteligência Artificial**: Anthropic Claude (`^0.120.0`), Google Gemini (`^0.24.1`), OpenAI (`^4.28.4`)
+### Backend API & Workers (`/backend` — `v2.50.50`):
+* **Framework**: Fastify `^5.12.8`
+* **Linguagem**: TypeScript `^5.3.3`
+* **WebSockets**: `@fastify/websocket ^11.3.7`
+* **Cache & Filas**: Redis (`ioredis ^6.0.0` e `@upstash/redis ^1.41.0`)
+* **Banco de Dados**: MySQL 8.0 (`mysql2 ^3.24.6`)
+* **Segurança & Validação**: `@fastify/helmet ^13.2.0`, `@fastify/rate-limit ^11.2.2`, `jose ^6.2.18`, `bcrypt ^6.0.0`, `otpauth ^9.6.0`, `zod ^4.6.7`
+* **Inteligência Artificial**: Anthropic Claude (`^0.120.0`), Google GenAI (`@google/genai ^3.6.1`), OpenAI (`^4.28.4`)
 
 ### Frontend Dashboard (`/frontend`):
 * **Framework**: Next.js `16.4.6`
-* **Biblioteca UI**: React `19.2.8`
-* **Estilização**: Tailwind CSS `^4` + Shadcn UI
-* **Gerenciamento de Estado**: TanStack React Query `^5.101.4`
-* **Gráficos**: Recharts `^3.8.1`
-* **Mapas**: MapLibre GL `^6.17.0`
+* **Biblioteca UI**: React `19.3.1`
+* **Estilização**: Tailwind CSS `^4.3.5` + Shadcn UI (`^4.23.0`) + Radix UI (`^1.8.1`) + Lucide React (`^1.76.0`)
+* **Gerenciamento de Estado**: TanStack React Query `^5.108.0`
+* **Gráficos & Mapas**: Recharts `^3.11.0`, MapLibre GL `^6.19.0`, JSPDF `^4.2.1`, SheetJS (`xlsx 0.20.3`)
 
 ---
 
@@ -111,28 +115,30 @@ Projetado para substituir ferramentas legadas e caras de mercado (como TeamViewe
 ```
 SPEKTR-RMM/
 │
-├── agent/                      # Código-fonte do Agente Windows em Go
-│   ├── main.go                 # Ponto de entrada, loop de serviço, WMI e WebSocket
-│   ├── go.mod                  # Declaração de dependências Go
-│   └── spektr-agent.exe        # Binário compilado final (v2.50.45.0)
+├── agent/                      # Código-fonte do Agente Windows em Go (v2.50.52)
+│   ├── main.go                 # Ponto de entrada, serviço Windows, WMI, Winget, Self-Healing, RDP e WS
+│   ├── go.mod                  # Declaração de dependências Go 1.26
+│   └── spektr-agent.exe        # Binário compilado final (v2.50.52)
 │
-├── backend/                    # API Fastify e Workers de IA
+├── backend/                    # API Fastify 5.12 e Workers de IA (v2.50.50)
 │   ├── src/
 │   │   ├── index.ts            # Ponto de entrada Fastify, rotas HTTP e handler /ws
-│   │   ├── routes/             # Rotas de telemetria, autenticação e dispositivos
-│   │   ├── services/           # Lógica de banco, Redis e validação de chaves
+│   │   ├── routes/             # admin, agent, ai, audit, auth, deploy, groups, machines, patches, policies, reports, scripts, webhooks
+│   │   ├── services/           # Lógica de banco, Redis, self-healing e validação de chaves
 │   │   ├── workers/            # Processamento de IA preditiva (ai-worker.ts)
 │   │   └── scripts/            # Seed de administradores e chaves mestras
 │   ├── package.json            # Dependências da API
 │   └── tsconfig.json           # Configurações do compilador TypeScript
 │
-├── frontend/                   # Dashboard administrativo em Next.js
-│   ├── src/                    # Código-fonte do dashboard
-│   │   ├── app/                # Next.js App Router (páginas e layouts)
-│   │   ├── components/         # Componentes Shadcn, gráficos Recharts e modais
-│   │   └── hooks/              # Hooks do TanStack Query para atualização automática
+├── frontend/                   # Dashboard administrativo em Next.js 16 + React 19.3
+│   ├── app/                    # App Router: admin, ai, audit, auth, deploy, inventory, login, map, patches, policies, privacidade, processes, rdp, reports, resilience, scripts, settings, telemetry, terminal, termos
+│   ├── components/             # Componentes Shadcn, Identidade v3.0, gráficos Recharts e modais
 │   ├── package.json            # Dependências do frontend
-│   └── next.config.ts          # Configurações do Next.js
+│   └── next.config.mjs         # Configurações do Next.js
+│
+├── spektr-site/                # Site Institucional v3.0 (SEO, JSON-LD, sitemap, llms.txt, Dark/Light)
+├── desktop/                    # Utilitários e recursos de captura desktop/RDP
+├── founder/                    # Materiais executivos e governança do produto
 │
 ├── db/                         # Schemas e scripts de migração MySQL
 │   └── schema.sql              # DDL de dispositivos, métricas, alertas e agent_keys
@@ -222,6 +228,7 @@ npm run dev
 ## 8. Produção, Deploy & Infraestrutura Hostinger
 
 * **Frontend Oficial**: [`https://spektr.objetivaatacadista.com.br`](https://spektr.objetivaatacadista.com.br)
+* **Site Institucional**: [`https://institucional.spektr.objetivaatacadista.com.br`](https://institucional.spektr.objetivaatacadista.com.br)
 * **API Backend**: [`https://api-spektr.objetivaatacadista.com.br`](https://api-spektr.objetivaatacadista.com.br)
 * **WebSocket Endpoint**: `wss://api-spektr.objetivaatacadista.com.br/ws`
 * **Política de Redirecionamento**: As conexões `/ws` são preservadas contra redirecionamentos HTTP 308 no Fastify, garantindo conectividade estável para centenas de agentes Windows simultâneos.
