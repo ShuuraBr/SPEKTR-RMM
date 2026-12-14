@@ -353,11 +353,13 @@ async function ensureSchema() {
     ON DUPLICATE KEY UPDATE name=name
   `).catch(() => {});
 
-  await db.execute(`
-    INSERT INTO agent_keys (id, client_id, key_value, name, is_active)
-    VALUES ('key_master_objetiva', 'default', 'REDACTED_MASTER_KEY', 'Chave Master Objetiva', 1)
-    ON DUPLICATE KEY UPDATE is_active=1
-  `).catch(() => {});
+  if (process.env.MASTER_AGENT_KEY) {
+    await db.execute(`
+      INSERT INTO agent_keys (id, client_id, key_value, name, is_active)
+      VALUES ('key_master_objetiva', 'default', ?, 'Chave Master Objetiva', 1)
+      ON DUPLICATE KEY UPDATE key_value=VALUES(key_value), is_active=1
+    `, [process.env.MASTER_AGENT_KEY]).catch(() => {});
+  }
 
   await db.execute(`
     INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
