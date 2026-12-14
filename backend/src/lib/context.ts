@@ -20,7 +20,13 @@ export const db: Pool = getDB();
 export const cache: CacheClient = getCache();
 
 export const n = (v: any): any => (v === undefined || v === '' ? null : v);
-export const JWT_SECRET = process.env.JWT_SECRET ?? 'spektr-dev-secret-key-change-in-production';
+export const JWT_SECRET = (() => {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('FATAL: JWT_SECRET deve ser configurado via variável de ambiente em produção.');
+  }
+  return randomBytes(32).toString('hex');
+})();
 export const JWT_EXPIRY = process.env.JWT_EXPIRY ?? '24h';
 
 export const CODE_AGENT_VERSION = '2.50.52';

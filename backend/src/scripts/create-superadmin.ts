@@ -8,18 +8,25 @@ import bcrypt from 'bcrypt';
 import { randomUUID, createHash } from 'crypto';
 
 async function main() {
-  const host = process.env.DB_HOST || '193.203.175.70';
+  const host = process.env.DB_HOST;
   const port = parseInt(process.env.DB_PORT || '3306', 10);
-  const user = process.env.DB_USER || 'u437346867_spektr';
-  const password = process.env.DB_PASSWORD || 'REDACTED_SECRET';
-  const database = process.env.DB_NAME || 'u437346867_spektr';
+  const user = process.env.DB_USER;
+  const password = process.env.DB_PASSWORD;
+  const database = process.env.DB_NAME;
+
+  if (!host || !user || !password || !database) {
+    throw new Error('[SEED] Defina DB_HOST, DB_USER, DB_PASSWORD e DB_NAME no ambiente antes de executar.');
+  }
 
   console.log(`[SEED] Conectando ao MySQL em ${host}:${port}/${database}...`);
   const conn = await mysql.createConnection({ host, port, user, password, database });
 
   const adminEmail = process.env.ADMIN_EMAIL || 'admin@apispektr.objetivaatacadista.com.br';
   const adminName = process.env.ADMIN_NAME || 'Diretoria Objetiva (SuperAdmin)';
-  const adminPass = process.env.ADMIN_PASSWORD || 'REDACTED_SECRET';
+  const adminPass = process.env.ADMIN_PASSWORD;
+  if (!adminPass) {
+    throw new Error('[SEED] Defina ADMIN_PASSWORD no ambiente antes de executar.');
+  }
 
   // 1. Verificar se o tenant mestre existe
   const [existingClients] = await conn.execute<any[]>(

@@ -169,7 +169,7 @@ copy .\spektr-agent.exe "C:\Program Files\SpektrRMM\"
 cd "C:\Program Files\SpektrRMM"
 
 # 2. Instale e configure a chave mestre da empresa
-.\spektr-agent.exe -service install -key "REDACTED_MASTER_KEY"
+.\spektr-agent.exe -service install -key "<SUA_MASTER_AGENT_KEY>"
 
 # 3. Inicie o serviço
 .\spektr-agent.exe -service start

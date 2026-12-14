@@ -11,10 +11,10 @@ services:
     container_name: spektr-mysql
     restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: spektr_root_dev
-      MYSQL_DATABASE: spektr
-      MYSQL_USER: spektr_app
-      MYSQL_PASSWORD: spektr_dev_pass
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-spektr_root_dev}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-spektr}
+      MYSQL_USER: ${MYSQL_USER:-spektr_app}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-spektr_dev_pass}
     ports:
       - "3306:3306"
     volumes:

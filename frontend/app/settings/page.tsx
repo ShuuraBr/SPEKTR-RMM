@@ -507,10 +507,10 @@ export default function SettingsPage() {
           <Section title="Banco de Dados & Armazenamento" icon={<Database size={14}/>} saved={saved === 'db'}>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <Field label="Host">
-                <input defaultValue="193.203.175.70:3306" readOnly className={inputCls + ' opacity-50 cursor-not-allowed'}/>
+                <input defaultValue="Gerenciado via ambiente (Hostinger)" readOnly className={inputCls + ' opacity-50 cursor-not-allowed'}/>
               </Field>
               <Field label="Banco">
-                <input defaultValue="u437346867_spektr" readOnly className={inputCls + ' opacity-50 cursor-not-allowed'}/>
+                <input defaultValue="Configurado no servidor" readOnly className={inputCls + ' opacity-50 cursor-not-allowed'}/>
               </Field>
               <Field label="Status">
                 <div className="flex items-center gap-2 h-9 text-sm text-emerald-400">
