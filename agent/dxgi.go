@@ -277,18 +277,34 @@ func (d *dxgiCapturer) initLocked(monitorIdx int) error {
 	return nil
 }
 
-// copyBGRAToRGBA converte BGRA (DXGI staging) para RGBA (image.RGBA) com downscale bilinear opcional.
-func copyBGRAToRGBA(src []byte, rowPitch, srcW, srcH int, dst *image.RGBA) {
+// copyBGRAToRGBARect converte apenas a região retangular [rx0,ry0)-(rx1,ry1) (em coords dst) de BGRA para RGBA.
+// Quando apenas um dirty rect pequeno muda (ex: cursor piscando ou digitação), reduz trabalho de CPU em até 500x.
+func copyBGRAToRGBARect(src []byte, rowPitch, srcW, srcH int, dst *image.RGBA, rx0, ry0, rx1, ry1 int) {
 	dstW := dst.Bounds().Dx()
 	dstH := dst.Bounds().Dy()
+	if rx0 < 0 {
+		rx0 = 0
+	}
+	if ry0 < 0 {
+		ry0 = 0
+	}
+	if rx1 > dstW {
+		rx1 = dstW
+	}
+	if ry1 > dstH {
+		ry1 = dstH
+	}
+	if rx0 >= rx1 || ry0 >= ry1 {
+		return
+	}
 	dpix := dst.Pix
 	dstride := dst.Stride
 
 	if srcW == dstW && srcH == dstH {
-		for y := 0; y < srcH; y++ {
+		for y := ry0; y < ry1; y++ {
 			srow := y * rowPitch
 			drow := y * dstride
-			for x := 0; x < srcW; x++ {
+			for x := rx0; x < rx1; x++ {
 				si := srow + x*4
 				di := drow + x*4
 				dpix[di] = src[si+2]   // R
@@ -300,10 +316,10 @@ func copyBGRAToRGBA(src []byte, rowPitch, srcW, srcH int, dst *image.RGBA) {
 		return
 	}
 
-	// Downscale bilinear 2x2 fixo (16.16 fixed-point) — nitidez de texto equivalente a HALFTONE
+	// Downscale bilinear 2x2 fixo (16.16 fixed-point) apenas dentro do retângulo alterado
 	xRatio := ((srcW - 1) << 16) / maxInt(dstW-1, 1)
 	yRatio := ((srcH - 1) << 16) / maxInt(dstH-1, 1)
-	for dy := 0; dy < dstH; dy++ {
+	for dy := ry0; dy < ry1; dy++ {
 		syFP := dy * yRatio
 		sy0 := syFP >> 16
 		sy1 := sy0 + 1
@@ -317,7 +333,7 @@ func copyBGRAToRGBA(src []byte, rowPitch, srcW, srcH int, dst *image.RGBA) {
 		srow1 := sy1 * rowPitch
 		drow := dy * dstride
 
-		for dx := 0; dx < dstW; dx++ {
+		for dx := rx0; dx < rx1; dx++ {
 			sxFP := dx * xRatio
 			sx0 := sxFP >> 16
 			sx1 := sx0 + 1
@@ -344,6 +360,11 @@ func copyBGRAToRGBA(src []byte, rowPitch, srcW, srcH int, dst *image.RGBA) {
 			dpix[di+3] = 255
 		}
 	}
+}
+
+// copyBGRAToRGBA converte o frame completo BGRA para RGBA.
+func copyBGRAToRGBA(src []byte, rowPitch, srcW, srcH int, dst *image.RGBA) {
+	copyBGRAToRGBARect(src, rowPitch, srcW, srcH, dst, 0, 0, dst.Bounds().Dx(), dst.Bounds().Dy())
 }
 
 func maxInt(a, b int) int {
@@ -490,7 +511,18 @@ func captureDeltaDXGI(monitorIdx, scalePercent, quality int, forceKeyframe bool,
 	}
 	totalBytes := int(mapped.RowPitch) * srcH
 	srcSlice := unsafe.Slice((*byte)(unsafe.Pointer(mapped.PData)), totalBytes)
-	copyBGRAToRGBA(srcSlice, int(mapped.RowPitch), srcW, srcH, d.rgba)
+	if !forceKeyframe && d.tilesValid && len(dirtyRects) > 0 && len(dirtyRects) <= 32 {
+		// Converte APENAS os dirty rects reportados pela GPU (evita copiar 8.3 MB por frame!)
+		for _, r := range dirtyRects {
+			rx0 := int(r.Left) * dstW / srcW
+			ry0 := int(r.Top) * dstH / srcH
+			rx1 := (int(r.Right)*dstW+srcW-1)/srcW + 1
+			ry1 := (int(r.Bottom)*dstH+srcH-1)/srcH + 1
+			copyBGRAToRGBARect(srcSlice, int(mapped.RowPitch), srcW, srcH, d.rgba, rx0, ry0, rx1, ry1)
+		}
+	} else {
+		copyBGRAToRGBA(srcSlice, int(mapped.RowPitch), srcW, srcH, d.rgba)
+	}
 	comCall(d.ctx, 15, d.staging, 0) // Unmap
 
 	// Mapear dirty rects da GPU para a grade 8x6 (ou hash fallback quando driver não informa dirty rects)
@@ -561,30 +593,48 @@ func captureDeltaDXGI(monitorIdx, scalePercent, quality int, forceKeyframe bool,
 		return capturedFrame{data: out, w: dstW, h: dstH, isDelta: false, engine: "dxgi"}, false, nil
 	}
 
-	// Delta tiles: codifica APENAS os blocos modificados
-	tiles := make([]RDPTile, 0, len(dirty))
-	var tbuf bytes.Buffer
-	for _, dt := range dirty {
-		tbuf.Reset()
+	// Delta tiles: codifica APENAS os blocos modificados (em paralelo quando >= 4 tiles)
+	tiles := make([]RDPTile, len(dirty))
+	encodeOne := func(i int) {
+		dt := dirty[i]
+		var tbuf bytes.Buffer
 		sub := d.rgba.SubImage(image.Rect(dt.x, dt.y, dt.x+dt.w, dt.y+dt.h))
 		if err := jpeg.Encode(&tbuf, sub, &jpeg.Options{Quality: quality}); err != nil {
-			continue
+			return
 		}
 		raw := make([]byte, tbuf.Len())
 		copy(raw, tbuf.Bytes())
-		tiles = append(tiles, RDPTile{
-			X:   dt.x,
-			Y:   dt.y,
-			W:   dt.w,
-			H:   dt.h,
-			Raw: raw,
-		})
+		tiles[i] = RDPTile{X: dt.x, Y: dt.y, W: dt.w, H: dt.h, Raw: raw}
 		d.tileHashes[dt.idx] = dt.hash
 	}
-	if len(tiles) == 0 {
+	if len(dirty) >= 4 {
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 4)
+		for i := range dirty {
+			wg.Add(1)
+			sem <- struct{}{}
+			go func(idx int) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				encodeOne(idx)
+			}(i)
+		}
+		wg.Wait()
+	} else {
+		for i := range dirty {
+			encodeOne(i)
+		}
+	}
+	outTiles := tiles[:0]
+	for _, t := range tiles {
+		if len(t.Raw) > 0 {
+			outTiles = append(outTiles, t)
+		}
+	}
+	if len(outTiles) == 0 {
 		return capturedFrame{engine: "dxgi"}, true, nil
 	}
-	return capturedFrame{tiles: tiles, w: dstW, h: dstH, isDelta: true, engine: "dxgi"}, false, nil
+	return capturedFrame{tiles: outTiles, w: dstW, h: dstH, isDelta: true, engine: "dxgi"}, false, nil
 }
 
 // Estado do seletor automático DXGI -> GDI com cooldown para evitar retry a cada tick em VMs/UAC.

@@ -96,9 +96,11 @@ type RDPSession struct {
 	StopChan   chan struct{}
 	stopOnce   sync.Once
 	HDesk      uintptr
-	Monitors   []RDPMonitorInfo // populated in subprocess mode
-	Quality    int64            // JPEG quality, adjusted live
-	ForceKey   int32            // atomic: 1 forces immediate full keyframe
+	Monitors    []RDPMonitorInfo // populated in subprocess mode
+	Quality     int64            // JPEG quality, adjusted live
+	ForceKey    int32            // atomic: 1 forces immediate full keyframe
+	InFlight    int32            // atomic: frames enviados aguardando ACK do browser (anti-bufferbloat)
+	LastAckUnix int64            // atomic: UnixMilli do último ACK recebido
 }
 
 var (
@@ -821,9 +823,9 @@ $w.ShowDialog() | Out-Null
 	var curMonitorVal int64 = int64(monitorIdx)
 	getCurMonitor := func() int { return int(atomic.LoadInt64(&curMonitorVal)) }
 	setCurMonitor := func(v int) { atomic.StoreInt64(&curMonitorVal, int64(v)) }
-	var curQuality int64 = 82
+	var curQuality int64 = 76
 	if scalePercent == 100 {
-		curQuality = 88 // Nitidez cristalina em 100% de escala
+		curQuality = 78 // Rápido e leve em movimento; nitidez progressiva sobe para 86 ao parar
 	}
 	getQuality := func() int { return int(atomic.LoadInt64(&curQuality)) }
 	setQuality := func(v int) { atomic.StoreInt64(&curQuality, int64(v)) }
@@ -978,17 +980,31 @@ $w.ShowDialog() | Out-Null
 		}
 	}()
 
-	// Loop principal DeskRT + DXGI GPU: até 60 FPS (16ms), envio 0 bytes em tela parada, binário puro 0x0C
-	ticker := time.NewTicker(16 * time.Millisecond)
+	// Loop principal DeskRT + DXGI GPU: 30 FPS (33ms) fluido + nitidez progressiva ao parar (0 bytes em idle)
+	ticker := time.NewTicker(33 * time.Millisecond)
 	defer ticker.Stop()
 	lastSentAt := time.Now()
+	lastChangeAt := time.Now()
+	needsCrisp := false
 	for range ticker.C {
 		wantKey := atomic.SwapInt32(&forceKey, 0) == 1
-		cf, unchanged, ferr := captureDeltaSmart(getCurMonitor(), getScale(), getQuality(), wantKey)
+		q := getQuality()
+		cf, unchanged, ferr := captureDeltaSmart(getCurMonitor(), getScale(), q, wantKey)
 		if ferr != nil {
 			continue
 		}
 		if unchanged {
+			// Progressive crispness (estilo DeskRT): após 450ms parado, envia 1 keyframe nítido (q=86)
+			if needsCrisp && q < 86 && time.Since(lastChangeAt) >= 450*time.Millisecond {
+				needsCrisp = false
+				if crisp, u2, err2 := captureDeltaSmart(getCurMonitor(), getScale(), 86, true); err2 == nil && !u2 {
+					if body := encodeBinaryRDPBody(crisp); len(body) > 0 {
+						sendMsg(0x0C, body)
+						lastSentAt = time.Now()
+						continue
+					}
+				}
+			}
 			if time.Since(lastSentAt) >= 3*time.Second {
 				sendMsg(0x0B, nil) // keepalive leve para não expirar deadline TCP
 				lastSentAt = time.Now()
@@ -997,7 +1013,10 @@ $w.ShowDialog() | Out-Null
 		}
 		if body := encodeBinaryRDPBody(cf); len(body) > 0 {
 			sendMsg(0x0C, body)
-			lastSentAt = time.Now()
+			now := time.Now()
+			lastSentAt = now
+			lastChangeAt = now
+			needsCrisp = q < 86
 		}
 	}
 }
@@ -1025,6 +1044,8 @@ var (
 	cachedHBmp        uintptr
 	cachedOldBmp      uintptr
 	cachedImg         *image.RGBA
+	cachedMons        []RDPMonitorInfo
+	cachedMonsAt      time.Time
 )
 
 func fastPixelHash(pix []byte) uint64 {
@@ -1097,9 +1118,20 @@ func captureDeltaGDI(monitorIdx int, scalePercent int, quality int, forceKeyfram
 	vh, _, _ := procGetSystemMetrics.Call(uintptr(SM_CYVIRTUALSCREEN))
 	x, y, w, h := int(int32(vx)), int(int32(vy)), int(vw), int(vh)
 	if monitorIdx >= 0 {
-		monitors := enumRDPMonitors()
-		if len(monitors) == 0 {
-			monitors = safeEnumMonitors()
+		gdiResMu.Lock()
+		needEnum := len(cachedMons) == 0 || time.Since(cachedMonsAt) > 5*time.Second || cachedMonitorIdx != monitorIdx
+		monitors := cachedMons
+		gdiResMu.Unlock()
+		if needEnum {
+			fresh := enumRDPMonitors()
+			if len(fresh) == 0 {
+				fresh = safeEnumMonitors()
+			}
+			gdiResMu.Lock()
+			cachedMons = fresh
+			cachedMonsAt = time.Now()
+			monitors = fresh
+			gdiResMu.Unlock()
 		}
 		if monitorIdx < len(monitors) {
 			m := monitors[monitorIdx]
@@ -1735,18 +1767,37 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 		}()
 
 		const (
-			qualityMax  = 90
-			qualityMin  = 55
-			qualityStep = 10
-			windowSize  = 20
+			qualityMax  = 86
+			qualityMin  = 52
+			qualityStep = 8
+			windowSize  = 16
 			scaleMin    = 65 // Nunca cai para 25% pixelado!
 			scaleStep   = 15
 		)
 		origScale := sess.Scale
 		curScale := sess.Scale
 		frameN, slowFrames := 0, 0
+		var lastHealAt time.Time
+		needHeal := false
 
 		sendCapturedFrame := func(cf capturedFrame, helperState *captureHelperState) {
+			// Flow-control fim-a-fim (anti-bufferbloat): se o browser ainda tem >= 3 frames pendentes
+			// e respondeu ACK nos últimos 600ms, pula delta para não acumular segundos de fila TCP.
+			if cf.isDelta {
+				inFlight := atomic.LoadInt32(&sess.InFlight)
+				lastAck := atomic.LoadInt64(&sess.LastAckUnix)
+				nowMs := time.Now().UnixMilli()
+				if inFlight >= 3 && lastAck > 0 && (nowMs-lastAck) < 600 {
+					needHeal = true
+					slowFrames++
+					return
+				}
+				// Se passou > 600ms sem ACK (ex: browser antigo sem ACK), reseta janela para não travar
+				if inFlight >= 3 && (lastAck == 0 || (nowMs-lastAck) >= 600) {
+					atomic.StoreInt32(&sess.InFlight, 0)
+				}
+			}
+
 			body := cf.rawBin
 			if len(body) == 0 {
 				body = encodeBinaryRDPBody(cf)
@@ -1761,16 +1812,26 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 
 			sendStart := time.Now()
 			sent := a.sendDroppableBinary(pkt)
-			if !sent || time.Since(sendStart) > 65*time.Millisecond {
+			if sent {
+				atomic.AddInt32(&sess.InFlight, 1)
+				if !cf.isDelta {
+					needHeal = false
+				}
+			} else {
+				needHeal = true
+			}
+			if !sent || time.Since(sendStart) > 55*time.Millisecond {
 				slowFrames++
 			}
-			// Se um frame (keyframe ou delta) foi descartado por congestionamento WS, força keyframe para curar tiles perdidos
-			if !sent {
+			// Cura de tiles perdidos com debounce rígido (>= 1.5s) — elimina tempestade de keyframes!
+			if needHeal && time.Since(lastHealAt) >= 1500*time.Millisecond {
+				lastHealAt = time.Now()
+				needHeal = false
 				atomic.StoreInt32(&sess.ForceKey, 1)
 				if helperState != nil {
 					q := int(atomic.LoadInt64(&sess.Quality))
 					if q <= 0 {
-						q = 82
+						q = 74
 					}
 					if j, jerr := json.Marshal(map[string]int{"quality": q}); jerr == nil {
 						_ = helperState.sendHelperCmd(0x05, j)
@@ -1932,6 +1993,17 @@ func (a *Agent) stopRDPSession(sessionID string) {
 		})
 		return true
 	})
+}
+
+// handleRDPAck reduz a janela de frames em voo quando o browser confirma renderização no canvas.
+func (a *Agent) handleRDPAck(sessionID string) {
+	if v, ok := rdpSessions.Load(sessionID); ok {
+		s := v.(*RDPSession)
+		atomic.StoreInt64(&s.LastAckUnix, time.Now().UnixMilli())
+		if cur := atomic.AddInt32(&s.InFlight, -1); cur < 0 {
+			atomic.StoreInt32(&s.InFlight, 0)
+		}
+	}
 }
 
 func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {

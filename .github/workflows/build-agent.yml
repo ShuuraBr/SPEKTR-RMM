@@ -10,7 +10,8 @@ on:
     branches: [main]
     paths:
       - 'agent/**'
-      - '!backend/agent-binary/spektr-agent.exe'
+      - 'agent-unix/**'
+      - '!backend/agent-binary/**'
 
 permissions:
   contents: write
@@ -64,11 +65,26 @@ jobs:
           mv backend/agent-binary/spektr-agent-signed.exe backend/agent-binary/spektr-agent.exe
           rm -f /tmp/signing.pfx
 
+      - name: Build Unix binaries (Linux & macOS)
+        working-directory: agent-unix
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p ../backend/agent-binary
+          GOOS=linux  GOARCH=amd64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-linux-amd64 .
+          GOOS=linux  GOARCH=arm64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-linux-arm64 .
+          GOOS=darwin GOARCH=amd64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-darwin-amd64 .
+          GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-darwin-arm64 .
+
       - name: Commit binary if it changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add backend/agent-binary/spektr-agent.exe
+          git add backend/agent-binary/spektr-agent.exe \
+                  backend/agent-binary/spektr-agent-linux-amd64 \
+                  backend/agent-binary/spektr-agent-linux-arm64 \
+                  backend/agent-binary/spektr-agent-darwin-amd64 \
+                  backend/agent-binary/spektr-agent-darwin-arm64
           if git diff --cached --quiet; then
             echo "Binary unchanged, nothing to commit."
           else

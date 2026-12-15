@@ -30,6 +30,17 @@ func TestCopyBGRAToRGBAIdentityAndDownscale(t *testing.T) {
 	if scaled.Pix[0] != 30 || scaled.Pix[1] != 20 || scaled.Pix[2] != 10 || scaled.Pix[3] != 255 {
 		t.Fatalf("bilinear downscale mismatch: got %v", scaled.Pix[:4])
 	}
+
+	// Partial dirty-rect update: only (2,1)-(4,2) should be touched, pixel (0,0) stays zero
+	partial := image.NewRGBA(image.Rect(0, 0, srcW, srcH))
+	copyBGRAToRGBARect(src, rowPitch, srcW, srcH, partial, 2, 1, 4, 2)
+	if partial.Pix[0] != 0 || partial.Pix[3] != 0 {
+		t.Fatalf("pixel outside dirty rect was modified: %v", partial.Pix[:4])
+	}
+	off := 1*partial.Stride + 2*4
+	if partial.Pix[off] != 30 || partial.Pix[off+1] != 20 || partial.Pix[off+2] != 10 {
+		t.Fatalf("pixel inside dirty rect mismatch: %v", partial.Pix[off:off+4])
+	}
 }
 
 func TestEncodeBinaryRDPFrameKeyframeAndDelta(t *testing.T) {

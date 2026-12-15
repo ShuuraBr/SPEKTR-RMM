@@ -786,11 +786,16 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     });
     socket.on('message', (raw: Buffer) => {
       const agentSocket = agentSockets.get(id);
-      if (!agentSocket) return;
+      if (!agentSocket || agentSocket.readyState !== 1) return;
       try {
-        const { input_type, data } = JSON.parse(raw.toString());
+        const parsed = JSON.parse(raw.toString());
+        if (parsed?.type === 'ack') {
+          agentSocket.send(JSON.stringify({ type: 'rdp_ack', payload: { session_id: sessionId } }), { compress: false });
+          return;
+        }
+        const { input_type, data } = parsed;
         const signed = signCommand('rdp_input', { session_id: sessionId, input_type, data });
-        agentSocket.send(JSON.stringify(signed));
+        agentSocket.send(JSON.stringify(signed), { compress: false });
       } catch {}
     });
   });

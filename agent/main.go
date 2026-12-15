@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.58"
+	AgentVersion     = "2.50.59"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -147,7 +147,13 @@ func (a *Agent) connect(ctx context.Context) {
 			"X-Machine-ID": {a.machineID}, "X-API-Key": {a.apiKey}, "X-Agent-Ver": {AgentVersion},
 			"User-Agent": {"Spektr-Agent/" + AgentVersion},
 		}
-		conn, _, err := websocket.DefaultDialer.DialContext(ctx, a.serverURL, hdr)
+		dialer := websocket.Dialer{
+			HandshakeTimeout:  15 * time.Second,
+			ReadBufferSize:    64 * 1024,
+			WriteBufferSize:   128 * 1024, // 128 KB: frame RDP sai em 1 syscall em vez de 32 syscalls de 4 KB
+			EnableCompression: false,      // Sem perMessageDeflate: zero CPU desperdiçada recomprimindo JPEG
+		}
+		conn, _, err := dialer.DialContext(ctx, a.serverURL, hdr)
 		if err != nil {
 			log.Printf("[WS] retry in %s: %v", ReconnectWait, err)
 			time.Sleep(ReconnectWait)
@@ -299,6 +305,13 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			a.send(map[string]interface{}{"type": "usb_unblocked", "payload": map[string]interface{}{"machine_id": a.machineID}})
 		case "ping":
 			a.send(map[string]string{"type": "pong"})
+		case "rdp_ack":
+			var p struct {
+				SessionID string `json:"session_id"`
+			}
+			if json.Unmarshal(cmd["payload"], &p) == nil && p.SessionID != "" {
+				a.handleRDPAck(p.SessionID)
+			}
 		case "remote_shell_request":
 			var p struct {
 				SessionID    string `json:"session_id"`

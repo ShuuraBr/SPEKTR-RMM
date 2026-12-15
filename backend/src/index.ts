@@ -584,8 +584,9 @@ async function main() {
           const clientWs = rdpBinarySockets.get(sid);
           if (clientWs && clientWs.readyState === 1) {
             try {
-              if ((clientWs.bufferedAmount ?? 0) < 262144 || raw[1] === 0x01) {
-                clientWs.send(out);
+              // Backpressure rígido (128 KB): sem fila acumulada em links WAN lentos + compress:false (JPEG já é comprimido)
+              if ((clientWs.bufferedAmount ?? 0) < 131072 || raw[1] === 0x01) {
+                clientWs.send(out, { compress: false });
               }
             } catch {}
           }

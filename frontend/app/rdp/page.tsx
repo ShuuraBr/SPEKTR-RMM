@@ -44,7 +44,13 @@ export default function RDPPage() {
   const [statusMsg, setStatusMsg]   = useState('');
   const [frameW, setFrameW]         = useState(0);
   const [frameH, setFrameH]         = useState(0);
-  const [cursorPos, setCursorPos]   = useState({ x: 0, y: 0, visible: false });
+  const cursorElRef                 = useRef<HTMLDivElement | null>(null);
+  const frameWRef                   = useRef(0);
+  const frameHRef                   = useRef(0);
+  const frameKBRef                  = useRef(0);
+  const captureEngineRef            = useRef<'dxgi' | 'gdi' | 'sse'>('sse');
+  const binQueueRef                 = useRef<ArrayBuffer[]>([]);
+  const binDecodingRef              = useRef(false);
   const [clipboardMsg, setClipboardMsg] = useState('');
   const [operatorLabel, setOperatorLabel] = useState('Você');
   const [curtainEnabled, setCurtainEnabled] = useState(false);
@@ -324,6 +330,11 @@ export default function RDPPage() {
       fpsRef.current = 0;
       setBandwidthKBs(Math.round(bytesSecRef.current / 1024));
       bytesSecRef.current = 0;
+      // Sincroniza metadados de vídeo 1x/s em vez de 30-60x/s (elimina re-renders React por frame)
+      setFrameW(prev => (prev !== frameWRef.current ? frameWRef.current : prev));
+      setFrameH(prev => (prev !== frameHRef.current ? frameHRef.current : prev));
+      setFrameKB(prev => (prev !== frameKBRef.current ? frameKBRef.current : prev));
+      setCaptureEngine(prev => (prev !== captureEngineRef.current ? captureEngineRef.current : prev));
     }, 1000);
     return () => { clearInterval(t); cancelAnimationFrame(rafRef.current); };
   }, []);
@@ -353,86 +364,109 @@ export default function RDPPage() {
     return decodeBlobToBitmap(new Blob([bytes], { type: 'image/jpeg' }));
   }, [decodeBlobToBitmap]);
 
-  const renderBinaryFrame = useCallback((buf: ArrayBuffer) => {
-    if (buf.byteLength < 7) return;
-    const dv = new DataView(buf);
-    if (dv.getUint8(0) !== 0x53) return; // Magic 'S'
-    const frameType = dv.getUint8(1); // 0x01=keyframe, 0x02=delta tiles
-    const flags = dv.getUint8(2);
-    const fw = dv.getUint16(3, false);
-    const fh = dv.getUint16(5, false);
-    if (!fw || !fh) return;
+  const drainBinaryQueue = useCallback(async () => {
+    if (binDecodingRef.current) return;
+    binDecodingRef.current = true;
+    try {
+      while (binQueueRef.current.length > 0) {
+        const buf = binQueueRef.current.shift()!;
+        if (buf.byteLength < 7) continue;
+        const dv = new DataView(buf);
+        if (dv.getUint8(0) !== 0x53) continue; // Magic 'S'
+        const frameType = dv.getUint8(1); // 0x01=keyframe, 0x02=delta tiles
+        const flags = dv.getUint8(2);
+        const fw = dv.getUint16(3, false);
+        const fh = dv.getUint16(5, false);
+        if (!fw || !fh) continue;
 
-    if (statusRef.current !== 'connected') setS('connected', '');
-    setCaptureEngine((flags & 0x01) !== 0 ? 'dxgi' : 'gdi');
-    setFrameW(fw);
-    setFrameH(fh);
-    setFrameKB(Math.max(1, Math.round(buf.byteLength / 1024)));
-    bytesSecRef.current += buf.byteLength;
-    fpsRef.current++;
+        if (statusRef.current !== 'connected') setS('connected', '');
+        captureEngineRef.current = (flags & 0x01) !== 0 ? 'dxgi' : 'gdi';
+        frameWRef.current = fw;
+        frameHRef.current = fh;
+        frameKBRef.current = Math.max(1, Math.round(buf.byteLength / 1024));
+        bytesSecRef.current += buf.byteLength;
 
-    if (frameType === 0x01) {
-      const jpegSlice = new Uint8Array(buf, 7);
-      decodeBlobToBitmap(new Blob([jpegSlice], { type: 'image/jpeg' })).then((bmp) => {
         const canvas = canvasRef.current;
-        if (!canvas) { if ('close' in bmp) bmp.close(); return; }
+        if (!canvas) continue;
         const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-        if (!ctx) { if ('close' in bmp) bmp.close(); return; }
-        if (canvas.width !== fw || canvas.height !== fh) {
-          canvas.width = fw;
-          canvas.height = fh;
-        }
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(bmp, 0, 0, fw, fh);
-        if ('close' in bmp) bmp.close();
-      }).catch(() => {});
-      return;
-    }
+        if (!ctx) continue;
 
-    if (frameType === 0x02 && buf.byteLength >= 8) {
-      const count = dv.getUint8(7);
-      const parsed: Array<{ x: number; y: number; w: number; h: number; blob: Blob }> = [];
-      let off = 8;
-      for (let i = 0; i < count && off + 12 <= buf.byteLength; i++) {
-        const x = dv.getUint16(off, false);
-        const y = dv.getUint16(off + 2, false);
-        const w = dv.getUint16(off + 4, false);
-        const h = dv.getUint16(off + 6, false);
-        const len = dv.getUint32(off + 8, false);
-        off += 12;
-        if (len === 0 || off + len > buf.byteLength) break;
-        parsed.push({
-          x, y, w, h,
-          blob: new Blob([new Uint8Array(buf, off, len)], { type: 'image/jpeg' }),
-        });
-        off += len;
+        if (frameType === 0x01) {
+          try {
+            const bmp = await decodeBlobToBitmap(new Blob([new Uint8Array(buf, 7)], { type: 'image/jpeg' }));
+            if (canvas.width !== fw || canvas.height !== fh) {
+              canvas.width = fw;
+              canvas.height = fh;
+            }
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(bmp, 0, 0, fw, fh);
+            if ('close' in bmp) bmp.close();
+            fpsRef.current++;
+          } catch {}
+        } else if (frameType === 0x02 && buf.byteLength >= 8) {
+          const count = dv.getUint8(7);
+          const parsed: Array<{ x: number; y: number; w: number; h: number; blob: Blob }> = [];
+          let off = 8;
+          for (let i = 0; i < count && off + 12 <= buf.byteLength; i++) {
+            const x = dv.getUint16(off, false);
+            const y = dv.getUint16(off + 2, false);
+            const w = dv.getUint16(off + 4, false);
+            const h = dv.getUint16(off + 6, false);
+            const len = dv.getUint32(off + 8, false);
+            off += 12;
+            if (len === 0 || off + len > buf.byteLength) break;
+            parsed.push({
+              x, y, w, h,
+              blob: new Blob([new Uint8Array(buf, off, len)], { type: 'image/jpeg' }),
+            });
+            off += len;
+          }
+          if (parsed.length > 0) {
+            try {
+              const decoded = await Promise.all(parsed.map(async (t) => ({ t, bmp: await decodeBlobToBitmap(t.blob) })));
+              if (canvas.width !== fw || canvas.height !== fh) {
+                canvas.width = fw;
+                canvas.height = fh;
+              }
+              ctx.imageSmoothingEnabled = true;
+              ctx.imageSmoothingQuality = 'high';
+              for (const { t, bmp } of decoded) {
+                ctx.drawImage(bmp, t.x, t.y, t.w, t.h);
+                if ('close' in bmp) bmp.close();
+              }
+              fpsRef.current++;
+            } catch {}
+          }
+        }
+
+        // Envia ACK leve de controle de fluxo ao agente após pintar no canvas
+        const ws = inputWsRef.current;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          try { ws.send('{"type":"ack"}'); } catch {}
+        }
       }
-      if (parsed.length === 0) return;
-      Promise.all(parsed.map(async (t) => ({ t, bmp: await decodeBlobToBitmap(t.blob) }))).then((decoded) => {
-        const canvas = canvasRef.current;
-        if (!canvas) {
-          decoded.forEach(({ bmp }) => { if ('close' in bmp) bmp.close(); });
-          return;
-        }
-        const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-        if (!ctx) {
-          decoded.forEach(({ bmp }) => { if ('close' in bmp) bmp.close(); });
-          return;
-        }
-        if (canvas.width !== fw || canvas.height !== fh) {
-          canvas.width = fw;
-          canvas.height = fh;
-        }
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        for (const { t, bmp } of decoded) {
-          ctx.drawImage(bmp, t.x, t.y, t.w, t.h);
-          if ('close' in bmp) bmp.close();
-        }
-      }).catch(() => {});
+    } finally {
+      binDecodingRef.current = false;
     }
   }, [decodeBlobToBitmap]);
+
+  const renderBinaryFrame = useCallback((buf: ArrayBuffer) => {
+    if (buf.byteLength < 7) return;
+    const view = new Uint8Array(buf);
+    if (view[0] !== 0x53) return;
+    // Keyframe novo invalida qualquer fila antiga imediatamente (zero backlog / zero frames fora de ordem)
+    if (view[1] === 0x01) {
+      binQueueRef.current = [buf];
+    } else {
+      // Limita fila de deltas pendentes a 4 (acima disso descarta os mais antigos)
+      if (binQueueRef.current.length >= 4) {
+        binQueueRef.current.shift();
+      }
+      binQueueRef.current.push(buf);
+    }
+    drainBinaryQueue();
+  }, [drainBinaryQueue]);
 
   const scheduleFrame = useCallback((b64: string, w: number, h: number) => {
     decodeBase64ToBitmap(b64).then((bmp) => {
@@ -634,6 +668,8 @@ export default function RDPPage() {
       }).catch(() => {});
     }
     sessionRef.current = '';
+    binQueueRef.current = [];
+    frameWRef.current = 0; frameHRef.current = 0; frameKBRef.current = 0; captureEngineRef.current = 'sse';
     setS('idle', customMsg || '');
     setMonitors([]); setFps(0); setFrameKB(0); setBandwidthKBs(0); setFrameW(0); setFrameH(0);
     setCaptureEngine('sse');
@@ -734,8 +770,16 @@ export default function RDPPage() {
 
   const onMouseMove  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const { x, y } = getCanvasCoords(e);
-    if (x < 0) { setCursorPos(p => ({ ...p, visible: false })); return; }
-    setCursorPos({ x: e.clientX, y: e.clientY, visible: true });
+    const cur = cursorElRef.current;
+    if (x < 0) {
+      if (cur) cur.style.opacity = '0';
+      return;
+    }
+    // Move o cursor diretamente via GPU transform (0 re-renders React por pixel movido!)
+    if (cur) {
+      cur.style.opacity = '1';
+      cur.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+    }
     const now = performance.now();
     if (now - lastMoveSentRef.current < MOUSEMOVE_MIN_INTERVAL_MS) return;
     lastMoveSentRef.current = now;
@@ -758,7 +802,7 @@ export default function RDPPage() {
   }, []);
 
   const onMouseLeave = useCallback(() => {
-    setCursorPos(p => ({ ...p, visible: false }));
+    if (cursorElRef.current) cursorElRef.current.style.opacity = '0';
     // Mouse/click coordinates already only ever fire while actually over
     // the canvas — no extra gating needed there. Keyboard focus is NOT
     // released here: normal typing means clicking to position the cursor,
@@ -1273,12 +1317,18 @@ export default function RDPPage() {
           </div>
         )}
 
-        {/* Custom cursor — AnyDesk style: Segundo Cursor com identificação do operador e modo absoluto */}
-        {connected && inputEnabled && cursorPos.visible && (
-          <div style={{
-            position: 'fixed', left: cursorPos.x, top: cursorPos.y,
-            pointerEvents: 'none', zIndex: 9999,
-          }} className="flex items-start select-none">
+        {/* Custom cursor — AnyDesk style: transform GPU direto (0 re-renders React no mousemove!) */}
+        {connected && inputEnabled && (
+          <div
+            ref={cursorElRef}
+            style={{
+              position: 'fixed', left: 0, top: 0,
+              opacity: 0,
+              willChange: 'transform',
+              pointerEvents: 'none', zIndex: 9999,
+            }}
+            className="flex items-start select-none"
+          >
             <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.7))' }}>
               <path d="M2 1 L2 17 L6.5 13.2 L9.2 19.5 L11.8 18.4 L9.1 12.1 L15 12 Z"
                 fill="#2563EB" stroke="white" strokeWidth="1.4" strokeLinejoin="round"/>

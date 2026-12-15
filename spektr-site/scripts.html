@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Biblioteca de Scripts PowerShell para TI e MSPs — Spektr RMM</title>
-<meta name="description" content="12 scripts PowerShell prontos e gratuitos para TI: bloquear USB (LGPD), saúde SMART SSD, limpeza de disco, Winget --all, auditoria de logins e Spooler.">
+<meta name="description" content="30 scripts PowerShell prontos e gratuitos para TI e MSPs: bloquear USB (LGPD), SMART SSD, limpeza de disco, Winget, BitLocker, SMBv1, firewall, portas TCP, DNS e AD.">
 <link rel="canonical" href="https://institucional.spektr.objetivaatacadista.com.br/scripts.html">
 
 <meta property="og:type" content="article">
@@ -58,7 +58,7 @@
     {
       "@type": "ItemList",
       "name": "Biblioteca Gratuita de Scripts PowerShell para TI e MSPs — Spektr RMM",
-      "numberOfItems": 12,
+      "numberOfItems": 30,
       "itemListElement": [
         {
           "@type": "HowTo",
@@ -214,7 +214,7 @@
   <section class="section" style="padding-top:10px;">
     <div class="filter-bar">
       <input id="scriptSearch" type="search" class="search-input" placeholder="Buscar script (ex: USB, Winget, SMART, disco, Spooler, AnyDesk, BitLocker...)" aria-label="Buscar scripts PowerShell">
-      <button type="button" class="cat-btn active" data-cat="Todos">Todos</button><button type="button" class="cat-btn " data-cat="Segurança &amp; LGPD">Segurança &amp; LGPD</button><button type="button" class="cat-btn " data-cat="Hardware &amp; Diagnóstico">Hardware &amp; Diagnóstico</button><button type="button" class="cat-btn " data-cat="Performance &amp; Manutenção">Performance &amp; Manutenção</button><button type="button" class="cat-btn " data-cat="Patches &amp; Software">Patches &amp; Software</button><button type="button" class="cat-btn " data-cat="Migração RMM">Migração RMM</button>
+      <button type="button" class="cat-btn active" data-cat="Todos">Todos (30)</button><button type="button" class="cat-btn " data-cat="Segurança &amp; LGPD">Segurança &amp; LGPD</button><button type="button" class="cat-btn " data-cat="Hardware &amp; Diagnóstico">Hardware &amp; Diagnóstico</button><button type="button" class="cat-btn " data-cat="Performance &amp; Manutenção">Performance &amp; Manutenção</button><button type="button" class="cat-btn " data-cat="Patches &amp; Software">Patches &amp; Software</button><button type="button" class="cat-btn " data-cat="Rede &amp; Conectividade">Rede &amp; Conectividade</button><button type="button" class="cat-btn " data-cat="Migração RMM">Migração RMM</button>
     </div>
 
     <div id="scriptsList">
@@ -667,6 +667,356 @@ foreach ($s in $servicos) {
             <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
             <a href="index.html#plans">Automatizar com Spektr RMM →</a>
           </div>
+        </article>
+
+        <!-- #13 -->
+        <article class="script-card" id="portas-tcp-expostas" data-cat="Segurança &amp; LGPD" data-search="listar portas tcp em escuta expostas 0.0.0.0 processo pid seguranca firewall">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Segurança &amp; LGPD</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Auditar Portas TCP Expostas na Rede e Processo Dono (PID)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Identifica todas as portas em LISTEN fora do loopback (127.0.0.1) com o executável responsável.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="portas-tcp-expostas">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="portas-tcp-expostas" data-file="spektr-portas-tcp-expostas.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-portas-tcp-expostas"><code>Get-NetTCPConnection -State Listen | Where-Object { $_.LocalAddress -notmatch '^(127\.|::1)' } |
+  Select-Object LocalAddress, LocalPort, OwningProcess, @{N='Processo';E={(Get-Process -Id $_.OwningProcess -EA SilentlyContinue).ProcessName}} |
+  Sort-Object LocalPort | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Monitorado automaticamente na aba Segurança &amp; Compliance do Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #14 -->
+        <article class="script-card" id="desabilitar-smbv1" data-cat="Segurança &amp; LGPD" data-search="desabilitar smbv1 ransomware wannacry hardening windows">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Segurança &amp; LGPD</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Desabilitar SMBv1 (Hardening Anti-Ransomware)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Fecha o vetor clássico de movimentação lateral (EternalBlue/WannaCry) em estações e servidores Windows.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="desabilitar-smbv1">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="desabilitar-smbv1" data-file="spektr-desabilitar-smbv1.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-desabilitar-smbv1"><code>Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force
+Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart -ErrorAction SilentlyContinue
+Write-Output "[HARDENING] SMBv1 desabilitado com sucesso."</code></pre>
+          <div class="script-cta-note"><span>⚡ Aplique em todo o parque com fila offline e auditoria SHA-256.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #15 -->
+        <article class="script-card" id="auditar-admins-locais" data-cat="Segurança &amp; LGPD" data-search="auditar administradores locais contas ocultas privileged access lgpd">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Segurança &amp; LGPD</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Auditar Membros do Grupo Administradores Locais</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Detecta contas indevidas com privilégio administrativo local (suporta Windows PT-BR e EN-US via SID S-1-5-32-544).</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-admins-locais">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-admins-locais" data-file="spektr-auditar-admins-locais.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-admins-locais"><code>$adminGroup = (Get-LocalGroup -SID 'S-1-5-32-544').Name
+Get-LocalGroupMember -Group $adminGroup | Select-Object Name, ObjectClass, PrincipalSource | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Rode em 300 máquinas simultaneamente no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #16 -->
+        <article class="script-card" id="exportar-chave-bitlocker" data-cat="Segurança &amp; LGPD" data-search="exportar chave recuperacao bitlocker recovery key criptografia lgpd">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Segurança &amp; LGPD</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Consultar Status e ID da Chave de Recuperação BitLocker</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Verifica proteção do volume C: e exibe o Recovery Password ID para auditoria de custódia de chaves.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="exportar-chave-bitlocker">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="exportar-chave-bitlocker" data-file="spektr-bitlocker-status.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-exportar-chave-bitlocker"><code>Get-BitLockerVolume -MountPoint C: | ForEach-Object {
+  [PSCustomObject]@{
+    Volume = $_.MountPoint; Protecao = $_.ProtectionStatus; CriptografiaPct = $_.EncryptionPercentage
+    Protetores = ($_.KeyProtector.KeyProtectorType -join ', ')
+  }
+} | Format-List</code></pre>
+          <div class="script-cta-note"><span>⚡ Status BitLocker auditado automaticamente em /reports no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #17 -->
+        <article class="script-card" id="auditar-firewall-windows" data-cat="Segurança &amp; LGPD" data-search="firewall windows dominio privado publico ativar perfil seguranca">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Segurança &amp; LGPD</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Garantir Firewall do Windows Ativo nos 3 Perfis</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Ativa os perfis Domínio, Privado e Público e retorna confirmação imediata de conformidade.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-firewall-windows">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-firewall-windows" data-file="spektr-ativar-firewall.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-firewall-windows"><code>Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True
+Get-NetFirewallProfile | Select-Object Name, Enabled, DefaultInboundAction | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Combine com Self-Healing e Compliance Score no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #18 -->
+        <article class="script-card" id="auditar-tarefas-agendadas" data-cat="Segurança &amp; LGPD" data-search="tarefas agendadas scheduled tasks persistencia malware auditoria">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Segurança &amp; LGPD</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Auditar Tarefas Agendadas Não-Microsoft (Caça a Persistência)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Lista tarefas agendadas fora de <code>\Microsoft\</code> com executável e argumentos para investigação de segurança.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-tarefas-agendadas">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-tarefas-agendadas" data-file="spektr-auditar-tarefas.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-tarefas-agendadas"><code>Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' -and $_.State -ne 'Disabled' } |
+  Select-Object TaskName, TaskPath, State, @{N='Exec';E={$_.Actions.Execute -join '; '}} | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Execute via Backstage ou Scripts agendados no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #19 -->
+        <article class="script-card" id="reset-rede-tcp-dns" data-cat="Rede &amp; Conectividade" data-search="reset rede tcp ip winsock flushdns internet sem conexao">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Rede &amp; Conectividade</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Reset Completo de DNS, ARP e Pilha TCP/IP (Winsock)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Corrige falhas intermitentes de navegação, resolução interna AD e VPN travada.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="reset-rede-tcp-dns">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="reset-rede-tcp-dns" data-file="spektr-reset-rede.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-reset-rede-tcp-dns"><code>Clear-DnsClientCache
+ipconfig /registerdns | Out-Null
+netsh winsock reset | Out-Null
+Write-Output "[REDE] Cache DNS limpo e Winsock redefinido."</code></pre>
+          <div class="script-cta-note"><span>⚡ Resolva chamados de rede em 1 clique pelo painel Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #20 -->
+        <article class="script-card" id="testar-latencia-erp" data-cat="Rede &amp; Conectividade" data-search="testar latencia ping perda pacotes porta tcp erp servidor gateway">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Rede &amp; Conectividade</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Diagnóstico de Latência e Conectividade TCP (Gateway, DNS e ERP)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Valida ping médio e abertura de porta HTTPS (443) sem precisar abrir acesso remoto na máquina do usuário.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="testar-latencia-erp">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="testar-latencia-erp" data-file="spektr-teste-latencia.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-testar-latencia-erp"><code>$gw = (Get-NetRoute -DestinationPrefix '0.0.0.0/0' | Select-Object -First 1).NextHop
+@($gw, '1.1.1.1', '8.8.8.8') | ForEach-Object {
+  $res = Test-Connection -ComputerName $_ -Count 4 -ErrorAction SilentlyContinue
+  $avg = if ($res) { [math]::Round(($res | Measure-Object ResponseTime -Average).Average, 1) } else { 'TIMEOUT' }
+  Write-Output "Alvo: $_ | Media: $avg ms"
+}</code></pre>
+          <div class="script-cta-note"><span>⚡ Execute silenciosamente em segundo plano sem interromper o usuário.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #21 -->
+        <article class="script-card" id="auditar-certificados-expirando" data-cat="Rede &amp; Conectividade" data-search="certificados ssl a1 a3 expirando validade vencimento nfe">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Rede &amp; Conectividade</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Alertar Certificados Digitais (SSL/A1) Vencendo em 30 Dias</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Evita parada de emissão de NF-e e sites internos listando certificados próximos do vencimento no repositório LocalMachine.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-certificados-expirando">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-certificados-expirando" data-file="spektr-certificados-vencendo.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-certificados-expirando"><code>$limite = (Get-Date).AddDays(30)
+Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.NotAfter -le $limite } |
+  Select-Object Subject, NotAfter, @{N='DiasRestantes';E={($_.NotAfter - (Get-Date)).Days}} | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Agende semanalmente no Spektr RMM com alerta via WhatsApp/Teams.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #22 -->
+        <article class="script-card" id="auditar-sessoes-smb" data-cat="Rede &amp; Conectividade" data-search="sessoes smb arquivos abertos compartilhamento servidor arquivos">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Rede &amp; Conectividade</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Listar Sessões SMB e Arquivos Travados no File Server</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Descubra rapidamente qual usuário/IP está segurando um arquivo bloqueado em compartilhamentos de rede.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-sessoes-smb">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-sessoes-smb" data-file="spektr-sessoes-smb.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-sessoes-smb"><code>Get-SmbOpenFile | Select-Object ClientUserName, ClientComputerName, Path, Locks | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Rode direto pelo Terminal Remoto do Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #23 -->
+        <article class="script-card" id="reparar-sistema-dism-sfc" data-cat="Performance &amp; Manutenção" data-search="reparar windows dism sfc scannow arquivos corrompidos tela azul">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Performance &amp; Manutenção</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Reparo Automático de Integridade do Windows (DISM + SFC)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Verifica e restaura arquivos protegidos do sistema operacional sem precisar formatar a estação.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="reparar-sistema-dism-sfc">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="reparar-sistema-dism-sfc" data-file="spektr-reparar-dism-sfc.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-reparar-sistema-dism-sfc"><code>DISM.exe /Online /Cleanup-Image /RestoreHealth
+sfc /scannow</code></pre>
+          <div class="script-cta-note"><span>⚡ Agende em Janelas de Manutenção noturnas no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #24 -->
+        <article class="script-card" id="limpar-cache-teams-chrome" data-cat="Performance &amp; Manutenção" data-search="limpar cache microsoft teams chrome navegador lento espaco disco">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Performance &amp; Manutenção</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Limpar Cache Pesado do Microsoft Teams e Google Chrome</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Libera gigabytes em perfis de usuários e resolve travamentos do Teams sem apagar favoritos nem senhas.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="limpar-cache-teams-chrome">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="limpar-cache-teams-chrome" data-file="spektr-limpar-cache-apps.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-limpar-cache-teams-chrome"><code>Get-ChildItem 'C:\Users' -Directory | ForEach-Object {
+  $paths = @(
+    "$($_.FullName)\AppData\Local\Google\Chrome\User Data\Default\Cache\Cache_Data\*",
+    "$($_.FullName)\AppData\Local\Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView\Default\Cache\*"
+  )
+  foreach ($p in $paths) { Remove-Item $p -Recurse -Force -ErrorAction SilentlyContinue }
+}
+Write-Output "[LIMPEZA] Caches de Chrome e Teams limpos."</code></pre>
+          <div class="script-cta-note"><span>⚡ Dispare automaticamente via Self-Healing quando disco passar de 85%.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #25 -->
+        <article class="script-card" id="limpar-perfis-antigos" data-cat="Performance &amp; Manutenção" data-search="limpar perfis usuarios inativos antigos disco c cheio">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Performance &amp; Manutenção</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Listar Perfis de Usuários Inativos há Mais de 90 Dias</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Auditoria segura (somente leitura) de perfis antigos ocupando SSD em estações compartilhadas.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="limpar-perfis-antigos">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="limpar-perfis-antigos" data-file="spektr-perfis-inativos.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-limpar-perfis-antigos"><code>$corte = (Get-Date).AddDays(-90)
+Get-CimInstance Win32_UserProfile | Where-Object { -not $_.Special -and -not $_.Loaded -and $_.LastUseTime -lt $corte } |
+  Select-Object LocalPath, LastUseTime | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Audite centenas de estações em segundos no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #26 -->
+        <article class="script-card" id="alerta-espaco-disco" data-cat="Hardware &amp; Diagnóstico" data-search="monitorar espaco livre disco c alerta porcentagem volume">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Hardware &amp; Diagnóstico</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Verificar Volumes com Menos de 15% de Espaço Livre</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Previne travamento de banco de dados, Windows Update e ERP por disco cheio.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="alerta-espaco-disco">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="alerta-espaco-disco" data-file="spektr-alerta-disco.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-alerta-espaco-disco"><code>Get-Volume | Where-Object { $_.DriveLetter -and $_.Size -gt 0 } | ForEach-Object {
+  $pct = [math]::Round(($_.SizeRemaining / $_.Size) * 100, 1)
+  [PSCustomObject]@{ Drive = "$($_.DriveLetter):"; LivreGB = [math]::Round($_.SizeRemaining/1GB,1); LivrePct = "$pct%"; Alerta = ($pct -lt 15) }
+} | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Já nativo com IA Preditiva de disco cheio no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #27 -->
+        <article class="script-card" id="forcar-windows-update" data-cat="Patches &amp; Software" data-search="forcar windows update scan download install usoclient patches">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Patches &amp; Software</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Forçar Varredura e Download do Windows Update (UsoClient)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Dispara busca e download imediato de atualizações de segurança pendentes em estações Windows 10/11.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="forcar-windows-update">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="forcar-windows-update" data-file="spektr-forcar-wu.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-forcar-windows-update"><code>Start-Service wuauserv -ErrorAction SilentlyContinue
+UsoClient.exe StartScan
+Start-Sleep -Seconds 5
+UsoClient.exe StartDownload
+Write-Output "[WU] Varredura e download acionados."</code></pre>
+          <div class="script-cta-note"><span>⚡ Agende em Janelas de Manutenção (domingo 02:00) no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #28 -->
+        <article class="script-card" id="auditar-gpo-rsop" data-cat="Patches &amp; Software" data-search="forcar gpupdate gpo politica grupo active directory dominio">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Patches &amp; Software</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Forçar Atualização de GPO e Verificar Domínio Active Directory</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Testa canal seguro com o Controlador de Domínio e força aplicação imediata de políticas de grupo.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-gpo-rsop">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-gpo-rsop" data-file="spektr-gpupdate-ad.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-gpo-rsop"><code>$canal = Test-ComputerSecureChannel -ErrorAction SilentlyContinue
+Write-Output "Canal Seguro AD OK: $canal"
+gpupdate /force</code></pre>
+          <div class="script-cta-note"><span>⚡ Aplique em grupos inteiros de departamentos no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #29 -->
+        <article class="script-card" id="verificar-uptime-memoria" data-cat="Hardware &amp; Diagnóstico" data-search="uptime tempo ligado reinicializacao pendente memoria ram consumo top processos">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Hardware &amp; Diagnóstico</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Checar Uptime, Reboot Pendente e Top 5 Processos de RAM</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Diagnóstico relâmpago para identificar máquinas há semanas sem reiniciar ou com vazamento de memória.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="verificar-uptime-memoria">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="verificar-uptime-memoria" data-file="spektr-uptime-ram.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-verificar-uptime-memoria"><code>$os = Get-CimInstance Win32_OperatingSystem
+$up = (Get-Date) - $os.LastBootUpTime
+Write-Output ("Uptime: {0}d {1}h | Reboot Pendente: {2}" -f $up.Days, $up.Hours, (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'))
+Get-Process | Sort-Object WorkingSet64 -Descending | Select-Object -First 5 Name, Id, @{N='RAM_MB';E={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note"><span>⚡ Telemetria em tempo real de 60s nativa no Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
+        </article>
+
+        <!-- #30 -->
+        <article class="script-card" id="verificar-vss-backup" data-cat="Performance &amp; Manutenção" data-search="verificar vss shadow copy backup escritores erro servidor">
+          <div class="script-head">
+            <div>
+              <div class="script-meta"><span class="pill">Performance &amp; Manutenção</span><span class="pill pill-green">PowerShell 5.1+ / Windows</span></div>
+              <h3>Auditar Saúde dos Writers VSS (Pré-Check de Backup)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Identifica VSS Writers com erro antes que o backup noturno do servidor falhe silenciosamente.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="verificar-vss-backup">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="verificar-vss-backup" data-file="spektr-check-vss.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-verificar-vss-backup"><code>vssadmin list writers | Select-String -Pattern 'Writer name:|State:|Last error:'</code></pre>
+          <div class="script-cta-note"><span>⚡ Monitore servidores Windows e Linux em um único painel Spektr RMM.</span><a href="index.html#plans">Automatizar →</a></div>
         </article>
       
     </div>

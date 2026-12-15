@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calculadora de ROI RMM 2026: Economia vs NinjaOne, Atera, TeamViewer e Kaseya — Spektr RMM</title>
+<meta name="description" content="Calcule em segundos quanto sua equipe de TI ou MSP economiza por ano migrando do NinjaOne, Atera, Datto/Kaseya ou TeamViewer para o Spektr RMM em Reais.">
+<link rel="canonical" href="https://institucional.spektr.objetivaatacadista.com.br/calculadora-roi.html">
+
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://institucional.spektr.objetivaatacadista.com.br/calculadora-roi.html">
+<meta property="og:site_name" content="Spektr RMM">
+<meta property="og:title" content="Calculadora Interativa de ROI RMM — Spektr RMM">
+<meta property="og:description" content="Compare custos anuais em Reais e horas técnicas economizadas com automação de patches, Backstage e Self-Healing.">
+<meta property="og:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+<meta property="og:locale" content="pt_BR">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebApplication",
+      "name": "Calculadora de ROI e Economia RMM — Spektr RMM",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/calculadora-roi.html",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "BRL" }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Início", "item": "https://institucional.spektr.objetivaatacadista.com.br/" },
+        { "@type": "ListItem", "position": 2, "name": "Calculadora ROI", "item": "https://institucional.spektr.objetivaatacadista.com.br/calculadora-roi.html" }
+      ]
+    }
+  ]
+}
+</script>
+<link rel="stylesheet" href="seo-hub.css">
+<style>
+  .roi-grid { display: grid; grid-template-columns: 1.05fr 0.95fr; gap: 24px; margin-top: 24px; }
+  @media (max-width: 860px) { .roi-grid { grid-template-columns: 1fr; } }
+  .roi-panel { background: rgba(10,16,36,0.92); border: 1px solid rgba(255,255,255,0.1); border-radius: 18px; padding: 24px; }
+  .roi-field { margin-bottom: 18px; }
+  .roi-field label { display: flex; justify-content: space-between; font-size: 13px; color: #cbd5e1; margin-bottom: 8px; font-weight: 600; }
+  .roi-field label strong { color: #60a5fa; font-family: monospace; font-size: 14px; }
+  .roi-field input[type="range"] { width: 100%; accent-color: #0E2E9B; cursor: pointer; }
+  .roi-field select, .roi-field input[type="number"] { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); background: #000928; color: #f8fafc; font-size: 14px; }
+  .roi-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .roi-kpi { background: #000928; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; padding: 16px; }
+  .roi-kpi .k-label { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: #94a3b8; }
+  .roi-kpi .k-val { font-size: 24px; font-weight: 800; margin-top: 6px; color: #f8fafc; }
+  .roi-kpi.highlight { grid-column: 1 / -1; background: linear-gradient(135deg, rgba(14,46,155,0.35), rgba(0,150,94,0.28)); border-color: rgba(0,150,94,0.5); }
+  .roi-kpi.highlight .k-val { font-size: 32px; color: #34d399; }
+  .roi-note { font-size: 12px; color: #94a3b8; margin-top: 14px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<nav class="site-nav" aria-label="Navegação principal">
+  <div class="nav-inner">
+    <a href="index.html" class="brand">SPEKTR <span class="brand-badge">RMM PLATFORM</span></a>
+    <div class="nav-links">
+      <a href="index.html#features">Funcionalidades</a>
+      <a href="comparativos.html">Comparativos</a>
+      <a href="calculadora-roi.html" class="active">Calculadora ROI</a>
+      <a href="scripts.html">Scripts (30)</a>
+      <a href="seguranca.html">Segurança &amp; LGPD</a>
+    </div>
+    <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta">Acessar Plataforma</a>
+  </div>
+</nav>
+
+<main class="container">
+  <div class="breadcrumb">
+    <a href="index.html">Início</a> / Calculadora de ROI RMM
+  </div>
+
+  <section class="hero">
+    <span class="badge">FERRAMENTA GRATUITA PARA GESTORES DE TI &amp; MSPS</span>
+    <h1>Calculadora de Economia &amp; ROI: Spektr RMM vs Concorrentes</h1>
+    <p class="lead">
+      Ajuste o tamanho do seu parque e compare o custo anual real em Reais (sem surpresas de câmbio) +
+      as horas técnicas economizadas com Backstage, Patching automático Winget e Self-Healing.
+    </p>
+  </section>
+
+  <section class="roi-grid">
+    <div class="roi-panel">
+      <h2 style="margin-top:0">Parâmetros do seu ambiente</h2>
+
+      <div class="roi-field">
+        <label for="endpoints">Computadores / Servidores Monitorados <strong id="lblEndpoints">150</strong></label>
+        <input id="endpoints" type="range" min="10" max="1000" step="10" value="150">
+      </div>
+
+      <div class="roi-field">
+        <label for="techs">Técnicos / Analistas de TI <strong id="lblTechs">4</strong></label>
+        <input id="techs" type="range" min="1" max="30" step="1" value="4">
+      </div>
+
+      <div class="roi-field">
+        <label for="competitor">Solução Atual ou Cotada</label>
+        <select id="competitor">
+          <option value="ninjaone">NinjaOne (~US$ 3,75 / endpoint / mês)</option>
+          <option value="datto">Datto RMM / Kaseya (~US$ 4,20 / endpoint / mês)</option>
+          <option value="atera">Atera Pro/Growth (~US$ 149 / técnico / mês + add-ons)</option>
+          <option value="teamviewer">TeamViewer Corporate + Gestão Manual (~US$ 115 / canal + horas)</option>
+          <option value="milvus">Milvus + Ferramentas Avulsas (~R$ 29 / endpoint estimado)</option>
+        </select>
+      </div>
+
+      <div class="roi-field" style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <div>
+          <label for="usd">Cotação USD (R$)</label>
+          <input id="usd" type="number" step="0.10" min="3" max="12" value="5.80">
+        </div>
+        <div>
+          <label for="hourly">Custo/Hora Técnica (R$)</label>
+          <input id="hourly" type="number" step="10" min="40" max="500" value="120">
+        </div>
+      </div>
+    </div>
+
+    <div class="roi-panel">
+      <h2 style="margin-top:0">Impacto Financeiro Anual Estimado</h2>
+      <div class="roi-kpis">
+        <div class="roi-kpi highlight">
+          <div class="k-label">Economia Total Estimada (Licença + Horas Poupadas / Ano)</div>
+          <div class="k-val" id="outTotalSavings">R$ 0</div>
+        </div>
+        <div class="roi-kpi">
+          <div class="k-label">Custo Anual Atual (Ferramentas)</div>
+          <div class="k-val" id="outCurrentCost">R$ 0</div>
+        </div>
+        <div class="roi-kpi">
+          <div class="k-label">Investimento Anual Spektr RMM</div>
+          <div class="k-val" style="color:#60a5fa" id="outSpektrCost">R$ 0</div>
+        </div>
+        <div class="roi-kpi">
+          <div class="k-label">Economia Direta em Licenças/Ano</div>
+          <div class="k-val" style="color:#34d399" id="outLicenseSavings">R$ 0</div>
+        </div>
+        <div class="roi-kpi">
+          <div class="k-label">Horas Técnicas Poupadas/Ano</div>
+          <div class="k-val" style="color:#fbbf24" id="outHoursSaved">0 h</div>
+        </div>
+      </div>
+      <p class="roi-note" id="outPlanNote"></p>
+      <div class="cta-row" style="margin-top:16px">
+        <button id="btnCopyRoi" type="button" class="btn-primary">Copiar Resumo para Diretoria</button>
+        <a href="index.html#plans" class="btn-secondary">Solicitar Piloto 14 Dias</a>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div><strong>SPEKTR RMM</strong> — Objetiva Atacadista da Construção</div>
+    <div class="footer-links">
+      <a href="index.html">Início</a>
+      <a href="comparativos.html">Comparativos</a>
+      <a href="alternativa-teamviewer-anydesk-corporativo.html">Alternativa TeamViewer/AnyDesk</a>
+      <a href="scripts.html">Scripts PowerShell</a>
+      <a href="seguranca.html">Segurança &amp; LGPD</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var elEp = document.getElementById('endpoints');
+  var elTech = document.getElementById('techs');
+  var elComp = document.getElementById('competitor');
+  var elUsd = document.getElementById('usd');
+  var elHour = document.getElementById('hourly');
+
+  function fmtBRL(v){
+    return 'R$ ' + Math.round(v).toLocaleString('pt-BR');
+  }
+
+  function calc(){
+    var ep = Number(elEp.value) || 100;
+    var techs = Number(elTech.value) || 3;
+    var usd = Number(elUsd.value) || 5.8;
+    var hr = Number(elHour.value) || 120;
+    var comp = elComp.value;
+
+    document.getElementById('lblEndpoints').textContent = ep + ' máquinas';
+    document.getElementById('lblTechs').textContent = techs + ' técnicos';
+
+    var currentMonthly = 0;
+    if (comp === 'ninjaone') currentMonthly = ep * 3.75 * usd * 1.0638; // +IOF/câmbio
+    else if (comp === 'datto') currentMonthly = ep * 4.20 * usd * 1.0638;
+    else if (comp === 'atera') currentMonthly = (techs * 149 + ep * 0.85) * usd * 1.0638;
+    else if (comp === 'teamviewer') currentMonthly = (techs * 115 + ep * 1.10) * usd * 1.0638;
+    else if (comp === 'milvus') currentMonthly = ep * 29;
+
+    // Planos Spektr oficiais (Básico <=100 R$1.200, Interm <=200 R$2.400, Premium <=300 R$4.200, Enterprise escala R$13/ep)
+    var spektrMonthly = 1200;
+    var planName = 'Básico (até 100 endpoints)';
+    if (ep > 300) {
+      spektrMonthly = ep * 13;
+      planName = 'Enterprise (escala customizada ~R$ 13/endpoint)';
+    } else if (ep > 200) {
+      spektrMonthly = 4200;
+      planName = 'Premium (até 300 endpoints — RMM + RDP + IA + Compliance)';
+    } else if (ep > 100) {
+      spektrMonthly = 2400;
+      planName = 'Intermediário (até 200 endpoints)';
+    }
+
+    var currentAnnual = currentMonthly * 12;
+    var spektrAnnual = spektrMonthly * 12;
+    var licenseSavings = Math.max(0, currentAnnual - spektrAnnual);
+    // Estimativa conservadora: 18 min/mês poupados por endpoint com Backstage + Winget + Self-Healing
+    var hoursSavedYear = Math.round(ep * 0.30 * 12);
+    var operationalSavings = hoursSavedYear * hr;
+    var totalSavings = licenseSavings + operationalSavings;
+
+    document.getElementById('outCurrentCost').textContent = fmtBRL(currentAnnual);
+    document.getElementById('outSpektrCost').textContent = fmtBRL(spektrAnnual);
+    document.getElementById('outLicenseSavings').textContent = fmtBRL(licenseSavings);
+    document.getElementById('outHoursSaved').textContent = hoursSavedYear.toLocaleString('pt-BR') + ' h';
+    document.getElementById('outTotalSavings').textContent = fmtBRL(totalSavings);
+    document.getElementById('outPlanNote').textContent =
+      'Plano Spektr sugerido: ' + planName + '. Inclui NF-e em BRL, Smart Billing Guard (anti-máquina fantasma), Backstage, Patching Winget e Acesso Remoto DXGI.';
+
+    window.__spektrRoiSummary =
+      'Resumo ROI Spektr RMM (' + ep + ' máquinas, ' + techs + ' técnicos):\n' +
+      '- Custo anual estimado atual: ' + fmtBRL(currentAnnual) + '\n' +
+      '- Investimento anual Spektr (' + planName + '): ' + fmtBRL(spektrAnnual) + '\n' +
+      '- Economia direta em licenças/ano: ' + fmtBRL(licenseSavings) + '\n' +
+      '- Horas técnicas economizadas/ano: ' + hoursSavedYear + 'h (~' + fmtBRL(operationalSavings) + ')\n' +
+      '- Impacto financeiro total/ano: ' + fmtBRL(totalSavings);
+  }
+
+  [elEp, elTech, elComp, elUsd, elHour].forEach(function(el){
+    el.addEventListener('input', calc);
+    el.addEventListener('change', calc);
+  });
+
+  document.getElementById('btnCopyRoi').addEventListener('click', function(){
+    var btn = this;
+    if (navigator.clipboard && window.__spektrRoiSummary) {
+      navigator.clipboard.writeText(window.__spektrRoiSummary).catch(function(){});
+    }
+    var old = btn.textContent;
+    btn.textContent = '✓ Resumo Copiado!';
+    setTimeout(function(){ btn.textContent = old; }, 1800);
+  });
+
+  calc();
+})();
+</script>
+</body>
+</html>

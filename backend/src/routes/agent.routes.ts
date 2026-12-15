@@ -203,4 +203,89 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/download/spektr-switch.ps1', serveSwitchScript);
   app.get('/spektr-switch.ps1', serveSwitchScript);
   app.get('/api/scripts/switch', serveSwitchScript);
+
+  // ══════════════════════════════════════════════════════════════
+  // MULTIPLATAFORMA — BINÁRIOS LINUX / MACOS & INSTALADOR 1-LINHA
+  // ══════════════════════════════════════════════════════════════
+  app.get('/download/spektr-agent-:os-:arch', async (req: any, reply: any) => {
+    const osName = String(req.params?.os || '').toLowerCase();
+    const arch = String(req.params?.arch || '').toLowerCase();
+    if (!['linux', 'darwin'].includes(osName) || !['amd64', 'arm64'].includes(arch)) {
+      return reply.status(400).send({ error: 'Plataforma inválida (suportados: linux/darwin + amd64/arm64)' });
+    }
+    const fname = `spektr-agent-${osName}-${arch}`;
+    const binPath = join(process.cwd(), 'agent-binary', fname);
+    if (!existsSync(binPath)) {
+      return reply.status(404).send({ error: `Binário ${fname} ainda não publicado. Aguarde a compilação do CI.` });
+    }
+    reply.header('Content-Type', 'application/octet-stream');
+    reply.header('Content-Disposition', `attachment; filename="${fname}"`);
+    return reply.send(createReadStream(binPath));
+  });
+
+  app.get('/api/agent/install.sh', async (req: any, reply: any) => {
+    const keyId = String(req.query?.keyId || '').trim();
+    if (!keyId) {
+      return reply.status(400).type('text/plain').send('# Erro: informe ?keyId=<ID_DA_CHAVE>\nexit 1\n');
+    }
+    const [keys]: any = await db.execute(
+      `SELECT ak.key_value, c.name as client_name
+       FROM agent_keys ak
+       JOIN clients c ON c.id = ak.client_id
+       WHERE ak.id = ? AND ak.is_active = 1 AND c.is_active = 1`,
+      [keyId]
+    );
+    if (!keys?.length) {
+      return reply.status(404).type('text/plain').send('# Erro: chave inativa ou não encontrada\nexit 1\n');
+    }
+    const keyValue = String(keys[0].key_value).replace(/[^a-zA-Z0-9_\-]/g, '');
+    const rawHost = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
+    const safeHost = rawHost.includes('objetivaatacadista.com.br') ? 'api-spektr.objetivaatacadista.com.br' : rawHost;
+    const proto = rawHost.includes('objetivaatacadista.com.br') ? 'https' : ((req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http');
+    const baseURL = `${proto}://${safeHost}`;
+    const wsURL = baseURL.replace(/^https:\/\//, 'wss://').replace(/^http:\/\//, 'ws://') + '/ws';
+
+    const script = `#!/usr/bin/env bash
+set -euo pipefail
+
+echo "========================================================"
+echo " [SPEKTR RMM] Instalador Oficial Linux / macOS v${AGENT_VERSION}"
+echo "========================================================"
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "[ERRO] Execute com sudo: curl -sSL ... | sudo bash"
+  exit 1
+fi
+
+RAW_OS="$(uname -s | tr '[:upper:]' '[:lower:]')"
+RAW_ARCH="$(uname -m)"
+
+case "$RAW_OS" in
+  linux)  OS="linux" ;;
+  darwin) OS="darwin" ;;
+  *) echo "[ERRO] Sistema nao suportado: $RAW_OS"; exit 1 ;;
+esac
+
+case "$RAW_ARCH" in
+  x86_64|amd64)  ARCH="amd64" ;;
+  aarch64|arm64) ARCH="arm64" ;;
+  *) echo "[ERRO] Arquitetura nao suportada: $RAW_ARCH"; exit 1 ;;
+esac
+
+BIN_URL="${baseURL}/download/spektr-agent-\${OS}-\${ARCH}"
+TMP_BIN="/tmp/spektr-agent-install-$$"
+
+echo "[1/3] Baixando binario nativo (\${OS}/\${ARCH})..."
+curl -fSL "$BIN_URL" -o "$TMP_BIN"
+chmod +x "$TMP_BIN"
+
+echo "[2/3] Registrando servico nativo..."
+"$TMP_BIN" -install -server="${wsURL}" -key="${keyValue}"
+rm -f "$TMP_BIN"
+
+echo "[3/3] Spektr Agent instalado e conectado com sucesso!"
+`;
+    reply.header('Content-Type', 'text/x-shellscript; charset=utf-8');
+    return reply.send(script);
+  });
 };

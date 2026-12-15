@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { X, Download, Copy, Check, Key, Monitor } from 'lucide-react';
+import { X, Download, Copy, Check, Key, Monitor, Terminal } from 'lucide-react';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -44,6 +44,7 @@ function CopyBtn({ text }: { text: string }) {
 export default function DownloadModal({ clientId, clientName, keys, onClose }: Props) {
   const activeKeys = keys.filter(k => k.is_active);
   const [selectedKey, setSelectedKey] = useState<AgentKey | null>(activeKeys[0] ?? null);
+  const [platform, setPlatform] = useState<'windows' | 'linux' | 'macos'>('windows');
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState('');
   const [agentMeta, setAgentMeta] = useState<{ version: string; size_bytes?: number | null } | null>(null);
@@ -57,6 +58,9 @@ export default function DownloadModal({ clientId, clientName, keys, onClose }: P
 
   const downloadURL = selectedKey
     ? `${API}/api/agent/download/${selectedKey.id}`
+    : '';
+  const unixInstallCmd = selectedKey
+    ? `curl -sSL "${API}/api/agent/install.sh?keyId=${selectedKey.id}" | sudo bash`
     : '';
 
   const handleDownload = async () => {
@@ -157,6 +161,28 @@ export default function DownloadModal({ clientId, clientName, keys, onClose }: P
                 </div>
               </div>
 
+              {/* Seleção de Sistema Operacional */}
+              <div className="grid grid-cols-3 gap-1.5 bg-gray-900 p-1 rounded-xl border border-gray-800">
+                {([
+                  ['windows', 'Windows (.exe)'],
+                  ['linux', 'Linux (systemd)'],
+                  ['macos', 'macOS (launchd)'],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setPlatform(key)}
+                    className={`py-1.5 px-2 rounded-lg text-xs font-medium transition-colors ${
+                      platform === key
+                        ? 'bg-amber-500 text-black font-bold'
+                        : 'text-gray-400 hover:text-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
               {/* Erro */}
               {error && (
                 <div className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
@@ -164,47 +190,70 @@ export default function DownloadModal({ clientId, clientName, keys, onClose }: P
                 </div>
               )}
 
-              {/* Botão de download */}
-              <button onClick={handleDownload} disabled={!selectedKey || downloading}
-                className="w-full flex items-center justify-center gap-2 py-3.5 bg-amber-500 text-black
-                  rounded-xl font-bold text-sm hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed
-                  transition-colors">
-                {downloading
-                  ? <><div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> Baixando...</>
-                  : <><Download size={16} /> {agentMeta?.version ? `Baixar Spektr-Agent v${agentMeta.version}.exe` : 'Baixar Spektr-Agent.exe'}</>}
-              </button>
+              {platform === 'windows' ? (
+                <>
+                  {/* Botão de download */}
+                  <button onClick={handleDownload} disabled={!selectedKey || downloading}
+                    className="w-full flex items-center justify-center gap-2 py-3.5 bg-amber-500 text-black
+                      rounded-xl font-bold text-sm hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed
+                      transition-colors">
+                    {downloading
+                      ? <><div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> Baixando...</>
+                      : <><Download size={16} /> {agentMeta?.version ? `Baixar Spektr-Agent v${agentMeta.version}.exe` : 'Baixar Spektr-Agent.exe'}</>}
+                  </button>
 
-              {/* Link direto */}
-              {selectedKey && (
-                <div>
-                  <p className="text-xs text-gray-500 mb-1.5 flex items-center gap-1">
-                    <Monitor size={11} /> Link direto
-                  </p>
-                  <div className="flex items-center gap-1 bg-gray-900 border border-gray-800 rounded-lg px-3 py-2">
-                    <span className="flex-1 text-xs font-mono text-gray-400 truncate">{downloadURL}</span>
-                    <CopyBtn text={downloadURL} />
+                  {/* Link direto */}
+                  {selectedKey && (
+                    <div>
+                      <p className="text-xs text-gray-500 mb-1.5 flex items-center gap-1">
+                        <Monitor size={11} /> Link direto
+                      </p>
+                      <div className="flex items-center gap-1 bg-gray-900 border border-gray-800 rounded-lg px-3 py-2">
+                        <span className="flex-1 text-xs font-mono text-gray-400 truncate">{downloadURL}</span>
+                        <CopyBtn text={downloadURL} />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Instruções */}
+                  <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-2">
+                    <p className="text-xs font-medium text-gray-300">Como instalar:</p>
+                    <div className="space-y-1.5 text-xs text-gray-500">
+                      <p className="flex items-start gap-2">
+                        <span className="w-4 h-4 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0 font-bold">1</span>
+                        Envie o <span className="text-gray-300 font-medium mx-1">.exe</span> para a máquina do cliente
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <span className="w-4 h-4 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0 font-bold">2</span>
+                        Clique direito → <span className="text-amber-400 font-medium">Executar como Administrador</span>
+                      </p>
+                      <p className="flex items-start gap-2">
+                        <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs flex-shrink-0 font-bold">✓</span>
+                        A máquina aparece online no painel automaticamente
+                      </p>
+                    </div>
                   </div>
-                </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <p className="text-xs text-gray-400 mb-1.5 flex items-center gap-1.5">
+                      <Terminal size={12} className="text-emerald-400" />
+                      Instalação 1-Linha ({platform === 'linux' ? 'Ubuntu, Debian, RHEL, Rocky, CentOS' : 'macOS Intel & Apple Silicon'})
+                    </p>
+                    <div className="flex items-center gap-1 bg-gray-900 border border-emerald-500/30 rounded-xl px-3 py-2.5">
+                      <code className="flex-1 text-[11px] font-mono text-emerald-300 break-all">{unixInstallCmd}</code>
+                      <CopyBtn text={unixInstallCmd} />
+                    </div>
+                  </div>
+                  <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-1.5 text-xs text-gray-400">
+                    <p className="text-gray-200 font-medium">O que o instalador faz automaticamente:</p>
+                    <p>• Detecta arquitetura (<code className="text-gray-300">amd64</code> / <code className="text-gray-300">arm64</code>) e baixa binário Go nativo.</p>
+                    <p>• Grava <code className="text-gray-300">/etc/spektr/agent.conf</code> (<code className="text-gray-300">chmod 600</code>) e registra daemon {platform === 'linux' ? 'systemd' : 'launchd'}.</p>
+                    <p>• Inicia telemetria, inventário, Backstage, Terminal e auditoria de postura de segurança.</p>
+                  </div>
+                </>
               )}
-
-              {/* Instruções */}
-              <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-2">
-                <p className="text-xs font-medium text-gray-300">Como instalar:</p>
-                <div className="space-y-1.5 text-xs text-gray-500">
-                  <p className="flex items-start gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0 font-bold">1</span>
-                    Envie o <span className="text-gray-300 font-medium mx-1">.exe</span> para a máquina do cliente
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <span className="w-4 h-4 rounded-full bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs flex-shrink-0 font-bold">2</span>
-                    Clique direito → <span className="text-amber-400 font-medium">Executar como Administrador</span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <span className="w-4 h-4 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-xs flex-shrink-0 font-bold">✓</span>
-                    A máquina aparece online no painel automaticamente
-                  </p>
-                </div>
-              </div>
             </>
           )}
         </div>
