@@ -450,6 +450,28 @@ async function ensureSchema() {
       INDEX idx_netdev_client (client_id, device_type)
     )
   `).catch(() => {});
+  await db.execute("ALTER TABLE network_devices ADD COLUMN rx_mbps DECIMAL(10,2) NULL").catch(() => {});
+  await db.execute("ALTER TABLE network_devices ADD COLUMN tx_mbps DECIMAL(10,2) NULL").catch(() => {});
+  await db.execute("ALTER TABLE network_devices ADD COLUMN active_ports INT NULL").catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS printer_print_jobs (
+      id VARCHAR(36) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      reporter_machine_id VARCHAR(120) NOT NULL,
+      event_record_id BIGINT NOT NULL,
+      printer_ip VARCHAR(45) NULL,
+      printer_name VARCHAR(160) NOT NULL,
+      user_name VARCHAR(120) NOT NULL,
+      source_machine VARCHAR(120) NOT NULL,
+      document_name VARCHAR(200) NULL,
+      pages INT NOT NULL DEFAULT 1,
+      printed_at DATETIME NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE KEY uq_print_job (reporter_machine_id, event_record_id),
+      INDEX idx_pjobs_client_ip (client_id, printer_ip, printed_at),
+      INDEX idx_pjobs_client_name (client_id, printer_name, printed_at)
+    )
+  `).catch(() => {});
   await db.execute(`
     CREATE TABLE IF NOT EXISTS support_tickets (
       id VARCHAR(36) PRIMARY KEY,
@@ -793,6 +815,36 @@ async function main() {
                 JSON.stringify(Array.isArray(sp.risk_flags) ? sp.risk_flags : []),
               ]
             ).catch((err) => app.log.error(`[SECURITY_POSTURE] Erro ao persistir ${machineId}: ${err}`));
+            break;
+          }
+          case 'print_jobs_report': {
+            const jobs = Array.isArray(msg.payload?.jobs) ? msg.payload.jobs : [];
+            if (jobs.length > 0) {
+              const [mRow]: any = await db.execute(`SELECT client_id FROM machines WHERE id=? LIMIT 1`, [machineId]).catch(() => [[]]);
+              const cid = mRow?.[0]?.client_id || 'default';
+              for (const j of jobs.slice(0, 200)) {
+                const recId = Number(j?.event_record_id ?? 0);
+                if (!recId) continue;
+                await db.execute(
+                  `INSERT IGNORE INTO printer_print_jobs
+                   (id, client_id, reporter_machine_id, event_record_id, printer_ip, printer_name, user_name, source_machine, document_name, pages, printed_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                  [
+                    randomUUID(),
+                    cid,
+                    machineId,
+                    recId,
+                    j.printer_ip ? String(j.printer_ip).slice(0, 45) : null,
+                    String(j.printer_name || 'Impressora').slice(0, 160),
+                    String(j.user_name || 'Desconhecido').slice(0, 120),
+                    String(j.source_machine || machineId).slice(0, 120),
+                    String(j.document_name || '').slice(0, 200),
+                    Math.max(1, Number(j.pages ?? 1) || 1),
+                    String(j.printed_at || new Date().toISOString().slice(0, 19).replace('T', ' ')),
+                  ]
+                ).catch(() => {});
+              }
+            }
             break;
           }
           case 'remote_shell_ready':

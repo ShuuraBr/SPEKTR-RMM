@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	AgentVersion             = "2.50.62"
+	AgentVersion             = "2.50.63"
 	defaultSystemHMACSecret  = "spektr-agent-hmac-master-key-2026"
 	defaultConfigPath        = "/etc/spektr/agent.conf"
 	reconnectWait            = 10 * time.Second

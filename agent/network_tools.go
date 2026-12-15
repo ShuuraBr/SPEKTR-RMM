@@ -414,14 +414,119 @@ type TonerSupply struct {
 }
 
 type NetworkProbeResult struct {
-	ID        string        `json:"id"`
-	IP        string        `json:"ip_address"`
-	Online    bool          `json:"online"`
-	LatencyMs int           `json:"latency_ms"`
-	SysDescr  string        `json:"sys_descr,omitempty"`
-	SysName   string        `json:"sys_name,omitempty"`
-	PageCount int64         `json:"page_count,omitempty"`
-	Toners    []TonerSupply `json:"toners,omitempty"`
+	ID          string        `json:"id"`
+	IP          string        `json:"ip_address"`
+	Online      bool          `json:"online"`
+	LatencyMs   int           `json:"latency_ms"`
+	SysDescr    string        `json:"sys_descr,omitempty"`
+	SysName     string        `json:"sys_name,omitempty"`
+	PageCount   int64         `json:"page_count,omitempty"`
+	Toners      []TonerSupply `json:"toners,omitempty"`
+	RxMbps      *float64      `json:"rx_mbps,omitempty"`
+	TxMbps      *float64      `json:"tx_mbps,omitempty"`
+	ActivePorts int           `json:"active_ports,omitempty"`
+}
+
+type switchSample struct {
+	inOctets  uint64
+	outOctets uint64
+	at        time.Time
+}
+
+var (
+	switchTrafficMu    sync.Mutex
+	switchTrafficCache = map[string]switchSample{}
+)
+
+// readSwitchCounters soma ifInOctets e ifOutOctets das portas UP (ifOperStatus==1) via SNMP IF-MIB.
+func readSwitchCounters(ip, comm string) (totalIn uint64, totalOut uint64, upPorts int, ok bool) {
+	_, ifNum, isInt, good := snmpGet(ip, comm, "1.3.6.1.2.1.2.1.0", 700*time.Millisecond)
+	if !good || !isInt || ifNum <= 0 {
+		return 0, 0, 0, false
+	}
+	if ifNum > 32 {
+		ifNum = 32
+	}
+	for idx := int64(1); idx <= ifNum; idx++ {
+		_, oper, isI, okOp := snmpGet(ip, comm, fmt.Sprintf("1.3.6.1.2.1.2.2.1.8.%d", idx), 400*time.Millisecond)
+		if !okOp || !isI || oper != 1 {
+			continue
+		}
+		upPorts++
+		// Tenta contador 64-bit (ifHCInOctets/ifHCOutOctets), com fallback para 32-bit (ifInOctets/ifOutOctets)
+		_, inVal, okInI, okIn := snmpGet(ip, comm, fmt.Sprintf("1.3.6.1.2.1.31.1.1.1.6.%d", idx), 350*time.Millisecond)
+		if !okIn || !okInI {
+			_, inVal, okInI, okIn = snmpGet(ip, comm, fmt.Sprintf("1.3.6.1.2.1.2.2.1.10.%d", idx), 350*time.Millisecond)
+		}
+		_, outVal, okOutI, okOut := snmpGet(ip, comm, fmt.Sprintf("1.3.6.1.2.1.31.1.1.1.10.%d", idx), 350*time.Millisecond)
+		if !okOut || !okOutI {
+			_, outVal, okOutI, okOut = snmpGet(ip, comm, fmt.Sprintf("1.3.6.1.2.1.2.2.1.16.%d", idx), 350*time.Millisecond)
+		}
+		if okIn && okInI && inVal > 0 {
+			totalIn += uint64(inVal)
+		}
+		if okOut && okOutI && outVal > 0 {
+			totalOut += uint64(outVal)
+		}
+	}
+	return totalIn, totalOut, upPorts, upPorts > 0
+}
+
+// probeSwitchBandwidth calcula Download (Rx) e Upload (Tx) em Mbps usando delta de octetos IF-MIB.
+func probeSwitchBandwidth(ip, comm string) (rxMbps, txMbps float64, activePorts int, ok bool) {
+	in1, out1, up1, good1 := readSwitchCounters(ip, comm)
+	if !good1 {
+		return 0, 0, 0, false
+	}
+	now := time.Now()
+	switchTrafficMu.Lock()
+	prev, hasPrev := switchTrafficCache[ip]
+	switchTrafficMu.Unlock()
+
+	if !hasPrev || now.Sub(prev.at) > 15*time.Minute || now.Sub(prev.at) < 500*time.Millisecond {
+		// Primeira medição: coleta 2ª amostra rápida após 1.2s para devolver Mbps imediato
+		time.Sleep(1200 * time.Millisecond)
+		in2, out2, up2, good2 := readSwitchCounters(ip, comm)
+		if !good2 {
+			switchTrafficMu.Lock()
+			switchTrafficCache[ip] = switchSample{inOctets: in1, outOctets: out1, at: now}
+			switchTrafficMu.Unlock()
+			return 0, 0, up1, true
+		}
+		now2 := time.Now()
+		dt := now2.Sub(now).Seconds()
+		switchTrafficMu.Lock()
+		switchTrafficCache[ip] = switchSample{inOctets: in2, outOctets: out2, at: now2}
+		switchTrafficMu.Unlock()
+		if dt <= 0 {
+			return 0, 0, up2, true
+		}
+		var dIn, dOut uint64
+		if in2 >= in1 {
+			dIn = in2 - in1
+		}
+		if out2 >= out1 {
+			dOut = out2 - out1
+		}
+		rx := float64(dIn*8) / (dt * 1_000_000.0)
+		tx := float64(dOut*8) / (dt * 1_000_000.0)
+		return float64(int(rx*100)) / 100.0, float64(int(tx*100)) / 100.0, up2, true
+	}
+
+	dt := now.Sub(prev.at).Seconds()
+	switchTrafficMu.Lock()
+	switchTrafficCache[ip] = switchSample{inOctets: in1, outOctets: out1, at: now}
+	switchTrafficMu.Unlock()
+	var dIn, dOut uint64
+	if in1 >= prev.inOctets {
+		dIn = in1 - prev.inOctets
+	}
+	if out1 >= prev.outOctets {
+		dOut = out1 - prev.outOctets
+	}
+	rx := float64(dIn*8) / (dt * 1_000_000.0)
+	tx := float64(dOut*8) / (dt * 1_000_000.0)
+	return float64(int(rx*100)) / 100.0, float64(int(tx*100)) / 100.0, up1, true
 }
 
 func probeSingleNetworkDevice(t NetworkProbeTarget) NetworkProbeResult {
@@ -535,6 +640,12 @@ func probeSingleNetworkDevice(t NetworkProbeTarget) NetworkProbeResult {
 					}
 				}
 			}
+		}
+	} else if t.DeviceType == "switch" || t.DeviceType == "router" || t.DeviceType == "firewall" {
+		if rx, tx, up, okBW := probeSwitchBandwidth(t.IP, comm); okBW {
+			res.RxMbps = &rx
+			res.TxMbps = &tx
+			res.ActivePorts = up
 		}
 	}
 	return res
@@ -651,6 +762,8 @@ func discoverLANDevices(customSubnet string) map[string]interface{} {
 	if len(hosts) == 0 {
 		return map[string]interface{}{"ok": false, "error": "faixa CIDR vazia"}
 	}
+	// Resolve nomes reais oficiais do Print Server / Windows (ex: 192.168.3.165 -> IMP-ADM-01)
+	printerNamesByIP := collectWindowsPrinterIPNames()
 
 	type discovered struct {
 		IP         string `json:"ip_address"`
@@ -702,6 +815,16 @@ func discoverLANDevices(customSubnet string) map[string]interface{} {
 							kind = "switch"
 						} else if strings.Contains(low, "fortinet") || strings.Contains(low, "pfsense") || strings.Contains(low, "router") || strings.Contains(low, "firewall") {
 							kind = "firewall"
+						}
+					}
+					if friendly, okF := printerNamesByIP[targetIP]; okF && friendly != "" {
+						if isGenericPrinterName(sysName) {
+							sysName = friendly
+						}
+					}
+					if isGenericPrinterName(sysName) {
+						if ptr := resolvePrinterPTR(targetIP); ptr != "" {
+							sysName = ptr
 						}
 					}
 					if sysName == "" {

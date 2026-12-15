@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import {
   Printer, Router, Server, Shield, HardDrive, RefreshCw, Plus, Trash2,
   Radar, CheckCircle, AlertTriangle, XCircle, Wifi, Loader, Pencil, Check, X,
+  BarChart2, ArrowDown, ArrowUp, User, Monitor,
 } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
+import { useI18n, Language } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -30,7 +32,68 @@ interface NetworkDevice {
   sys_descr?: string | null;
   page_count?: number | null;
   toners: TonerSupply[];
+  rx_mbps?: number | null;
+  tx_mbps?: number | null;
+  active_ports?: number | null;
   last_checked_at?: string | null;
+}
+
+interface PrinterDetailsData {
+  device: NetworkDevice;
+  summary: { total_pages_30d: number; total_jobs_30d: number };
+  top_users: Array<{ user_name: string; total_pages: number; job_count: number }>;
+  top_machines: Array<{ source_machine: string; total_pages: number; job_count: number }>;
+  recent_jobs: Array<{ user_name: string; source_machine: string; document_name: string; pages: number; printed_at: string }>;
+}
+
+function translateSupplyName(raw: string, locale: Language): string {
+  const low = (raw || '').toLowerCase();
+  const dict: Record<Language, Record<string, string>> = {
+    pt: {
+      black: 'Toner Preto',
+      cyan: 'Toner Ciano',
+      magenta: 'Toner Magenta',
+      yellow: 'Toner Amarelo',
+      drum: 'Cilindro (Drum)',
+      fuser: 'Unidade Fusora',
+      belt: 'Unidade de Correia',
+      waste: 'Reservatório de Resíduos',
+      toner: 'Cartucho de Toner',
+    },
+    en: {
+      black: 'Black Toner',
+      cyan: 'Cyan Toner',
+      magenta: 'Magenta Toner',
+      yellow: 'Yellow Toner',
+      drum: 'Drum Unit',
+      fuser: 'Fuser Unit',
+      belt: 'Belt Unit',
+      waste: 'Waste Toner Box',
+      toner: 'Toner Cartridge',
+    },
+    es: {
+      black: 'Tóner Negro',
+      cyan: 'Tóner Cian',
+      magenta: 'Tóner Magenta',
+      yellow: 'Tóner Amarillo',
+      drum: 'Unidad de Tambor (Cilindro)',
+      fuser: 'Unidad Fusora',
+      belt: 'Unidad de Correa',
+      waste: 'Depósito de Residuos',
+      toner: 'Cartucho de Tóner',
+    },
+  };
+  const d = dict[locale] || dict.pt;
+  if (low.includes('drum') || low.includes('cilindro')) return d.drum;
+  if (low.includes('fuser') || low.includes('fusor')) return d.fuser;
+  if (low.includes('belt') || low.includes('correia')) return d.belt;
+  if (low.includes('waste') || low.includes('resíd')) return d.waste;
+  if (low.includes('cyan') || low.includes('ciano')) return d.cyan;
+  if (low.includes('magenta')) return d.magenta;
+  if (low.includes('yellow') || low.includes('amarel')) return d.yellow;
+  if (low.includes('black') || low.includes('preto') || low.includes('negro')) return d.black;
+  if (low.includes('toner')) return d.toner;
+  return raw;
 }
 
 interface DiscoveredItem {
@@ -61,7 +124,11 @@ function tonerBarColor(name: string, pct: number) {
 }
 
 export default function NetworkPage() {
+  const { locale } = useI18n();
   const [devices, setDevices] = useState<NetworkDevice[]>([]);
+  const [detailModal, setDetailModal] = useState<PrinterDetailsData | null>(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [collectingJobs, setCollectingJobs] = useState(false);
   const [machines, setMachines] = useState<Array<{ id: string; hostname: string; status: string }>>([]);
   const [proxyId, setProxyId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -180,6 +247,38 @@ export default function NetworkPage() {
       }
     } finally {
       setRenaming(false);
+    }
+  };
+
+  const openDetails = async (dev: NetworkDevice) => {
+    setLoadingDetail(true);
+    try {
+      const r = await authFetch(`${API}/api/network/devices/${dev.id}/details`);
+      const d = await r.json().catch(() => null);
+      if (r.ok && d?.device) {
+        setDetailModal(d);
+      } else {
+        flash(false, d?.error || 'Falha ao carregar detalhes.');
+      }
+    } finally {
+      setLoadingDetail(false);
+    }
+  };
+
+  const triggerCollectPrintJobs = async () => {
+    setCollectingJobs(true);
+    try {
+      const r = await authFetch(`${API}/api/network/collect-print-jobs`, { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        flash(true, `Auditoria de impressão (Event ID 307) solicitada em ${d.triggered ?? 0} agente(s). Atualizando em 4s...`);
+        if (detailModal?.device) {
+          const target = detailModal.device;
+          setTimeout(() => openDetails(target), 4000);
+        }
+      }
+    } finally {
+      setCollectingJobs(false);
     }
   };
 
@@ -494,12 +593,29 @@ export default function NetworkPage() {
                   </div>
                 ) : null}
 
+                {(dev.device_type === 'switch' || dev.device_type === 'router' || dev.device_type === 'firewall') && (
+                  <div className="grid grid-cols-3 gap-2 text-[11px] bg-gray-950/70 p-2.5 rounded-lg border border-gray-800/80">
+                    <div>
+                      <div className="text-[10px] text-gray-500 flex items-center gap-0.5"><ArrowDown size={10} className="text-emerald-400" /> Download</div>
+                      <div className="font-mono font-bold text-emerald-300 mt-0.5">{dev.rx_mbps != null ? `${Number(dev.rx_mbps).toFixed(2)} Mbps` : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-gray-500 flex items-center gap-0.5"><ArrowUp size={10} className="text-blue-400" /> Upload</div>
+                      <div className="font-mono font-bold text-blue-300 mt-0.5">{dev.tx_mbps != null ? `${Number(dev.tx_mbps).toFixed(2)} Mbps` : '—'}</div>
+                    </div>
+                    <div>
+                      <div className="text-[10px] text-gray-500">Portas UP</div>
+                      <div className="font-mono font-bold text-white mt-0.5">{dev.active_ports != null ? dev.active_ports : '—'}</div>
+                    </div>
+                  </div>
+                )}
+
                 {dev.toners && dev.toners.length > 0 && (
                   <div className="space-y-1.5 pt-1">
                     {dev.toners.map((t, idx) => (
                       <div key={idx} className="space-y-0.5">
                         <div className="flex justify-between text-[11px]">
-                          <span className="text-gray-300 truncate max-w-[75%]">{t.name}</span>
+                          <span className="text-gray-300 truncate max-w-[75%]">{translateSupplyName(t.name, locale)}</span>
                           <span className={`font-mono font-bold ${t.pct >= 0 && t.pct <= 15 ? 'text-red-400' : 'text-gray-200'}`}>
                             {t.pct >= 0 ? `${t.pct}%` : 'OK'}
                           </span>
@@ -514,13 +630,156 @@ export default function NetworkPage() {
                   </div>
                 )}
 
-                <div className="pt-1 border-t border-gray-800/70 flex items-center justify-between text-[10px] text-gray-500">
+                <div className="pt-1.5 border-t border-gray-800/70 flex items-center justify-between text-[10px] text-gray-500 gap-2">
                   <span>{meta.label} · SNMP ({dev.snmp_community})</span>
-                  <span>{dev.last_checked_at ? new Date(dev.last_checked_at).toLocaleTimeString('pt-BR') : 'Aguardando'}</span>
+                  <div className="flex items-center gap-2">
+                    {dev.device_type === 'printer' && (
+                      <button
+                        onClick={() => openDetails(dev)}
+                        disabled={loadingDetail}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0E2E9B]/40 hover:bg-[#0E2E9B] border border-blue-500/40 text-blue-200 hover:text-white text-[10px] font-semibold transition-colors"
+                      >
+                        <BarChart2 size={11} /> Detalhar
+                      </button>
+                    )}
+                    <span>{dev.last_checked_at ? new Date(dev.last_checked_at).toLocaleTimeString('pt-BR') : 'Aguardando'}</span>
+                  </div>
                 </div>
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* Modal Detalhes da Impressora + Ranking de Usuários & Máquinas (Event ID 307) */}
+      {detailModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4" onClick={() => setDetailModal(null)}>
+          <div className="bg-[#000928] border border-blue-500/40 rounded-2xl p-6 w-full max-w-3xl max-h-[88vh] overflow-y-auto space-y-5" onClick={e => e.stopPropagation()}>
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-gray-800 pb-3">
+              <div>
+                <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                  <Printer size={19} className="text-amber-400" />
+                  {detailModal.device.name}
+                  <span className="text-xs font-mono text-gray-400 font-normal">({detailModal.device.ip_address})</span>
+                </h2>
+                {detailModal.device.sys_descr && (
+                  <p className="text-xs text-gray-400 mt-0.5">{detailModal.device.sys_descr}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={triggerCollectPrintJobs}
+                  disabled={collectingJobs}
+                  className="px-3 py-1.5 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw size={12} className={collectingJobs ? 'animate-spin' : ''} />
+                  {collectingJobs ? 'Coletando...' : 'Atualizar Auditoria'}
+                </button>
+                <button onClick={() => setDetailModal(null)} className="text-gray-400 hover:text-white p-1"><X size={18} /></button>
+              </div>
+            </div>
+
+            {/* Resumo */}
+            <div className="grid grid-cols-3 gap-3">
+              <div className="bg-gray-950/80 border border-gray-800 rounded-xl p-3">
+                <p className="text-[10px] text-gray-500 uppercase">Contador Total</p>
+                <p className="text-xl font-bold text-white font-mono mt-0.5">
+                  {detailModal.device.page_count ? Number(detailModal.device.page_count).toLocaleString('pt-BR') : '—'}
+                </p>
+              </div>
+              <div className="bg-gray-950/80 border border-gray-800 rounded-xl p-3">
+                <p className="text-[10px] text-gray-500 uppercase">Páginas Auditadas (30d)</p>
+                <p className="text-xl font-bold text-[#00965E] font-mono mt-0.5">{detailModal.summary.total_pages_30d.toLocaleString('pt-BR')}</p>
+              </div>
+              <div className="bg-gray-950/80 border border-gray-800 rounded-xl p-3">
+                <p className="text-[10px] text-gray-500 uppercase">Impressões (30d)</p>
+                <p className="text-xl font-bold text-blue-400 font-mono mt-0.5">{detailModal.summary.total_jobs_30d}</p>
+              </div>
+            </div>
+
+            {/* Rankings lado a lado */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="bg-gray-950/70 border border-gray-800 rounded-xl p-4 space-y-2.5">
+                <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <User size={14} className="text-amber-400" /> Quem Mais Imprime (Usuários · 30d)
+                </h3>
+                {detailModal.top_users.length === 0 ? (
+                  <p className="text-xs text-gray-500 py-4 text-center">
+                    Nenhum job auditado ainda. Instale/atualize o agente v2.50.63 no Print Server ou estações e clique em &quot;Atualizar Auditoria&quot;.
+                  </p>
+                ) : (
+                  detailModal.top_users.map((u, i) => {
+                    const maxP = detailModal.top_users[0]?.total_pages || 1;
+                    return (
+                      <div key={i} className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-gray-200 font-medium truncate max-w-[65%]">{i + 1}. {u.user_name}</span>
+                          <span className="font-mono text-emerald-300 font-semibold">{u.total_pages} pág ({u.job_count})</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-gray-800 overflow-hidden">
+                          <div className="h-full bg-[#0E2E9B] rounded-full" style={{ width: `${Math.max(5, Math.round((u.total_pages / maxP) * 100))}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="bg-gray-950/70 border border-gray-800 rounded-xl p-4 space-y-2.5">
+                <h3 className="text-xs font-bold text-white flex items-center gap-1.5">
+                  <Monitor size={14} className="text-blue-400" /> Máquinas que Mais Imprimem (30d)
+                </h3>
+                {detailModal.top_machines.length === 0 ? (
+                  <p className="text-xs text-gray-500 py-4 text-center">Aguardando coleta de eventos Event ID 307...</p>
+                ) : (
+                  detailModal.top_machines.map((m, i) => {
+                    const maxP = detailModal.top_machines[0]?.total_pages || 1;
+                    return (
+                      <div key={i} className="space-y-1 text-xs">
+                        <div className="flex justify-between">
+                          <span className="text-gray-200 font-mono truncate max-w-[65%]">{i + 1}. {m.source_machine}</span>
+                          <span className="font-mono text-amber-300 font-semibold">{m.total_pages} pág ({m.job_count})</span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-gray-800 overflow-hidden">
+                          <div className="h-full bg-[#00965E] rounded-full" style={{ width: `${Math.max(5, Math.round((m.total_pages / maxP) * 100))}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+
+            {detailModal.recent_jobs.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold text-gray-300">Últimas Impressões</h3>
+                <div className="bg-gray-950/70 border border-gray-800 rounded-xl overflow-x-auto">
+                  <table className="w-full text-[11px]">
+                    <thead>
+                      <tr className="border-b border-gray-800 text-gray-500 uppercase">
+                        <th className="text-left px-3 py-2">Data/Hora</th>
+                        <th className="text-left px-3 py-2">Usuário</th>
+                        <th className="text-left px-3 py-2">Máquina</th>
+                        <th className="text-left px-3 py-2">Documento</th>
+                        <th className="text-right px-3 py-2">Páginas</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detailModal.recent_jobs.map((j, idx) => (
+                        <tr key={idx} className="border-b border-gray-800/40">
+                          <td className="px-3 py-1.5 text-gray-400 whitespace-nowrap">{new Date(j.printed_at).toLocaleString('pt-BR')}</td>
+                          <td className="px-3 py-1.5 text-white font-medium">{j.user_name}</td>
+                          <td className="px-3 py-1.5 text-gray-300 font-mono">{j.source_machine}</td>
+                          <td className="px-3 py-1.5 text-gray-400 truncate max-w-[200px]">{j.document_name || '—'}</td>
+                          <td className="px-3 py-1.5 text-right font-mono font-bold text-emerald-300">{j.pages}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>

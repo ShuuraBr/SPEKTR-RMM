@@ -144,11 +144,14 @@ async function applyProbeResults(
     const nextSysDescr = String(r.sys_descr ?? '').trim().slice(0, 250) || dev.sys_descr || null;
     const nextPageCount = Number(r.page_count ?? 0) > 0 ? Number(r.page_count) : (dev.page_count ?? null);
     const nextTonerJson = toners.length > 0 ? JSON.stringify(toners) : (dev.toner_json ?? null);
+    const nextRx = typeof r.rx_mbps === 'number' ? r.rx_mbps : (dev.rx_mbps ?? null);
+    const nextTx = typeof r.tx_mbps === 'number' ? r.tx_mbps : (dev.tx_mbps ?? null);
+    const nextPorts = typeof r.active_ports === 'number' && r.active_ports > 0 ? r.active_ports : (dev.active_ports ?? null);
 
     try {
       await db.execute(
         `UPDATE network_devices
-         SET status=?, latency_ms=?, sys_descr=?, page_count=?, toner_json=?, last_checked_at=NOW()
+         SET status=?, latency_ms=?, sys_descr=?, page_count=?, toner_json=?, rx_mbps=?, tx_mbps=?, active_ports=?, last_checked_at=NOW()
          WHERE id=?`,
         [
           nextStatus,
@@ -156,6 +159,9 @@ async function applyProbeResults(
           nextSysDescr,
           nextPageCount,
           nextTonerJson,
+          nextRx,
+          nextTx,
+          nextPorts,
           dev.id,
         ]
       );
@@ -350,6 +356,84 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     }
 
     return reply.status(201).send({ id, ok: true, probed, probe_error: probeError || undefined, proxy_machine_id: proxyId });
+  });
+
+  app.get('/api/network/devices/:id/details', { preHandler: requireAuth }, async (req: any, reply) => {
+    const isSuper = req.user?.role === 'superadmin';
+    const [rows]: any = isSuper
+      ? await db.execute(`SELECT * FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
+      : await db.execute(`SELECT * FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
+    const dev = rows?.[0];
+    if (!dev) return reply.status(404).send({ error: 'Dispositivo não encontrado' });
+
+    const matchWhere = `(printer_ip = ? OR LOWER(printer_name) = LOWER(?)) AND printed_at >= NOW() - INTERVAL 30 DAY ${isSuper ? '' : 'AND client_id=?'}`;
+    const matchParams = isSuper ? [dev.ip_address, dev.name] : [dev.ip_address, dev.name, dev.client_id];
+
+    const [[topUsers], [topMachines], [recentJobs], [totals]]: any = await Promise.all([
+      db.execute(
+        `SELECT user_name, SUM(pages) AS total_pages, COUNT(*) AS job_count
+         FROM printer_print_jobs WHERE ${matchWhere}
+         GROUP BY user_name ORDER BY total_pages DESC LIMIT 15`,
+        matchParams
+      ).catch(() => [[]]),
+      db.execute(
+        `SELECT source_machine, SUM(pages) AS total_pages, COUNT(*) AS job_count
+         FROM printer_print_jobs WHERE ${matchWhere}
+         GROUP BY source_machine ORDER BY total_pages DESC LIMIT 15`,
+        matchParams
+      ).catch(() => [[]]),
+      db.execute(
+        `SELECT user_name, source_machine, document_name, pages, printed_at
+         FROM printer_print_jobs WHERE ${matchWhere}
+         ORDER BY printed_at DESC LIMIT 30`,
+        matchParams
+      ).catch(() => [[]]),
+      db.execute(
+        `SELECT COALESCE(SUM(pages), 0) AS total_pages_30d, COUNT(*) AS total_jobs_30d
+         FROM printer_print_jobs WHERE ${matchWhere}`,
+        matchParams
+      ).catch(() => [[{ total_pages_30d: 0, total_jobs_30d: 0 }]]),
+    ]);
+
+    let toners: any[] = [];
+    try { toners = dev.toner_json ? JSON.parse(dev.toner_json) : []; } catch {}
+
+    return {
+      device: { ...dev, toners },
+      summary: {
+        total_pages_30d: Number(totals?.[0]?.total_pages_30d ?? 0),
+        total_jobs_30d: Number(totals?.[0]?.total_jobs_30d ?? 0),
+      },
+      top_users: (topUsers || []).map((u: any) => ({
+        user_name: u.user_name,
+        total_pages: Number(u.total_pages ?? 0),
+        job_count: Number(u.job_count ?? 0),
+      })),
+      top_machines: (topMachines || []).map((m: any) => ({
+        source_machine: m.source_machine,
+        total_pages: Number(m.total_pages ?? 0),
+        job_count: Number(m.job_count ?? 0),
+      })),
+      recent_jobs: recentJobs || [],
+    };
+  });
+
+  app.post('/api/network/collect-print-jobs', { preHandler: requireAuth }, async (req: any) => {
+    const isSuper = req.user?.role === 'superadmin';
+    const [rows]: any = isSuper
+      ? await db.execute(`SELECT id FROM machines WHERE status='online'`)
+      : await db.execute(`SELECT id FROM machines WHERE client_id=? AND status='online'`, [req.user?.client_id ?? 'default']);
+    let triggered = 0;
+    for (const r of rows || []) {
+      const s = agentSockets.get(r.id);
+      if (s && s.readyState === s.OPEN) {
+        try {
+          s.send(JSON.stringify(signCommand('collect_print_jobs', {})));
+          triggered++;
+        } catch {}
+      }
+    }
+    return { ok: true, triggered };
   });
 
   app.patch('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {

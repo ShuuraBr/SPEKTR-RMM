@@ -1638,6 +1638,7 @@ func (a *Agent) inventoryLoop(ctx context.Context) {
 		go a.scanPatches()
 		go a.scanThirdPartyPatches()
 		go a.sendSecurityPosture()
+		go a.sendPrintJobsReport()
 		ramType := ""
 		if len(inv.RAM) > 0 {
 			ramType = inv.RAM[0].Type

@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.62"
+	AgentVersion     = "2.50.63"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -609,6 +609,8 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			}
 		case "scan_security_posture":
 			go a.sendSecurityPosture()
+		case "collect_print_jobs":
+			go a.sendPrintJobsReport()
 		case "wol_wake":
 			var p struct {
 				RequestID string `json:"request_id"`
