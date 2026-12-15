@@ -352,6 +352,30 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     return reply.status(201).send({ id, ok: true, probed, probe_error: probeError || undefined, proxy_machine_id: proxyId });
   });
 
+  app.patch('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    const isSuper = req.user?.role === 'superadmin';
+    const newName = String(req.body?.name ?? '').trim().slice(0, 120);
+    if (!newName) {
+      return reply.status(400).send({ error: 'Informe um nome válido.' });
+    }
+    const [rows]: any = isSuper
+      ? await db.execute(`SELECT id, client_id, name FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
+      : await db.execute(`SELECT id, client_id, name FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
+    const existing = rows?.[0];
+    if (!existing) return reply.status(404).send({ error: 'Dispositivo não encontrado' });
+
+    await db.execute(`UPDATE network_devices SET name=? WHERE id=?`, [newName, req.params.id]);
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: existing.client_id ?? req.user?.client_id ?? 'default',
+      action: 'network_device_renamed',
+      resource: req.params.id,
+      details: { old_name: existing.name, new_name: newName },
+      ip: req.ip,
+    }).catch(() => {});
+    return reply.send({ ok: true, id: req.params.id, name: newName });
+  });
+
   app.delete('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
     const isSuper = req.user?.role === 'superadmin';
     if (isSuper) {

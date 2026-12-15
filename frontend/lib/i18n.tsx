@@ -1,5 +1,6 @@
 'use client';
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { applyDomAutoTranslate } from './autoTranslate';
 
 export type Language = 'pt' | 'en' | 'es';
 export type Currency = 'BRL' | 'USD' | 'EUR';
@@ -28,6 +29,9 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     'nav.patches': 'Patches',
     'nav.map': 'Mapa',
     'nav.processes': 'Processos',
+    'nav.backstage': 'Backstage',
+    'nav.network': 'Rede & Impr.',
+    'nav.tickets': 'Chamados TI',
     'nav.resilience': 'Resiliência',
     'nav.rdp': 'Acesso Remoto',
     'nav.settings': 'Configurações',
@@ -515,6 +519,9 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     'nav.patches': 'Patches',
     'nav.map': 'Map',
     'nav.processes': 'Processes',
+    'nav.backstage': 'Backstage',
+    'nav.network': 'Network & Printers',
+    'nav.tickets': 'IT Tickets',
     'nav.resilience': 'Resilience',
     'nav.rdp': 'Remote Access',
     'nav.settings': 'Settings',
@@ -1002,6 +1009,9 @@ const DICTIONARY: Record<Language, Record<string, string>> = {
     'nav.patches': 'Parches',
     'nav.map': 'Mapa',
     'nav.processes': 'Procesos',
+    'nav.backstage': 'Backstage',
+    'nav.network': 'Red e Impr.',
+    'nav.tickets': 'Tickets TI',
     'nav.resilience': 'Resiliencia',
     'nav.rdp': 'Acceso Remoto',
     'nav.settings': 'Configuración',
@@ -1505,8 +1515,33 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
     setLocaleState(lang);
     try {
       localStorage.setItem('spektr_locale', lang);
+      localStorage.setItem('spektr_site_lang', lang);
     } catch {}
   };
+
+  // Motor universal DOM i18n: garante que 100% da interface do painel mude de idioma sem exceção
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.lang = locale === 'pt' ? 'pt-BR' : locale;
+    applyDomAutoTranslate(document.body, locale);
+
+    if (locale === 'pt') return;
+
+    let rafId = 0;
+    const schedule = () => {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        applyDomAutoTranslate(document.body, locale);
+      });
+    };
+    const obs = new MutationObserver(schedule);
+    obs.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      obs.disconnect();
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  }, [locale]);
 
   const currency: Currency = locale === 'pt' ? 'BRL' : locale === 'es' ? 'EUR' : 'USD';
   const currencySymbol = locale === 'pt' ? 'R$' : locale === 'es' ? '€' : '$';

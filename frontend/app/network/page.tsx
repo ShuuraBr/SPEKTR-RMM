@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import {
   Printer, Router, Server, Shield, HardDrive, RefreshCw, Plus, Trash2,
-  Radar, CheckCircle, AlertTriangle, XCircle, Wifi, Loader,
+  Radar, CheckCircle, AlertTriangle, XCircle, Wifi, Loader, Pencil, Check, X,
 } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
 import MachineSelect from '@/components/MachineSelect';
@@ -79,6 +79,9 @@ export default function NetworkPage() {
   const [checkPort, setCheckPort] = useState(9100);
   const [community, setCommunity] = useState('public');
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
+  const [renaming, setRenaming] = useState(false);
 
   const flash = (ok: boolean, text: string) => {
     setNotice({ ok, text });
@@ -146,6 +149,37 @@ export default function NetworkPage() {
     if (r.ok) {
       setDevices(prev => prev.filter(x => x.id !== dev.id));
       flash(true, `"${dev.name}" removido.`);
+    }
+  };
+
+  const startRename = (dev: NetworkDevice) => {
+    setEditingId(dev.id);
+    setEditingName(dev.name);
+  };
+
+  const saveRename = async (dev: NetworkDevice) => {
+    const trimmed = editingName.trim();
+    if (!trimmed || trimmed === dev.name) {
+      setEditingId(null);
+      return;
+    }
+    setRenaming(true);
+    try {
+      const r = await authFetch(`${API}/api/network/devices/${dev.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: trimmed }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setDevices(prev => prev.map(x => (x.id === dev.id ? { ...x, name: trimmed } : x)));
+        setEditingId(null);
+        flash(true, `Dispositivo renomeado para "${trimmed}".`);
+      } else {
+        flash(false, d.error || 'Erro ao renomear dispositivo');
+      }
+    } finally {
+      setRenaming(false);
     }
   };
 
@@ -386,8 +420,48 @@ export default function NetworkPage() {
                     <div className="w-9 h-9 rounded-xl bg-gray-900 border border-gray-800 flex items-center justify-center shrink-0">
                       <Icon size={17} className={meta.color} />
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-white truncate">{dev.name}</h3>
+                    <div className="min-w-0 flex-1">
+                      {editingId === dev.id ? (
+                        <div className="flex items-center gap-1">
+                          <input
+                            autoFocus
+                            value={editingName}
+                            onChange={e => setEditingName(e.target.value)}
+                            onKeyDown={e => {
+                              if (e.key === 'Enter') saveRename(dev);
+                              if (e.key === 'Escape') setEditingId(null);
+                            }}
+                            maxLength={120}
+                            className="w-full bg-gray-950 border border-blue-500/60 rounded px-2 py-0.5 text-xs font-semibold text-white focus:outline-none"
+                          />
+                          <button
+                            onClick={() => saveRename(dev)}
+                            disabled={renaming}
+                            className="p-1 text-emerald-400 hover:bg-emerald-500/15 rounded"
+                            title="Salvar nome"
+                          >
+                            <Check size={13} />
+                          </button>
+                          <button
+                            onClick={() => setEditingId(null)}
+                            className="p-1 text-gray-400 hover:text-white rounded"
+                            title="Cancelar"
+                          >
+                            <X size={13} />
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center gap-1.5 group">
+                          <h3 className="text-sm font-bold text-white truncate">{dev.name}</h3>
+                          <button
+                            onClick={() => startRename(dev)}
+                            className="p-0.5 text-gray-500 hover:text-amber-400 transition-colors shrink-0"
+                            title="Renomear equipamento"
+                          >
+                            <Pencil size={12} />
+                          </button>
+                        </div>
+                      )}
                       <p className="text-xs font-mono text-gray-400">{dev.ip_address}:{dev.check_port}</p>
                     </div>
                   </div>
