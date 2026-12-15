@@ -1,0 +1,334 @@
+// backend/src/routes/network.routes.ts
+// Spektr RMM — Wake-on-LAN (Peer Proxy) + Monitoramento de Rede & Impressoras (TCP/SNMP RFC 3805)
+import { FastifyPluginAsync } from 'fastify';
+import { randomUUID } from 'crypto';
+import {
+  db,
+  requireAuth,
+  agentSockets,
+  agentRequest,
+  insertAudit,
+  validate,
+  NetworkDeviceCreateSchema,
+  WolRequestSchema,
+} from '../lib/context';
+import { emitWebhookEvent } from '../lib/webhooks';
+
+async function findOnlineProxyAgent(clientId: string | null, preferredId?: string | null, excludeId?: string | null): Promise<string | null> {
+  if (preferredId && preferredId !== excludeId) {
+    const s = agentSockets.get(preferredId);
+    if (s && s.readyState === s.OPEN) return preferredId;
+  }
+  const [rows]: any = clientId && clientId !== 'default'
+    ? await db.execute(`SELECT id FROM machines WHERE client_id=? AND status='online' ORDER BY last_seen DESC LIMIT 30`, [clientId])
+    : await db.execute(`SELECT id FROM machines WHERE status='online' ORDER BY last_seen DESC LIMIT 30`);
+  for (const r of rows || []) {
+    if (excludeId && r.id === excludeId) continue;
+    const s = agentSockets.get(r.id);
+    if (s && s.readyState === s.OPEN) return r.id;
+  }
+  // Fallback: qualquer agente conectado no Map caso status ainda esteja sincronizando
+  for (const [mid, sock] of agentSockets.entries()) {
+    if (excludeId && mid === excludeId) continue;
+    if (sock && sock.readyState === sock.OPEN) return mid;
+  }
+  return null;
+}
+
+export async function tryWakeMachineSilently(machineId: string, clientId: string | null): Promise<boolean> {
+  try {
+    const [nicRows]: any = await db.execute(
+      `SELECT mac_address FROM network_inventory WHERE machine_id=? AND mac_address IS NOT NULL AND mac_address != '' ORDER BY adapter_type='Ethernet' DESC LIMIT 5`,
+      [machineId]
+    ).catch(() => [[]]);
+    let mac = '';
+    for (const n of nicRows || []) {
+      const c = String(n.mac_address || '').trim();
+      if (c && c !== '00:00:00:00:00:00' && c !== '00-00-00-00-00-00') { mac = c; break; }
+    }
+    if (!mac) return false;
+    const proxyId = await findOnlineProxyAgent(clientId, null, machineId);
+    if (!proxyId) return false;
+    const res = await agentRequest(proxyId, 'wol_wake', { mac, broadcast: '' }, 8000);
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
+async function applyProbeResults(
+  devices: any[],
+  results: any[],
+  logger?: { info: (m: string) => void; error: (m: string) => void }
+) {
+  const byId = new Map<string, any>();
+  for (const r of results || []) {
+    if (r?.id) byId.set(r.id, r);
+  }
+  for (const dev of devices) {
+    const r = byId.get(dev.id);
+    if (!r) continue;
+    const toners = Array.isArray(r.toners) ? r.toners : [];
+    const lowToner = toners.find((t: any) => typeof t?.pct === 'number' && t.pct >= 0 && t.pct <= 15);
+    const nextStatus = !r.online ? 'offline' : lowToner ? 'warning' : 'online';
+    const prevStatus = dev.status;
+
+    await db.execute(
+      `UPDATE network_devices
+       SET status=?, latency_ms=?, sys_descr=COALESCE(NULLIF(?,''), sys_descr),
+           page_count=IF(?>0, ?, page_count), toner_json=?, last_checked_at=NOW()
+       WHERE id=?`,
+      [
+        nextStatus,
+        r.online ? Number(r.latency_ms ?? 1) : null,
+        String(r.sys_descr ?? '').slice(0, 250),
+        Number(r.page_count ?? 0),
+        Number(r.page_count ?? 0),
+        toners.length > 0 ? JSON.stringify(toners) : dev.toner_json ?? null,
+        dev.id,
+      ]
+    ).catch(() => {});
+
+    // Alerta Webhook quando dispositivo cai (online -> offline) ou toner crítico (<=15%)
+    if (prevStatus === 'online' && nextStatus === 'offline') {
+      emitWebhookEvent({
+        clientId: dev.client_id || 'default',
+        event: 'machine_offline',
+        title: `Dispositivo de Rede Offline: ${dev.name}`,
+        message: `${dev.device_type.toUpperCase()} "${dev.name}" (${dev.ip_address}) parou de responder.`,
+        severity: 'critical',
+        machineId: dev.id,
+        hostname: dev.name,
+        metadata: { ip: dev.ip_address, device_type: dev.device_type },
+      }).catch(() => {});
+    } else if (lowToner && prevStatus !== 'warning') {
+      emitWebhookEvent({
+        clientId: dev.client_id || 'default',
+        event: 'resilience_event',
+        title: `Toner Baixo (${lowToner.pct}%): ${dev.name}`,
+        message: `Impressora "${dev.name}" (${dev.ip_address}) está com ${lowToner.name} em ${lowToner.pct}%.`,
+        severity: 'warning',
+        machineId: dev.id,
+        hostname: dev.name,
+        metadata: { ip: dev.ip_address, supply: lowToner.name, pct: lowToner.pct },
+      }).catch(() => {});
+    }
+  }
+  logger?.info(`[NETWORK] Probe concluído para ${devices.length} dispositivo(s)`);
+}
+
+export async function pollAllNetworkDevices(logger?: { info: (m: string) => void; error: (m: string) => void }) {
+  try {
+    const [rows]: any = await db.execute(`SELECT * FROM network_devices ORDER BY client_id`);
+    if (!Array.isArray(rows) || rows.length === 0) return;
+
+    const byClient = new Map<string, any[]>();
+    for (const d of rows) {
+      const cid = d.client_id || 'default';
+      if (!byClient.has(cid)) byClient.set(cid, []);
+      byClient.get(cid)!.push(d);
+    }
+
+    for (const [cid, devs] of byClient.entries()) {
+      const proxyId = await findOnlineProxyAgent(cid, devs[0]?.proxy_machine_id);
+      if (!proxyId) continue;
+      try {
+        const targets = devs.map((d) => ({
+          id: d.id,
+          ip_address: d.ip_address,
+          device_type: d.device_type,
+          check_port: Number(d.check_port ?? 0),
+          snmp_community: d.snmp_community || 'public',
+        }));
+        const res = await agentRequest(proxyId, 'net_probe', { targets }, 30000);
+        if (res?.ok && Array.isArray(res.results)) {
+          await applyProbeResults(devs, res.results, logger);
+        }
+      } catch (e) {
+        logger?.error(`[NETWORK] Erro no poll do cliente ${cid}: ${e}`);
+      }
+    }
+  } catch (e) {
+    logger?.error(`[NETWORK] Erro geral no cron de rede: ${e}`);
+  }
+}
+
+export const networkRoutes: FastifyPluginAsync = async (app) => {
+  // ══════════════════════════════════════════════════════════════
+  // A. WAKE-ON-LAN (WoL) VIA AGENTE VIZINHO NA MESMA LAN
+  // ══════════════════════════════════════════════════════════════
+  app.post('/api/machines/:id/wol', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    const isSuper = req.user?.role === 'superadmin';
+    const [mRows]: any = await db.execute(`SELECT id, hostname, client_id, status FROM machines WHERE id=?`, [id]);
+    const machine = mRows?.[0];
+    if (!machine) return reply.status(404).send({ error: 'Máquina não encontrada' });
+    if (!isSuper && machine.client_id !== req.user?.client_id) {
+      return reply.status(403).send({ error: 'Acesso negado' });
+    }
+
+    const v = validate(WolRequestSchema, req.body ?? {});
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    let mac = v.data.mac_address?.trim() || '';
+    if (!mac) {
+      const [nicRows]: any = await db.execute(
+        `SELECT mac_address, ipv4 FROM network_inventory WHERE machine_id=? AND mac_address IS NOT NULL AND mac_address != '' ORDER BY adapter_type='Ethernet' DESC LIMIT 5`,
+        [id]
+      ).catch(() => [[]]);
+      for (const n of nicRows || []) {
+        const candidate = String(n.mac_address || '').trim();
+        if (candidate && candidate !== '00:00:00:00:00:00' && candidate !== '00-00-00-00-00-00') {
+          mac = candidate;
+          break;
+        }
+      }
+    }
+    if (!mac) {
+      return reply.status(400).send({ error: 'Nenhum endereço MAC registrado para esta máquina.' });
+    }
+
+    const proxyId = await findOnlineProxyAgent(machine.client_id, v.data.proxy_machine_id, id);
+    if (!proxyId) {
+      return reply.status(409).send({ error: 'Nenhum agente vizinho online encontrado na rede para disparar o Magic Packet.' });
+    }
+
+    try {
+      const result = await agentRequest(proxyId, 'wol_wake', { mac, broadcast: v.data.broadcast ?? '' }, 12000);
+      await insertAudit({
+        userId: req.user?.id ?? 'system',
+        clientId: machine.client_id ?? req.user?.client_id ?? 'default',
+        action: 'wol_wake',
+        resource: id,
+        details: { hostname: machine.hostname, mac, proxy_machine_id: proxyId, ok: Boolean(result?.ok) },
+        ip: req.ip,
+      }).catch(() => {});
+      return reply.send({ ok: Boolean(result?.ok), mac, proxy_machine_id: proxyId, broadcasts: result?.broadcasts ?? [] });
+    } catch (e: any) {
+      return reply.status(504).send({ error: e.message });
+    }
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // B. MONITORAMENTO DE REDE & IMPRESSORAS (SNMP / TCP / DISCOVERY)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/network/devices', { preHandler: requireAuth }, async (req: any) => {
+    const isSuper = req.user?.role === 'superadmin';
+    const [rows]: any = isSuper
+      ? await db.execute(`SELECT * FROM network_devices ORDER BY device_type='printer' DESC, name ASC`)
+      : await db.execute(
+          `SELECT * FROM network_devices WHERE client_id=? ORDER BY device_type='printer' DESC, name ASC`,
+          [req.user?.client_id ?? 'default']
+        );
+    return (rows || []).map((r: any) => {
+      let toners: any[] = [];
+      try { toners = r.toner_json ? JSON.parse(r.toner_json) : []; } catch {}
+      return { ...r, toners };
+    });
+  });
+
+  app.post('/api/network/devices', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(NetworkDeviceCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const d = v.data;
+    const id = randomUUID();
+    const clientId = req.user?.client_id ?? 'default';
+
+    await db.execute(
+      `INSERT INTO network_devices
+       (id, client_id, name, device_type, ip_address, mac_address, snmp_community, check_port, proxy_machine_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'unknown')`,
+      [
+        id,
+        clientId,
+        d.name,
+        d.device_type,
+        d.ip_address,
+        d.mac_address ?? null,
+        d.snmp_community || 'public',
+        d.check_port ?? (d.device_type === 'printer' ? 9100 : 80),
+        d.proxy_machine_id ?? null,
+      ]
+    );
+
+    // Probe imediato em segundo plano se houver agente proxy online
+    const proxyId = await findOnlineProxyAgent(clientId, d.proxy_machine_id);
+    if (proxyId) {
+      agentRequest(
+        proxyId,
+        'net_probe',
+        {
+          targets: [{
+            id,
+            ip_address: d.ip_address,
+            device_type: d.device_type,
+            check_port: d.check_port ?? (d.device_type === 'printer' ? 9100 : 80),
+            snmp_community: d.snmp_community || 'public',
+          }],
+        },
+        15000
+      )
+        .then((res) => {
+          if (res?.ok && Array.isArray(res.results)) {
+            applyProbeResults([{ id, client_id: clientId, name: d.name, device_type: d.device_type, ip_address: d.ip_address, status: 'unknown' }], res.results, app.log);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return reply.status(201).send({ id, ok: true });
+  });
+
+  app.delete('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    const isSuper = req.user?.role === 'superadmin';
+    if (isSuper) {
+      await db.execute(`DELETE FROM network_devices WHERE id=?`, [req.params.id]);
+    } else {
+      await db.execute(`DELETE FROM network_devices WHERE id=? AND client_id=?`, [req.params.id, req.user?.client_id ?? 'default']);
+    }
+    return reply.send({ ok: true });
+  });
+
+  app.post('/api/network/probe-all', { preHandler: requireAuth }, async (req: any, reply) => {
+    const isSuper = req.user?.role === 'superadmin';
+    const cid = isSuper ? null : (req.user?.client_id ?? 'default');
+    const [devs]: any = cid
+      ? await db.execute(`SELECT * FROM network_devices WHERE client_id=?`, [cid])
+      : await db.execute(`SELECT * FROM network_devices`);
+    if (!devs?.length) return reply.send({ ok: true, probed: 0 });
+
+    const proxyId = await findOnlineProxyAgent(cid, req.body?.proxy_machine_id || devs[0]?.proxy_machine_id);
+    if (!proxyId) return reply.status(409).send({ error: 'Nenhum agente online disponível na LAN para executar o probe.' });
+
+    try {
+      const targets = devs.map((d: any) => ({
+        id: d.id,
+        ip_address: d.ip_address,
+        device_type: d.device_type,
+        check_port: Number(d.check_port ?? 0),
+        snmp_community: d.snmp_community || 'public',
+      }));
+      const res = await agentRequest(proxyId, 'net_probe', { targets }, 30000);
+      if (res?.ok && Array.isArray(res.results)) {
+        await applyProbeResults(devs, res.results, app.log);
+      }
+      return reply.send({ ok: true, probed: devs.length, proxy_machine_id: proxyId });
+    } catch (e: any) {
+      return reply.status(504).send({ error: e.message });
+    }
+  });
+
+  app.post('/api/network/discover', { preHandler: requireAuth }, async (req: any, reply) => {
+    const cid = req.user?.role === 'superadmin' ? null : (req.user?.client_id ?? 'default');
+    const proxyId = await findOnlineProxyAgent(cid, req.body?.proxy_machine_id);
+    if (!proxyId) {
+      return reply.status(409).send({ error: 'Selecione ou aguarde ao menos 1 agente online na LAN para descoberta.' });
+    }
+    try {
+      const res = await agentRequest(proxyId, 'net_discover', {}, 25000);
+      return reply.send({ ...res, proxy_machine_id: proxyId });
+    } catch (e: any) {
+      return reply.status(504).send({ ok: false, error: e.message });
+    }
+  });
+};

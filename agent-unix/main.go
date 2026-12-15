@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	AgentVersion             = "2.50.58"
+	AgentVersion             = "2.50.61"
 	defaultSystemHMACSecret  = "spektr-agent-hmac-master-key-2026"
 	defaultConfigPath        = "/etc/spektr/agent.conf"
 	reconnectWait            = 10 * time.Second
@@ -87,6 +87,9 @@ func (a *UnixAgent) sendInventoryAndPosture() {
 	a.prevHash = newHash
 	a.send(map[string]interface{}{"type": "inventory", "payload": inv})
 	a.send(map[string]interface{}{"type": "security_posture", "payload": collectUnixSecurityPosture()})
+	if pkgs := scanUnixPendingPatches(); len(pkgs) > 0 {
+		a.send(map[string]interface{}{"type": "third_party_patches_report", "payload": map[string]interface{}{"packages": pkgs}})
+	}
 }
 
 func (a *UnixAgent) handleCommand(cmdType string, rawPayload json.RawMessage) {
@@ -95,6 +98,49 @@ func (a *UnixAgent) handleCommand(cmdType string, rawPayload json.RawMessage) {
 		a.send(map[string]interface{}{"type": "pong"})
 	case "scan_security_posture":
 		go a.send(map[string]interface{}{"type": "security_posture", "payload": collectUnixSecurityPosture()})
+	case "scan_third_party_patches":
+		go func() {
+			pkgs := scanUnixPendingPatches()
+			a.send(map[string]interface{}{"type": "third_party_patches_report", "payload": map[string]interface{}{"packages": pkgs}})
+		}()
+	case "winget_upgrade":
+		var p struct {
+			JobID      string   `json:"job_id"`
+			PackageIDs []string `json:"package_ids"`
+		}
+		_ = json.Unmarshal(rawPayload, &p)
+		go func() {
+			out, code := installUnixPatches(p.PackageIDs)
+			status := "success"
+			if code != 0 {
+				status = "error"
+			}
+			a.send(map[string]interface{}{
+				"type": "patch_result",
+				"payload": map[string]interface{}{
+					"job_id":    p.JobID,
+					"kb_number": strings.Join(p.PackageIDs, ","),
+					"status":    status,
+					"exit_code": code,
+					"output":    out,
+				},
+			})
+			pkgs := scanUnixPendingPatches()
+			a.send(map[string]interface{}{"type": "third_party_patches_report", "payload": map[string]interface{}{"packages": pkgs}})
+		}()
+	case "wol_wake":
+		var p struct {
+			RequestID string `json:"request_id"`
+			MAC       string `json:"mac"`
+			Broadcast string `json:"broadcast"`
+		}
+		if json.Unmarshal(rawPayload, &p) == nil {
+			go func() {
+				res := sendUnixWakeOnLAN(p.MAC, p.Broadcast)
+				res["request_id"] = p.RequestID
+				a.send(map[string]interface{}{"type": "backstage_result", "payload": res})
+			}()
+		}
 	case "remote_shell_start":
 		var p struct {
 			SessionID string `json:"session_id"`
@@ -318,7 +364,11 @@ func (a *UnixAgent) run(ctx context.Context) {
 				a.send(map[string]interface{}{"type": "pong"})
 				continue
 			}
-			if envelope.Type == "pong" || envelope.Type == "check_update" {
+			if envelope.Type == "pong" {
+				continue
+			}
+			if envelope.Type == "check_update" {
+				go a.checkUnixUpdate()
 				continue
 			}
 			if !verifyCommandHMAC(envelope.Type, envelope.Payload, envelope.Timestamp, envelope.Signature, defaultSystemHMACSecret) &&

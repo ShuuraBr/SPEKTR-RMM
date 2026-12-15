@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Monitor, Cpu, HardDrive, RefreshCw, MoreVertical, PowerOff, Trash2, RotateCcw, AlertTriangle, Plus, Users, X, CheckCircle, Settings } from 'lucide-react';
+import { Monitor, Cpu, HardDrive, RefreshCw, MoreVertical, Power, PowerOff, Trash2, RotateCcw, AlertTriangle, Plus, Users, X, CheckCircle, Settings } from 'lucide-react';
 import Link from 'next/link';
 import DownloadModal from '@/components/DownloadModal';
 import { useI18n } from '@/lib/i18n';
@@ -42,6 +42,8 @@ export default function MachinesPage() {
   const [expandedGroup, setExpandedGroup] = useState<string|null>(null);
   const [expandedMembers, setExpandedMembers] = useState<Machine[]>([]);
   const [pruning, setPruning]             = useState(false);
+  const [wakingId, setWakingId]           = useState<string | null>(null);
+  const [wolNotice, setWolNotice]         = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     try {
@@ -132,6 +134,27 @@ export default function MachinesPage() {
       alert(`Erro ao arquivar órfãos: ${err.message || err}`);
     }
     setPruning(false);
+  };
+
+  const wakeMachineWoL = async (m: Machine) => {
+    setWakingId(m.id);
+    setWolNotice(null);
+    try {
+      const r = await authFetch(`${API}/api/machines/${m.id}/wol`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setWolNotice({ ok: true, text: `⚡ Magic Packet WoL enviado para ${m.hostname} (${d.mac}) via agente vizinho.` });
+      } else {
+        setWolNotice({ ok: false, text: d.error || `Falha ao enviar Wake-on-LAN para ${m.hostname}.` });
+      }
+    } catch (e: any) {
+      setWolNotice({ ok: false, text: `Erro WoL: ${e?.message || e}` });
+    }
+    setWakingId(null);
   };
 
   const saveGroup = async () => {
@@ -285,6 +308,12 @@ export default function MachinesPage() {
 
       {tab === 'active' && (
         <>
+          {wolNotice && (
+            <div className={`flex items-center justify-between gap-3 px-4 py-2.5 rounded-xl border text-xs ${wolNotice.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+              <span>{wolNotice.text}</span>
+              <button onClick={() => setWolNotice(null)} className="text-current opacity-70 hover:opacity-100"><X size={14} /></button>
+            </div>
+          )}
           {groups.length > 0 && (
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs text-gray-500">{t('dash.filter_by_group', 'Filtrar por grupo:')}</span>
@@ -349,6 +378,16 @@ export default function MachinesPage() {
                     <td className="px-4 py-3 text-gray-500 text-xs">{fmt(m.last_seen)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
+                        {m.status !== 'online' && (
+                          <button
+                            onClick={() => wakeMachineWoL(m)}
+                            disabled={wakingId === m.id}
+                            title="Ligar máquina remotamente via Wake-on-LAN (Magic Packet)"
+                            className="flex items-center gap-1 px-2.5 py-1.5 bg-[#00965E]/20 hover:bg-[#00965E]/30 border border-[#00965E]/40 text-emerald-300 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+                          >
+                            <Power size={12}/> {wakingId === m.id ? 'Ligando...' : 'WoL'}
+                          </button>
+                        )}
                         <Link href={`/inventory/${m.id}`} className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/30 text-amber-400 rounded-lg text-xs transition-colors">
                           {t('dash.btn_details', 'Ver detalhes')}
                         </Link>

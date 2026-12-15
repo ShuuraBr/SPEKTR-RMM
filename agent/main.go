@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.60"
+	AgentVersion     = "2.50.61"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -609,6 +609,44 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			}
 		case "scan_security_posture":
 			go a.sendSecurityPosture()
+		case "wol_wake":
+			var p struct {
+				RequestID string `json:"request_id"`
+				MAC       string `json:"mac"`
+				Broadcast string `json:"broadcast"`
+			}
+			if json.Unmarshal(cmd["payload"], &p) == nil {
+				go func() {
+					res := sendWakeOnLAN(p.MAC, p.Broadcast)
+					res["request_id"] = p.RequestID
+					a.send(map[string]interface{}{"type": "backstage_result", "payload": res})
+				}()
+			}
+		case "net_probe":
+			var p struct {
+				RequestID string               `json:"request_id"`
+				Targets   []NetworkProbeTarget `json:"targets"`
+			}
+			if json.Unmarshal(cmd["payload"], &p) == nil {
+				go func() {
+					results := probeNetworkDevicesBatch(p.Targets)
+					a.send(map[string]interface{}{
+						"type":    "backstage_result",
+						"payload": map[string]interface{}{"ok": true, "request_id": p.RequestID, "results": results},
+					})
+				}()
+			}
+		case "net_discover":
+			var p struct {
+				RequestID string `json:"request_id"`
+			}
+			if json.Unmarshal(cmd["payload"], &p) == nil {
+				go func() {
+					res := discoverLANDevices()
+					res["request_id"] = p.RequestID
+					a.send(map[string]interface{}{"type": "backstage_result", "payload": res})
+				}()
+			}
 
 		case "restart_service":
 			// Spawna processo filho detachado — terminal não perde conexão

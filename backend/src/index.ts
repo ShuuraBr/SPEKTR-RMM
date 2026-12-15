@@ -48,6 +48,7 @@ import { agentRoutes } from './routes/agent.routes';
 import { groupsRoutes } from './routes/groups.routes';
 import { webhooksRoutes } from './routes/webhooks.routes';
 import { backstageRoutes } from './routes/backstage.routes';
+import { networkRoutes, pollAllNetworkDevices } from './routes/network.routes';
 import { checkMaintenanceWindows } from './lib/maintenance';
 import { emitWebhookEvent } from './lib/webhooks';
 import { evaluateSelfHealing } from './lib/self-healing';
@@ -388,6 +389,27 @@ async function ensureSchema() {
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS network_devices (
+      id VARCHAR(36) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      name VARCHAR(120) NOT NULL,
+      device_type ENUM('printer','switch','router','firewall','nas','other') NOT NULL DEFAULT 'printer',
+      ip_address VARCHAR(45) NOT NULL,
+      mac_address VARCHAR(32) NULL,
+      snmp_community VARCHAR(64) NOT NULL DEFAULT 'public',
+      check_port INT NOT NULL DEFAULT 9100,
+      proxy_machine_id VARCHAR(100) NULL,
+      status ENUM('online','offline','warning','unknown') NOT NULL DEFAULT 'unknown',
+      latency_ms INT NULL,
+      sys_descr VARCHAR(255) NULL,
+      page_count BIGINT NULL,
+      toner_json TEXT NULL,
+      last_checked_at DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_netdev_client (client_id, device_type)
+    )
+  `).catch(() => {});
 
   // 4. Seeds não-destrutivos iniciais
   await db.execute(`
@@ -518,6 +540,7 @@ async function main() {
   await app.register(groupsRoutes);
   await app.register(webhooksRoutes);
   await app.register(backstageRoutes);
+  await app.register(networkRoutes);
 
   // ══════════════════════════════════════════════════════════════
   // WEBSOCKET GATEWAY — Agent Connection
@@ -902,6 +925,11 @@ async function main() {
   // Maintenance Windows Scheduler (tick a cada minuto no horário de Brasília)
   new CronJob('* * * * *', async () => {
     await checkMaintenanceWindows(app.log);
+  }, null, true, 'America/Sao_Paulo');
+
+  // Network & Printers SNMP Poll (a cada 10 minutos)
+  new CronJob('*/10 * * * *', async () => {
+    await pollAllNetworkDevices(app.log);
   }, null, true, 'America/Sao_Paulo');
 
   const RETENTION_DAYS = Number(process.env.TELEMETRY_RETENTION_DAYS ?? 90);

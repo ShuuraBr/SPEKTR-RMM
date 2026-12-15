@@ -2,6 +2,7 @@
 // Spektr RMM — Scheduled Maintenance Windows Engine (Patching & Hygiene fora do expediente)
 import { createHash, randomUUID } from 'crypto';
 import { db, dispatchOrQueueCommand, insertAudit } from './context';
+import { tryWakeMachineSilently } from '../routes/network.routes';
 
 export interface MaintenanceWindowRow {
   id: string;
@@ -124,7 +125,11 @@ export async function executeMaintenanceWindow(
       }
 
       if (res?.delivered) delivered++;
-      else if (res?.queued) queued++;
+      else if (res?.queued) {
+        queued++;
+        // Best-effort WoL via agente vizinho para acordar máquina offline durante a janela de manutenção
+        tryWakeMachineSilently(m.id, m.client_id).catch(() => {});
+      }
     } catch (e) {
       logger?.error(`[MAINTENANCE] Falha ao despachar para ${m.hostname}: ${e}`);
     }

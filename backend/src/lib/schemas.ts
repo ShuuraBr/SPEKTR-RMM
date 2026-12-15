@@ -326,3 +326,19 @@ export const MaintenanceWindowCreateSchema = z.object({
 export const MaintenanceWindowToggleSchema = z.object({
   is_active: z.boolean(),
 });
+
+export const WolRequestSchema = z.object({
+  mac_address: optStr,
+  proxy_machine_id: optStr,
+  broadcast: optStr,
+});
+
+export const NetworkDeviceCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Nome obrigatório').max(120),
+  device_type: z.enum(['printer', 'switch', 'router', 'firewall', 'nas', 'other']).default('printer'),
+  ip_address: z.string().trim().regex(/^\d{1,3}(\.\d{1,3}){3}$/, 'IP IPv4 inválido'),
+  mac_address: optStr,
+  snmp_community: z.string().trim().max(64).optional().default('public'),
+  check_port: z.coerce.number().int().min(1).max(65535).optional(),
+  proxy_machine_id: optStr,
+});
