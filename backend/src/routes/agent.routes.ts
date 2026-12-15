@@ -1,7 +1,8 @@
 // backend/src/routes/agent.routes.ts
 // Spektr RMM — Agent Binaries, Embedded Configurations & Version Management
 import { FastifyPluginAsync } from 'fastify';
-import { existsSync, readFileSync, createReadStream } from 'fs';
+import { existsSync, readFileSync, createReadStream, statSync } from 'fs';
+import { createHash } from 'crypto';
 import { join } from 'path';
 import {
   db,
@@ -37,6 +38,24 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     return keys;
   });
 
+  // Cache de hash/tamanho do binário indexado por mtime para resposta instantânea
+  let cachedBinaryMeta: { mtimeMs: number; size: number; sha256: string } | null = null;
+  function getAgentBinaryMeta(): { size: number; sha256: string } | null {
+    if (!existsSync(AGENT_EXE_PATH)) return null;
+    try {
+      const st = statSync(AGENT_EXE_PATH);
+      if (cachedBinaryMeta && cachedBinaryMeta.mtimeMs === st.mtimeMs && cachedBinaryMeta.size === st.size) {
+        return { size: cachedBinaryMeta.size, sha256: cachedBinaryMeta.sha256 };
+      }
+      const buf = readFileSync(AGENT_EXE_PATH);
+      const sha256 = createHash('sha256').update(buf).digest('hex');
+      cachedBinaryMeta = { mtimeMs: st.mtimeMs, size: st.size, sha256 };
+      return { size: st.size, sha256 };
+    } catch {
+      return null;
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════
   // VERSION CHECK
   // ══════════════════════════════════════════════════════════════
@@ -46,9 +65,12 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
       host = 'api-spektr.objetivaatacadista.com.br';
     }
     const proto = host.includes('objetivaatacadista.com.br') ? 'https' : ((req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http');
+    const meta = getAgentBinaryMeta();
     return {
       version: AGENT_VERSION,
       download_url: `${proto}://${host}/api/agent/download`,
+      sha256: meta?.sha256 ?? null,
+      size_bytes: meta?.size ?? null,
     };
   });
 
@@ -105,8 +127,9 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
 
     const safeName = (key.client_name as string || 'Empresa').replace(/[^a-zA-Z0-9_-]/g, '_');
     reply.header('Content-Type', 'application/octet-stream');
-    reply.header('Content-Disposition', `attachment; filename="Spektr-Agent-${safeName}.exe"`);
-    reply.header('Access-Control-Expose-Headers', 'Content-Disposition');
+    reply.header('Content-Disposition', `attachment; filename="Spektr-Agent-v${AGENT_VERSION}-${safeName}.exe"`);
+    reply.header('X-Agent-Version', AGENT_VERSION);
+    reply.header('Access-Control-Expose-Headers', 'Content-Disposition, X-Agent-Version');
     reply.header('Content-Length', String(output.length));
     return reply.send(output);
   });
@@ -116,8 +139,12 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     if (!existsSync(AGENT_EXE_PATH)) {
       return reply.status(404).send({ error: 'Agent binary not found' });
     }
+    const meta = getAgentBinaryMeta();
     reply.header('Content-Type', 'application/octet-stream');
-    reply.header('Content-Disposition', 'attachment; filename="spektr-agent.exe"');
+    reply.header('Content-Disposition', `attachment; filename="spektr-agent-v${AGENT_VERSION}.exe"`);
+    reply.header('X-Agent-Version', AGENT_VERSION);
+    reply.header('Access-Control-Expose-Headers', 'Content-Disposition, X-Agent-Version');
+    if (meta?.size) reply.header('Content-Length', String(meta.size));
     return reply.send(createReadStream(AGENT_EXE_PATH));
   });
 

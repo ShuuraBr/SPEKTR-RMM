@@ -718,6 +718,14 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
   const activeKeys = keys.filter(k => k.is_active);
   const [selectedKey, setSelectedKey] = useState<AgentKey | null>(activeKeys[0] ?? null);
   const [downloading, setDownloading] = useState(false);
+  const [agentMeta, setAgentMeta] = useState<{ version: string; size_bytes?: number | null } | null>(null);
+
+  useEffect(() => {
+    fetch(`${API}/api/agent/version`)
+      .then(r => r.json())
+      .then(d => { if (d?.version) setAgentMeta({ version: d.version, size_bytes: d.size_bytes ?? null }); })
+      .catch(() => {});
+  }, []);
 
   const downloadURL = selectedKey
     ? `${API}/api/agent/download/${selectedKey.id}`
@@ -728,7 +736,8 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
     setDownloading(true);
     const a = document.createElement('a');
     a.href = downloadURL;
-    a.download = `Spektr-Agent-${(clientName || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_')}.exe`;
+    const verSuffix = agentMeta?.version ? `-v${agentMeta.version}` : '';
+    a.download = `Spektr-Agent${verSuffix}-${(clientName || 'Cliente').replace(/[^a-zA-Z0-9_-]/g, '_')}.exe`;
     a.click();
     setTimeout(() => setDownloading(false), 2000);
   };
@@ -744,8 +753,18 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
               <Download size={16} className="text-amber-400" />
             </div>
             <div>
-              <h2 className="text-white font-semibold text-sm">Instalador do Agente</h2>
-              <p className="text-xs text-gray-500">{clientName}</p>
+              <div className="flex items-center gap-2">
+                <h2 className="text-white font-semibold text-sm">Instalador do Agente</h2>
+                {agentMeta?.version && (
+                  <span className="px-2 py-0.5 text-[11px] font-mono font-semibold rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                    v{agentMeta.version}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-gray-500">
+                {clientName}
+                {agentMeta?.size_bytes ? ` · ${(agentMeta.size_bytes / 1024 / 1024).toFixed(1)} MB` : ''}
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-white"><X size={16} /></button>
@@ -791,7 +810,7 @@ function DownloadModal({ clientId, clientName, keys, onClose }: DownloadModalPro
                   transition-colors">
                 {downloading
                   ? <><div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" /> Preparando…</>
-                  : <><Download size={16} /> Baixar Spektr-Agent.exe</>}
+                  : <><Download size={16} /> {agentMeta?.version ? `Baixar Spektr-Agent v${agentMeta.version}.exe` : 'Baixar Spektr-Agent.exe'}</>}
               </button>
 
               {/* Link direto */}

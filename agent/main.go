@@ -37,7 +37,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.52"
+	AgentVersion     = "2.50.53"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -655,8 +655,10 @@ func (a *Agent) checkUpdate() {
 	var info struct {
 		Version     string `json:"version"`
 		DownloadURL string `json:"download_url"`
+		SHA256      string `json:"sha256"`
+		SizeBytes   int64  `json:"size_bytes"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&info) != nil || info.Version == AgentVersion {
+	if json.NewDecoder(resp.Body).Decode(&info) != nil || info.Version == "" || info.Version == AgentVersion {
 		updateAttemptCount = 0 // versions match, reset counter
 		return
 	}
@@ -667,7 +669,7 @@ func (a *Agent) checkUpdate() {
 		updateAttemptedAt = time.Now().Add(20 * time.Minute) // extra 20min
 		return
 	}
-	log.Printf("[UPDATE] %s → %s — iniciando atualização automática imediata", AgentVersion, info.Version)
+	log.Printf("[UPDATE] %s → %s — iniciando atualização automática blindada (zero-bat)", AgentVersion, info.Version)
 	signalFile := fmt.Sprintf(`C:\Windows\Temp\spektr_upd_%d.flag`, time.Now().UnixNano())
 	go windowsUpdateToast(AgentVersion, info.Version, signalFile)
 
@@ -679,10 +681,33 @@ func (a *Agent) checkUpdate() {
 		},
 	})
 	updateAttemptedAt = time.Now()
-	a.doUpdate(info.DownloadURL, info.Version)
+	a.doUpdate(info.DownloadURL, info.Version, info.SHA256)
 }
 
-func (a *Agent) doUpdate(url, targetVersion string) {
+func cleanupOldUpdateBinaries(dir string) {
+	patterns := []string{
+		filepath.Join(dir, "*.old.*"),
+		filepath.Join(dir, "*.old"),
+	}
+	for _, pat := range patterns {
+		if files, _ := filepath.Glob(pat); len(files) > 0 {
+			for _, f := range files {
+				_ = os.Remove(f)
+			}
+		}
+	}
+}
+
+func fileSHA256Hex(path string) string {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(b)
+	return hex.EncodeToString(h[:])
+}
+
+func (a *Agent) doUpdate(downloadURL, targetVersion, expectedSHA256 string) {
 	exePath, err := os.Executable()
 	if err != nil {
 		log.Printf("[UPDATE] Erro ao obter caminho do executável: %v", err)
@@ -690,13 +715,11 @@ func (a *Agent) doUpdate(url, targetVersion string) {
 	}
 	exePath, _ = filepath.Abs(exePath)
 	installDir := filepath.Dir(exePath)
+	cleanupOldUpdateBinaries(installDir)
 
-	// ── 1. Baixar novo binário para %TEMP% (sempre gravável) ──
-	tmpExe := filepath.Join(os.TempDir(), fmt.Sprintf("spektr-agent-update-%d.exe", time.Now().UnixNano()))
-	defer os.Remove(tmpExe)
-
+	// ── 1. Baixar novo binário diretamente em memória (zero arquivo .bat / zero race de defer) ──
 	downloadClient := http.Client{Timeout: 90 * time.Second}
-	dreq, err := http.NewRequest("GET", url, nil)
+	dreq, err := http.NewRequest("GET", downloadURL, nil)
 	if err != nil {
 		log.Printf("[UPDATE] Falha ao montar request: %v", err)
 		return
@@ -709,7 +732,7 @@ func (a *Agent) doUpdate(url, targetVersion string) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		log.Printf("[UPDATE] HTTP %d ao baixar binário de %s", resp.StatusCode, url)
+		log.Printf("[UPDATE] HTTP %d ao baixar binário de %s", resp.StatusCode, downloadURL)
 		return
 	}
 	data, err := io.ReadAll(resp.Body)
@@ -718,114 +741,70 @@ func (a *Agent) doUpdate(url, targetVersion string) {
 		return
 	}
 
-	// Validação de integridade do executável PE Windows:
-	// O binário compilado tem ~11.6MB. Deve ter pelo menos 5MB e iniciar com 'M','Z'
+	// Validação PE Windows: >= 5MB e cabeçalho 'MZ'
 	if len(data) < 5*1024*1024 || data[0] != 'M' || data[1] != 'Z' {
-		log.Printf("[UPDATE] Binário inválido ou corrompido recebido (%d bytes)", len(data))
+		log.Printf("[UPDATE] Binário inválido ou corrompido recebido (%d bytes) — abortando sem encerrar agente", len(data))
 		return
 	}
-	if err := os.WriteFile(tmpExe, data, 0755); err != nil {
-		log.Printf("[UPDATE] Falha ao gravar em temp: %v", err)
+
+	// Validação criptográfica SHA-256 contra corrupção e contra loop enquanto CI compila
+	sum := sha256.Sum256(data)
+	downloadedHash := hex.EncodeToString(sum[:])
+	if expectedSHA256 != "" && !strings.EqualFold(downloadedHash, strings.TrimSpace(expectedSHA256)) {
+		log.Printf("[UPDATE] SHA-256 diverge do anunciado (esperado=%s recebido=%s) — abortando", expectedSHA256, downloadedHash)
 		return
 	}
-	log.Printf("[UPDATE] Binário baixado e validado com sucesso: %s (%d bytes)", tmpExe, len(data))
+	if currentHash := fileSHA256Hex(exePath); currentHash != "" && strings.EqualFold(currentHash, downloadedHash) {
+		log.Printf("[UPDATE] Servidor ainda está servindo o mesmo binário (%s). Aguardando próximo ciclo sem reiniciar.", downloadedHash[:12])
+		updateAttemptCount = 0
+		return
+	}
+	log.Printf("[UPDATE] Binário v%s validado (%d bytes, sha256=%s...)", targetVersion, len(data), downloadedHash[:12])
 
-	// ── 2. Substituição In-Place via os.Rename enquanto o processo AINDA ESTÁ RODANDO ──
-	// No Windows, um executável em execução não pode ser deletado nem sobrescrito,
-	// MAS PODE SER RENOMEADO no mesmo volume NTFS!
-	// Uma vez renomeado para spektr-agent.exe.old.<timestamp>, o caminho original fica LIVRE!
-	// Gravamos o novo binário diretamente em exePath ANTES de parar qualquer serviço!
-	oldExe := filepath.Join(installDir, fmt.Sprintf("spektr-agent.exe.old.%d", time.Now().UnixNano()))
-	var inPlaceSuccess bool
-	if renameErr := os.Rename(exePath, oldExe); renameErr == nil {
-		log.Printf("[UPDATE] Binário em execução renomeado com sucesso para %s", oldExe)
-		if writeErr := os.WriteFile(exePath, data, 0755); writeErr == nil {
-			log.Printf("[UPDATE] Novo binário gravado diretamente em %s com sucesso!", exePath)
-			inPlaceSuccess = true
-		} else {
-			log.Printf("[UPDATE] Falha ao gravar novo binário no local definitivo: %v. Revertendo rename...", writeErr)
-			_ = os.Rename(oldExe, exePath)
-		}
-	} else {
-		log.Printf("[UPDATE] os.Rename do binário em execução falhou (%v) — utilizando fallback via runner de serviço", renameErr)
+	// ── 2. Substituição Atômica In-Place (NTFS permite renomear executável em uso) ──
+	// REGRA ANTI-SUICÍDIO: se o rename ou a escrita falhar (permissão ou AV),
+	// reverte e MANTÉM o agente atual vivo e online!
+	oldExe := fmt.Sprintf("%s.old.%d", exePath, time.Now().UnixNano())
+	if renameErr := os.Rename(exePath, oldExe); renameErr != nil {
+		log.Printf("[UPDATE] Não foi possível renomear %s (%v) — mantendo agente atual vivo!", exePath, renameErr)
+		return
+	}
+	if writeErr := os.WriteFile(exePath, data, 0755); writeErr != nil {
+		log.Printf("[UPDATE] Falha ao gravar novo binário em %s (%v) — revertendo e mantendo agente vivo!", exePath, writeErr)
+		_ = os.Rename(oldExe, exePath)
+		return
+	}
+	log.Printf("[UPDATE] Novo binário v%s gravado com sucesso em %s (backup: %s)", targetVersion, exePath, filepath.Base(oldExe))
+
+	// ── 3. Reinício Limpo Nativo (Zero cmd.exe / Zero .bat — Imune a heurística dropper de EDR) ──
+	isService, _ := svc.IsWindowsService()
+	if isService {
+		// Garante política de auto-restart do SCM (3s) antes de encerrar com exit code != 0
+		_, _ = execTimeoutCombined(10*time.Second, "sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/3000/restart/5000/restart/10000")
+		log.Printf("[UPDATE] Modo Serviço Windows: encerrando com exit(1) para o SCM subir v%s em 3s", targetVersion)
+		go func() {
+			time.Sleep(500 * time.Millisecond)
+			os.Exit(1)
+		}()
+		return
 	}
 
-	// ── 3. Script Batch Nativo Ultraleve (< 5ms) para Parar e Reiniciar Serviços ──
-	// O cmd.exe /c inicia instantaneamente, sem runtime .NET nem restrição de script execution policy.
-	// Criado com flags DETACHED_PROCESS (0x00000008) | CREATE_NEW_PROCESS_GROUP (0x00000200).
-	batScript := fmt.Sprintf(`@echo off
-setlocal
-set LOG=C:\Windows\Temp\spektr_update_log.txt
-set "SRC=%s"
-set "DST=%s"
-echo ======================================================== >> %%LOG%%
-echo [%%date%% %%time%%] Iniciando reinicio de servicos Spektr >> %%LOG%%
-echo Origem: "%%SRC%%" ^| Destino: "%%DST%%" >> %%LOG%%
-
-:: 1. Aguarda encerramento do processo anterior
-ping 127.0.0.1 -n 3 >nul
-
-:: 2. Se o in-place falhou e o destino nao existe, copia de SRC
-if not exist "%%DST%%" (
-    if exist "%%SRC%%" (
-        copy /y "%%SRC%%" "%%DST%%" >> %%LOG%% 2>&1
-    )
-)
-
-:: 3. Parar servicos
-sc.exe stop SpektrWatchdog >> %%LOG%% 2>&1
-sc.exe stop SpektrAgent >> %%LOG%% 2>&1
-ping 127.0.0.1 -n 2 >nul
-
-:: 4. Fallback de copia se necessario
-if exist "%%SRC%%" (
-    if exist "%%DST%%" (
-        fc /b "%%SRC%%" "%%DST%%" >nul 2>&1
-        if errorlevel 1 (
-            move /y "%%DST%%" "%%DST%%.old" >> %%LOG%% 2>&1
-            copy /y "%%SRC%%" "%%DST%%" >> %%LOG%% 2>&1
-        )
-    )
-    del /f /q "%%SRC%%" >nul 2>&1
-)
-
-:: 5. Iniciar servicos atualizados ou processo direto
-sc.exe start SpektrAgent >> %%LOG%% 2>&1
-sc.exe start SpektrWatchdog >> %%LOG%% 2>&1
-
-:: Fallback de alta resiliencia: se o servico nao existir ou nao estiver rodando, dispara o binario diretamente
-ping 127.0.0.1 -n 2 >nul
-sc.exe query SpektrAgent 2>&1 | findstr /i "RUNNING" >nul 2>&1
-if errorlevel 1 (
-    echo [%%date%% %%time%%] Servico SpektrAgent nao esta em execucao. Disparando binario diretamente... >> %%LOG%%
-    start "" "%%DST%%"
-)
-echo [%%date%% %%time%%] Processo / Servicos iniciados com sucesso! >> %%LOG%%
-`, tmpExe, exePath)
-
-	batPath := filepath.Join(os.TempDir(), "spektr_update.bat")
-	if err := os.WriteFile(batPath, []byte(batScript), 0755); err != nil {
-		log.Printf("[UPDATE] Falha ao criar script bat: %v", err)
-	}
-
-	// Disparar o cmd.exe desanexado do processo pai
-	cmd := exec.Command("cmd.exe", "/c", batPath)
+	// Modo Autônomo (usuário/segundo plano, ex: spektr-service.exe):
+	// Sobe o NOVO processo diretamente e SÓ encerra o antigo se o novo iniciar com sucesso!
+	cmd := exec.Command(exePath)
+	cmd.Dir = installDir
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CreationFlags: 0x00000008 | 0x00000200 | 0x08000000, // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 	}
 	if startErr := cmd.Start(); startErr != nil {
-		log.Printf("[UPDATE] Falha ao iniciar runner de atualização: %v", startErr)
-		if !inPlaceSuccess {
-			return
-		}
-	} else {
-		_ = cmd.Process.Release()
-		log.Printf("[UPDATE] Runner de reinício desanexado iniciado (PID: %d)", cmd.Process.Pid)
+		log.Printf("[UPDATE] Falha ao iniciar novo processo %s (%v) — revertendo para binário anterior e mantendo agente vivo!", exePath, startErr)
+		_ = os.Remove(exePath)
+		_ = os.Rename(oldExe, exePath)
+		return
 	}
-
-	// Parar Watchdog primeiro para evitar concorrência no reinício
-	execTimeoutCombined(5*time.Second, "sc", "stop", watchdogServiceName)
-	log.Printf("[UPDATE] Finalizando processo do agente para que o serviço reinicie com o novo binário v%s", targetVersion)
+	newPID := cmd.Process.Pid
+	_ = cmd.Process.Release()
+	log.Printf("[UPDATE] Novo processo v%s iniciado com sucesso (PID %d). Encerrando versão antiga %s.", targetVersion, newPID, AgentVersion)
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		os.Exit(0)
@@ -1250,6 +1229,7 @@ func main() {
 	}
 
 	log.Printf("Spektr Agent v%s", AgentVersion)
+	cleanupOldUpdateBinaries(installDir)
 
 	// Um .exe baixado do painel e rodado fora da pasta de instalação é
 	// sempre um instalador/reinstalador — mesmo que já exista um agent.conf
