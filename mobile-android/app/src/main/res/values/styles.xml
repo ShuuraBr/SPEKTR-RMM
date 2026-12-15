@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SpektrMobile" parent="Theme.AppCompat.NoActionBar">
+        <item name="colorPrimary">#0E2E9B</item>
+        <item name="colorPrimaryDark">#000928</item>
+        <item name="colorAccent">#00965E</item>
+        <item name="android:windowBackground">#050810</item>
+        <item name="android:statusBarColor">#000928</item>
+    </style>
+</resources>

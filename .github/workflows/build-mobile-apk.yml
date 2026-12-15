@@ -1,0 +1,49 @@
+name: Build Android Control APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mobile-android/**'
+      - '.github/workflows/build-mobile-apk.yml'
+      - '!backend/agent-binary/spektr-mobile.apk'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build Spektr-Mobile.apk
+        working-directory: mobile-android
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          mkdir -p ../backend/agent-binary
+          cp app/build/outputs/apk/release/app-release.apk ../backend/agent-binary/spektr-mobile.apk
+          ls -lh ../backend/agent-binary/spektr-mobile.apk
+
+      - name: Commit APK if changed
+        run: |
+          if git diff --quiet backend/agent-binary/spektr-mobile.apk && [ -z "$(git status --porcelain backend/agent-binary/spektr-mobile.apk)" ]; then
+            echo "APK unchanged, skipping commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f backend/agent-binary/spektr-mobile.apk
+          git commit -m "chore(mobile): rebuild Spektr-Mobile.apk from ${GITHUB_SHA::7}"
+          git pull --rebase origin main
+          git push origin main

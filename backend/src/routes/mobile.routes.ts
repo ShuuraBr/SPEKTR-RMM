@@ -2,10 +2,13 @@
 // Spektr RMM — Mobile Agent Backend (Android & iOS Companion + Pareamento via QR Code)
 import { FastifyPluginAsync } from 'fastify';
 import { createHash, randomBytes, randomUUID } from 'crypto';
+import { existsSync, createReadStream, statSync } from 'fs';
+import { resolve } from 'path';
 import QRCode from 'qrcode';
 import {
   db,
   requireAuth,
+  verifyToken,
   validate,
   insertAudit,
   getClientIp,
@@ -14,6 +17,11 @@ import {
   MobileTicketSchema,
 } from '../lib/context';
 import { emitWebhookEvent } from '../lib/webhooks';
+
+// Relay WebSocket em memória para controle remoto Android (APK MediaProjection + AccessibilityService)
+const mobileAgentSockets = new Map<string, { socket: any; clientId: string; screenReady: boolean; controlReady: boolean }>();
+const mobileViewerSockets = new Map<string, Set<any>>();
+const MOBILE_APK_PATH = resolve(process.cwd(), 'agent-binary', 'spektr-mobile.apk');
 
 function sha256(s: string): string {
   return createHash('sha256').update(s).digest('hex');
@@ -45,10 +53,13 @@ export const mobileRoutes: FastifyPluginAsync = async (app) => {
     const nowMs = Date.now();
     return (rows || []).map((r: any) => {
       const lastMs = r.last_seen ? new Date(r.last_seen).getTime() : 0;
-      const online = lastMs > 0 && nowMs - lastMs <= 5 * 60 * 1000;
+      const liveWs = mobileAgentSockets.get(r.id);
+      const online = Boolean(liveWs && liveWs.socket?.readyState === 1) || (lastMs > 0 && nowMs - lastMs <= 5 * 60 * 1000);
       return {
         ...r,
         status: online ? 'online' : 'offline',
+        remote_ready: Boolean(liveWs && liveWs.socket?.readyState === 1),
+        control_ready: Boolean(liveWs?.controlReady),
         battery_charging: r.battery_charging === null ? null : Boolean(r.battery_charging),
         storage_used_gb: r.storage_used_gb !== null ? Number(r.storage_used_gb) : null,
         storage_total_gb: r.storage_total_gb !== null ? Number(r.storage_total_gb) : null,
@@ -286,5 +297,183 @@ export const mobileRoutes: FastifyPluginAsync = async (app) => {
     }).catch(() => {});
 
     return reply.status(201).send({ ok: true, id, ticket_number: tNum });
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // 7. DOWNLOAD DIRETO DO APK ANDROID CONTROLADOR (Spektr-Mobile.apk)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/mobile/apk', async (_req, reply) => {
+    if (!existsSync(MOBILE_APK_PATH)) {
+      return reply.status(404).send({
+        error: 'APK Android ainda está sendo compilado pelo GitHub Actions. Aguarde ~2 minutos e tente novamente.',
+      });
+    }
+    const stat = statSync(MOBILE_APK_PATH);
+    reply.header('Content-Type', 'application/vnd.android.package-archive');
+    reply.header('Content-Disposition', 'attachment; filename="Spektr-Mobile.apk"');
+    reply.header('Content-Length', stat.size);
+    return reply.send(createReadStream(MOBILE_APK_PATH));
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // 8. WEBSOCKET DO APK ANDROID (RECEBE VIDEO JPEG + ENCAMINHA GESTOS)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/ws/mobile-agent', { websocket: true }, async (socket: any, req: any) => {
+    const rawToken = String((req.query as any)?.token ?? req.headers['x-mobile-token'] ?? '').trim();
+    if (!rawToken) {
+      socket.close(1008, 'Missing token');
+      return;
+    }
+    const [rows]: any = await db.execute(
+      `SELECT id, client_id, device_name FROM mobile_devices WHERE device_token_hash=? LIMIT 1`,
+      [sha256(rawToken)]
+    ).catch(() => [[]]);
+    const dev = rows?.[0];
+    if (!dev) {
+      socket.close(1008, 'Unauthorized');
+      return;
+    }
+
+    const entry = { socket, clientId: dev.client_id, screenReady: true, controlReady: false };
+    mobileAgentSockets.set(dev.id, entry);
+    db.execute(`UPDATE mobile_devices SET last_seen=NOW() WHERE id=?`, [dev.id]).catch(() => {});
+
+    // Se já houver operador aguardando, inicia stream imediatamente
+    const existingViewers = mobileViewerSockets.get(dev.id);
+    if (existingViewers && existingViewers.size > 0) {
+      try { socket.send(JSON.stringify({ type: 'start_remote' })); } catch {}
+    }
+
+    socket.on('message', (data: Buffer, isBinary: boolean) => {
+      if (isBinary) {
+        // Relay binário zero-cópia (frame JPEG da tela Android) para operadores conectados
+        const viewers = mobileViewerSockets.get(dev.id);
+        if (!viewers || viewers.size === 0) return;
+        for (const vSock of viewers) {
+          if (vSock.readyState === 1) {
+            try { vSock.send(data, { binary: true, compress: false }); } catch {}
+          }
+        }
+        return;
+      }
+      try {
+        const msg = JSON.parse(data.toString());
+        if (msg?.type === 'mobile_hello') {
+          entry.screenReady = Boolean(msg.screen_ready);
+          entry.controlReady = Boolean(msg.control_ready);
+          const viewers = mobileViewerSockets.get(dev.id);
+          if (viewers) {
+            const statusPayload = JSON.stringify({
+              type: 'status',
+              connected: true,
+              screen_ready: entry.screenReady,
+              control_ready: entry.controlReady,
+            });
+            for (const vSock of viewers) {
+              if (vSock.readyState === 1) {
+                try { vSock.send(statusPayload); } catch {}
+              }
+            }
+          }
+        }
+      } catch {}
+    });
+
+    socket.on('close', () => {
+      if (mobileAgentSockets.get(dev.id)?.socket === socket) {
+        mobileAgentSockets.delete(dev.id);
+      }
+      const viewers = mobileViewerSockets.get(dev.id);
+      if (viewers) {
+        for (const vSock of viewers) {
+          if (vSock.readyState === 1) {
+            try { vSock.send(JSON.stringify({ type: 'status', connected: false })); } catch {}
+          }
+        }
+      }
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // 9. WEBSOCKET DO OPERADOR (PAINEL /mobile/remote/:id)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/ws/mobile-viewer/:deviceId', { websocket: true }, async (socket: any, req: any) => {
+    const deviceId = String(req.params.deviceId || '');
+    const token = String((req.query as any)?.token ?? '');
+    let user: any;
+    try {
+      user = verifyToken(token);
+    } catch {
+      socket.close(1008, 'Unauthorized');
+      return;
+    }
+
+    const isSuper = user?.role === 'superadmin';
+    const [rows]: any = isSuper
+      ? await db.execute(`SELECT id, client_id, device_name, owner_name FROM mobile_devices WHERE id=? LIMIT 1`, [deviceId]).catch(() => [[]])
+      : await db.execute(`SELECT id, client_id, device_name, owner_name FROM mobile_devices WHERE id=? AND client_id=? LIMIT 1`, [deviceId, user?.client_id ?? 'default']).catch(() => [[]]);
+    const dev = rows?.[0];
+    if (!dev) {
+      socket.close(1008, 'Not found');
+      return;
+    }
+
+    let set = mobileViewerSockets.get(deviceId);
+    if (!set) {
+      set = new Set();
+      mobileViewerSockets.set(deviceId, set);
+    }
+    set.add(socket);
+
+    const agent = mobileAgentSockets.get(deviceId);
+    const agentOnline = Boolean(agent && agent.socket?.readyState === 1);
+    try {
+      socket.send(JSON.stringify({
+        type: 'status',
+        connected: agentOnline,
+        device_name: dev.device_name,
+        owner_name: dev.owner_name,
+        screen_ready: Boolean(agent?.screenReady),
+        control_ready: Boolean(agent?.controlReady),
+      }));
+    } catch {}
+
+    if (agentOnline) {
+      try { agent!.socket.send(JSON.stringify({ type: 'start_remote' })); } catch {}
+    }
+
+    insertAudit({
+      userId: user?.id ?? 'system',
+      clientId: dev.client_id,
+      action: 'mobile_remote_start',
+      resource: deviceId,
+      details: { device_name: dev.device_name, owner_name: dev.owner_name, operator: user?.name || user?.email },
+      ip: getClientIp(req),
+    }).catch(() => {});
+
+    socket.on('message', (raw: Buffer) => {
+      const target = mobileAgentSockets.get(deviceId);
+      if (!target || target.socket?.readyState !== 1) return;
+      try {
+        const cmd = JSON.parse(raw.toString());
+        if (['tap', 'long_press', 'swipe', 'action', 'text', 'start_remote', 'stop_remote'].includes(cmd?.type)) {
+          target.socket.send(JSON.stringify(cmd));
+        }
+      } catch {}
+    });
+
+    socket.on('close', () => {
+      const curSet = mobileViewerSockets.get(deviceId);
+      if (curSet) {
+        curSet.delete(socket);
+        if (curSet.size === 0) {
+          mobileViewerSockets.delete(deviceId);
+          const target = mobileAgentSockets.get(deviceId);
+          if (target && target.socket?.readyState === 1) {
+            try { target.socket.send(JSON.stringify({ type: 'stop_remote' })); } catch {}
+          }
+        }
+      }
+    });
   });
 };

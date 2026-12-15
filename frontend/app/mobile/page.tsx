@@ -1,8 +1,9 @@
 'use client';
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import {
   Smartphone, QrCode, RefreshCw, Battery, BatteryCharging, MapPin,
-  Wifi, Trash2, Pencil, Check, X, Copy, ExternalLink, HardDrive,
+  Wifi, Trash2, Pencil, Check, X, Copy, ExternalLink, HardDrive, MonitorPlay, Download,
 } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
@@ -17,6 +18,8 @@ interface MobileDevice {
   os_version: string | null;
   device_model: string | null;
   status: 'online' | 'offline';
+  remote_ready?: boolean;
+  control_ready?: boolean;
   battery_pct: number | null;
   battery_charging: boolean | null;
   storage_used_gb: number | null;
@@ -132,7 +135,13 @@ export default function MobileFleetPage() {
             Pareie smartphones corporativos via QR Code em 5 segundos — bateria, rede, GPS, armazenamento e abertura de chamados TI.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          <a
+            href={`${API}/api/mobile/apk`}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold"
+          >
+            <Download size={13} /> Baixar APK Android
+          </a>
           <button
             onClick={openQrEnrollment}
             disabled={generatingQr}
@@ -286,6 +295,20 @@ export default function MobileFleetPage() {
                 </a>
               )}
 
+              {dev.platform === 'android' && (
+                <Link
+                  href={`/mobile/remote/${encodeURIComponent(dev.id)}`}
+                  className={`flex items-center justify-center gap-1.5 w-full py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    dev.remote_ready
+                      ? 'bg-[#00965E] hover:bg-emerald-600 text-white'
+                      : 'bg-[#0E2E9B]/30 hover:bg-[#0E2E9B]/50 border border-blue-500/40 text-blue-200'
+                  }`}
+                >
+                  <MonitorPlay size={13} />
+                  {dev.remote_ready ? 'Controlar Tela Agora (Online)' : 'Abrir Controle Remoto Android'}
+                </Link>
+              )}
+
               <div className="pt-1 border-t border-gray-800/70 flex items-center justify-between text-[10px] text-gray-500">
                 <span>{dev.platform === 'ios' ? '🍎 iOS' : dev.platform === 'android' ? '🤖 Android' : '📱 Mobile'} · {dev.device_model || 'PWA'}</span>
                 <span>{dev.last_seen ? new Date(dev.last_seen).toLocaleTimeString('pt-BR') : '—'}</span>
@@ -321,8 +344,14 @@ export default function MobileFleetPage() {
               onClick={() => copyText(qrModal.enroll_url, 'Link de pareamento')}
               className="w-full py-2.5 rounded-xl bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
             >
-              <Copy size={13} /> Copiar Link Direto para WhatsApp
+              <Copy size={13} /> Copiar Link Direto (PWA / iOS / Android)
             </button>
+            <a
+              href={`${API}/api/mobile/apk`}
+              className="w-full py-2.5 rounded-xl bg-[#00965E] hover:bg-emerald-600 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+            >
+              <Download size={13} /> Baixar APK Android (Controle Remoto)
+            </a>
           </div>
         </div>
       )}
