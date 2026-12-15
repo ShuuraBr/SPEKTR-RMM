@@ -18,6 +18,8 @@ import {
   cache,
   agentSockets,
   sessionCallbacks,
+  rdpBinarySockets,
+  rdpLastKeyframe,
   agentRequests,
   scheduleOfflineAlert,
   cancelOfflineAlert,
@@ -522,6 +524,32 @@ async function main() {
     let lastSeen = Date.now();
     socket.on('message', async (raw: Buffer) => {
       lastSeen = Date.now();
+      // Fast-path: WebSocket Binário RDP (zero JSON / zero Base64)
+      // Agent -> Backend: [0x53 'S'][frameType(1)][flags(1)][sidLen(1)][sessionID...][width(2)][height(2)][payload...]
+      if (Buffer.isBuffer(raw) && raw.length >= 10 && raw[0] === 0x53 && (raw[1] === 0x01 || raw[1] === 0x02)) {
+        const sidLen = raw[3];
+        if (4 + sidLen + 4 <= raw.length) {
+          const sid = raw.subarray(4, 4 + sidLen).toString('utf8');
+          const bodySlice = raw.subarray(4 + sidLen);
+          const out = Buffer.allocUnsafe(3 + bodySlice.length);
+          out[0] = 0x53;
+          out[1] = raw[1]; // 0x01=keyframe, 0x02=delta
+          out[2] = raw[2]; // flags (bit0=dxgi)
+          bodySlice.copy(out, 3);
+          if (raw[1] === 0x01) {
+            rdpLastKeyframe.set(sid, out);
+          }
+          const clientWs = rdpBinarySockets.get(sid);
+          if (clientWs && clientWs.readyState === 1) {
+            try {
+              if ((clientWs.bufferedAmount ?? 0) < 262144 || raw[1] === 0x01) {
+                clientWs.send(out);
+              }
+            } catch {}
+          }
+        }
+        return;
+      }
       try {
         const msg = JSON.parse(raw.toString());
         switch (msg.type) {
@@ -689,7 +717,8 @@ async function main() {
             if (cb) cb(msg.payload);
             break;
           }
-          case 'rdp_clipboard': {
+          case 'rdp_clipboard':
+          case 'rdp_chat': {
             const sid = msg.payload?.session_id;
             if (sid) {
               const cb = sessionCallbacks.get(sid);
@@ -705,6 +734,8 @@ async function main() {
               if (cb) cb({ type: 'rdp_stopped', payload: msg.payload });
               sessionCallbacks.delete(sid);
               sessionCallbacks.delete(sid + ':frame');
+              rdpBinarySockets.delete(sid);
+              rdpLastKeyframe.delete(sid);
               db.execute(`UPDATE remote_sessions SET ended_at=NOW(), status='completed' WHERE id=?`, [sid]).catch(() => {});
             }
             break;

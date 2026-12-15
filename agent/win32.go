@@ -177,17 +177,20 @@ type RDPMonitorInfo struct {
 
 // capturedFrame contém um frame JPEG com dimensões
 type RDPTile struct {
-	X int    `json:"x"`
-	Y int    `json:"y"`
-	W int    `json:"w"`
-	H int    `json:"h"`
-	D string `json:"d"`
+	X   int    `json:"x"`
+	Y   int    `json:"y"`
+	W   int    `json:"w"`
+	H   int    `json:"h"`
+	D   string `json:"d,omitempty"`
+	Raw []byte `json:"-"`
 }
 
 type capturedFrame struct {
 	data    []byte
 	tiles   []RDPTile
+	rawBin  []byte // [flags(1)][frameType(1)][w(2)][h(2)][payload...] pronto para WS binário zero-copy
 	isDelta bool
+	engine  string // "dxgi" ou "gdi"
 	w, h    int
 }
 

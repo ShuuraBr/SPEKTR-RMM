@@ -29,7 +29,7 @@ export const JWT_SECRET = (() => {
 })();
 export const JWT_EXPIRY = process.env.JWT_EXPIRY ?? '24h';
 
-export const CODE_AGENT_VERSION = '2.50.55';
+export const CODE_AGENT_VERSION = '2.50.56';
 export const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {
@@ -68,6 +68,8 @@ export const DESKTOP_EXE_PATH = process.env.DESKTOP_EXE_PATH ?? join(process.cwd
 // Sockets & State
 export const agentSockets = new Map<string, any>();
 export const sessionCallbacks = new Map<string, any>();
+export const rdpBinarySockets = new Map<string, any>();
+export const rdpLastKeyframe = new Map<string, Buffer>();
 export const offlineAlertTimers = new Map<string, NodeJS.Timeout>();
 export const OFFLINE_ALERT_DELAY_MS = 2 * 60 * 1000;
 

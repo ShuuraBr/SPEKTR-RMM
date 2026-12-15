@@ -275,3 +275,13 @@ export const RdpQualitySchema = z.object({
   scale: z.coerce.number().int().min(50).max(100),
   quality: z.coerce.number().int().min(45).max(95),
 });
+
+export const RdpChatSchema = z.object({
+  session_id: z.string().min(1),
+  text: z.string().trim().min(1, 'Mensagem vazia').max(1000, 'Mensagem muito longa'),
+});
+
+export const RdpInputLockSchema = z.object({
+  session_id: optStr,
+  locked: z.boolean(),
+});

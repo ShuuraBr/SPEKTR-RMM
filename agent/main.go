@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.55"
+	AgentVersion     = "2.50.56"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -106,6 +106,28 @@ func (a *Agent) sendDroppable(msg interface{}) bool {
 	data, _ := json.Marshal(msg)
 	a.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
 	if err := a.conn.WriteMessage(websocket.TextMessage, data); err != nil {
+		a.conn.Close()
+		a.conn = nil
+		return false
+	}
+	return true
+}
+
+// sendDroppableBinary envia um frame binário bruto (WebSocket BinaryMessage) sem JSON/Base64.
+// Reduz banda em ~33% e elimina alocações de string no transporte de vídeo RDP.
+func (a *Agent) sendDroppableBinary(data []byte) bool {
+	if len(data) == 0 {
+		return false
+	}
+	if !a.mu.TryLock() {
+		return false
+	}
+	defer a.mu.Unlock()
+	if a.conn == nil {
+		return false
+	}
+	a.conn.SetWriteDeadline(time.Now().Add(WriteTimeout))
+	if err := a.conn.WriteMessage(websocket.BinaryMessage, data); err != nil {
 		a.conn.Close()
 		a.conn = nil
 		return false
@@ -550,6 +572,21 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			}
 			json.Unmarshal(cmd["payload"], &p)
 			a.changeRDPQuality(p.SessionID, p.Scale, p.Quality)
+		case "rdp_chat":
+			var p struct {
+				SessionID string `json:"session_id"`
+				Sender    string `json:"sender"`
+				Text      string `json:"text"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			go a.handleRDPChat(p.SessionID, p.Sender, p.Text)
+		case "rdp_input_lock":
+			var p struct {
+				SessionID string `json:"session_id"`
+				Locked    bool   `json:"locked"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			a.handleRDPInputLock(p.SessionID, p.Locked)
 
 		case "restart_service":
 			// Spawna processo filho detachado — terminal não perde conexão

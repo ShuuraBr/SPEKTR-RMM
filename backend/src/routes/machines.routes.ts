@@ -7,6 +7,8 @@ import {
   requireAuth,
   agentSockets,
   sessionCallbacks,
+  rdpBinarySockets,
+  rdpLastKeyframe,
   agentRequest,
   signCommand,
   verifyToken,
@@ -25,6 +27,8 @@ import {
   RdpFileUploadSchema,
   RdpCurtainSchema,
   RdpQualitySchema,
+  RdpChatSchema,
+  RdpInputLockSchema,
   ResilienceRuleSchema,
 } from '../lib/context';
 
@@ -616,6 +620,8 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       if (cb) cb({ type: 'rdp_stopped', payload: { session_id: stopSid, reason: 'operator_ended' } });
       sessionCallbacks.delete(stopSid);
       sessionCallbacks.delete(stopSid + ':frame');
+      rdpBinarySockets.delete(stopSid);
+      rdpLastKeyframe.delete(stopSid);
       await db.execute(`UPDATE remote_sessions SET ended_at=NOW(),status='completed' WHERE id=?`, [stopSid]).catch(() => {});
       const opName = req.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Administrador');
       await insertAudit({
@@ -705,6 +711,41 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true, scale, quality };
   });
 
+  app.post('/api/machines/:id/rdp/chat', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
+    const v = validate(RdpChatSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, text } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    const sender = req.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Suporte TI');
+    const signed = signCommand('rdp_chat', { session_id, sender, text });
+    socket.send(JSON.stringify(signed));
+    return { ok: true, sender, text, ts: Date.now() };
+  });
+
+  app.post('/api/machines/:id/rdp/input-lock', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
+    const v = validate(RdpInputLockSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, locked } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    const signed = signCommand('rdp_input_lock', { session_id: session_id ?? '', locked });
+    socket.send(JSON.stringify(signed));
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'rdp_input_lock',
+      resource: id,
+      details: { session_id, locked },
+      ip: req.ip,
+    }).catch(() => {});
+    return { ok: true, locked };
+  });
+
   app.get('/api/machines/:id/rdp/stream/:sessionId', async (req: any, reply) => {
     const { sessionId } = req.params;
     reply.raw.writeHead(200, {
@@ -733,6 +774,16 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       socket.close(1008, 'Unauthorized');
       return;
     }
+    rdpBinarySockets.set(sessionId, socket);
+    const cachedKey = rdpLastKeyframe.get(sessionId);
+    if (cachedKey && socket.readyState === 1) {
+      try { socket.send(cachedKey); } catch {}
+    }
+    socket.on('close', () => {
+      if (rdpBinarySockets.get(sessionId) === socket) {
+        rdpBinarySockets.delete(sessionId);
+      }
+    });
     socket.on('message', (raw: Buffer) => {
       const agentSocket = agentSockets.get(id);
       if (!agentSocket) return;

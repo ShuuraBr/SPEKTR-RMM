@@ -4,7 +4,7 @@ import {
   Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2,
   Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste,
   GripHorizontal, ChevronUp, ChevronDown, Command, X,
-  Upload, Video, ShieldAlert,
+  Upload, Video, ShieldAlert, MessageSquare, Send,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
@@ -51,6 +51,15 @@ export default function RDPPage() {
   const [uploadingFile, setUploadingFile] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [captureEngine, setCaptureEngine] = useState<'dxgi' | 'gdi' | 'sse'>('sse');
+  const [bandwidthKBs, setBandwidthKBs] = useState(0);
+  const bytesSecRef = useRef(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [chatUnread, setChatUnread] = useState(0);
+  const [chatInput, setChatInput] = useState('');
+  const [chatSending, setChatSending] = useState(false);
+  const [chatMessages, setChatMessages] = useState<Array<{ id: string; from: 'operator' | 'remote'; sender: string; text: string; ts: number }>>([]);
+  const chatOpenRef = useRef(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
@@ -66,15 +75,46 @@ export default function RDPPage() {
     if (!mid) return;
     const next = !curtainEnabled;
     try {
-      const r = await authFetch(`${API}/api/machines/${mid}/rdp/curtain`, {
+      const r = await authFetch(`${API}/api/machines/${mid}/rdp/input-lock`, {
         method: 'POST',
-        body: JSON.stringify({ session_id: sessionRef.current, enabled: next }),
+        body: JSON.stringify({ session_id: sessionRef.current, locked: next }),
       });
       if (r.ok) {
         setCurtainEnabled(next);
         showNotice(next ? '🔒 Teclado/mouse físico do usuário bloqueado (Ctrl+Alt+Del libera)' : '🔓 Entrada física local liberada');
       }
     } catch {}
+  };
+
+  const sendChatMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const text = chatInput.trim();
+    const mid = machineRef.current || selectedId;
+    if (!text || !mid || !sessionRef.current || chatSending) return;
+    setChatSending(true);
+    try {
+      const r = await authFetch(`${API}/api/machines/${mid}/rdp/chat`, {
+        method: 'POST',
+        body: JSON.stringify({ session_id: sessionRef.current, text }),
+      });
+      const data = await r.json().catch(() => ({}));
+      if (r.ok && data.ok) {
+        setChatMessages(prev => [...prev, {
+          id: `${Date.now()}-${Math.random()}`,
+          from: 'operator',
+          sender: data.sender || operatorLabel,
+          text,
+          ts: data.ts || Date.now(),
+        }]);
+        setChatInput('');
+      } else {
+        showNotice(`⚠ Chat: ${data.error || 'falha ao enviar'}`);
+      }
+    } catch {
+      showNotice('⚠ Falha ao enviar mensagem de chat.');
+    } finally {
+      setChatSending(false);
+    }
   };
 
   const handleFileSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -279,15 +319,21 @@ export default function RDPPage() {
     authFetch(`${API}/api/machines`)
       .then(r => r.json())
       .then(data => setMachines(Array.isArray(data) ? data.filter((m: Machine) => m.status === 'online') : []));
-    const t = setInterval(() => { setFps(fpsRef.current); fpsRef.current = 0; }, 1000);
+    const t = setInterval(() => {
+      setFps(fpsRef.current);
+      fpsRef.current = 0;
+      setBandwidthKBs(Math.round(bytesSecRef.current / 1024));
+      bytesSecRef.current = 0;
+    }, 1000);
     return () => { clearInterval(t); cancelAnimationFrame(rafRef.current); };
   }, []);
 
-  const decodeBase64ToBitmap = useCallback(async (b64: string): Promise<ImageBitmap | HTMLImageElement> => {
-    const bin = atob(b64);
-    const bytes = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    const blob = new Blob([bytes], { type: 'image/jpeg' });
+  useEffect(() => {
+    chatOpenRef.current = chatOpen;
+    if (chatOpen) setChatUnread(0);
+  }, [chatOpen]);
+
+  const decodeBlobToBitmap = useCallback(async (blob: Blob): Promise<ImageBitmap | HTMLImageElement> => {
     if (typeof createImageBitmap === 'function') {
       return createImageBitmap(blob);
     }
@@ -299,6 +345,94 @@ export default function RDPPage() {
       img.src = url;
     });
   }, []);
+
+  const decodeBase64ToBitmap = useCallback(async (b64: string): Promise<ImageBitmap | HTMLImageElement> => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return decodeBlobToBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+  }, [decodeBlobToBitmap]);
+
+  const renderBinaryFrame = useCallback((buf: ArrayBuffer) => {
+    if (buf.byteLength < 7) return;
+    const dv = new DataView(buf);
+    if (dv.getUint8(0) !== 0x53) return; // Magic 'S'
+    const frameType = dv.getUint8(1); // 0x01=keyframe, 0x02=delta tiles
+    const flags = dv.getUint8(2);
+    const fw = dv.getUint16(3, false);
+    const fh = dv.getUint16(5, false);
+    if (!fw || !fh) return;
+
+    if (statusRef.current !== 'connected') setS('connected', '');
+    setCaptureEngine((flags & 0x01) !== 0 ? 'dxgi' : 'gdi');
+    setFrameW(fw);
+    setFrameH(fh);
+    setFrameKB(Math.max(1, Math.round(buf.byteLength / 1024)));
+    bytesSecRef.current += buf.byteLength;
+    fpsRef.current++;
+
+    if (frameType === 0x01) {
+      const jpegSlice = new Uint8Array(buf, 7);
+      decodeBlobToBitmap(new Blob([jpegSlice], { type: 'image/jpeg' })).then((bmp) => {
+        const canvas = canvasRef.current;
+        if (!canvas) { if ('close' in bmp) bmp.close(); return; }
+        const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+        if (!ctx) { if ('close' in bmp) bmp.close(); return; }
+        if (canvas.width !== fw || canvas.height !== fh) {
+          canvas.width = fw;
+          canvas.height = fh;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(bmp, 0, 0, fw, fh);
+        if ('close' in bmp) bmp.close();
+      }).catch(() => {});
+      return;
+    }
+
+    if (frameType === 0x02 && buf.byteLength >= 8) {
+      const count = dv.getUint8(7);
+      const parsed: Array<{ x: number; y: number; w: number; h: number; blob: Blob }> = [];
+      let off = 8;
+      for (let i = 0; i < count && off + 12 <= buf.byteLength; i++) {
+        const x = dv.getUint16(off, false);
+        const y = dv.getUint16(off + 2, false);
+        const w = dv.getUint16(off + 4, false);
+        const h = dv.getUint16(off + 6, false);
+        const len = dv.getUint32(off + 8, false);
+        off += 12;
+        if (len === 0 || off + len > buf.byteLength) break;
+        parsed.push({
+          x, y, w, h,
+          blob: new Blob([new Uint8Array(buf, off, len)], { type: 'image/jpeg' }),
+        });
+        off += len;
+      }
+      if (parsed.length === 0) return;
+      Promise.all(parsed.map(async (t) => ({ t, bmp: await decodeBlobToBitmap(t.blob) }))).then((decoded) => {
+        const canvas = canvasRef.current;
+        if (!canvas) {
+          decoded.forEach(({ bmp }) => { if ('close' in bmp) bmp.close(); });
+          return;
+        }
+        const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+        if (!ctx) {
+          decoded.forEach(({ bmp }) => { if ('close' in bmp) bmp.close(); });
+          return;
+        }
+        if (canvas.width !== fw || canvas.height !== fh) {
+          canvas.width = fw;
+          canvas.height = fh;
+        }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        for (const { t, bmp } of decoded) {
+          ctx.drawImage(bmp, t.x, t.y, t.w, t.h);
+          if ('close' in bmp) bmp.close();
+        }
+      }).catch(() => {});
+    }
+  }, [decodeBlobToBitmap]);
 
   const scheduleFrame = useCallback((b64: string, w: number, h: number) => {
     decodeBase64ToBitmap(b64).then((bmp) => {
@@ -393,6 +527,12 @@ export default function RDPPage() {
       const inputWs = new WebSocket(
         `${wsBase}/api/machines/${selectedId}/rdp/input-ws/${data.session_id}?token=${encodeURIComponent(token)}`
       );
+      inputWs.binaryType = 'arraybuffer';
+      inputWs.onmessage = (ev) => {
+        if (ev.data instanceof ArrayBuffer) {
+          renderBinaryFrame(ev.data);
+        }
+      };
       inputWsRef.current = inputWs;
 
       const es = new EventSource(
@@ -422,6 +562,23 @@ export default function RDPPage() {
               () => setClipboardMsg('Não foi possível acessar o clipboard do navegador'),
             );
             setTimeout(() => setClipboardMsg(''), 2500);
+            return;
+          }
+          if (msg.type === 'rdp_chat') {
+            const text = msg.payload?.text ?? '';
+            if (text) {
+              setChatMessages(prev => [...prev, {
+                id: `${Date.now()}-${Math.random()}`,
+                from: 'remote',
+                sender: msg.payload?.sender || 'Usuário Local',
+                text,
+                ts: msg.payload?.ts || Date.now(),
+              }]);
+              if (!chatOpenRef.current) {
+                setChatUnread(c => c + 1);
+                showNotice(`💬 ${msg.payload?.sender || 'Usuário'}: ${text}`);
+              }
+            }
             return;
           }
           if (msg.type === 'rdp_stopped' || msg.type === 'rdp_closed') {
@@ -478,7 +635,9 @@ export default function RDPPage() {
     }
     sessionRef.current = '';
     setS('idle', customMsg || '');
-    setMonitors([]); setFps(0); setFrameKB(0); setFrameW(0); setFrameH(0);
+    setMonitors([]); setFps(0); setFrameKB(0); setBandwidthKBs(0); setFrameW(0); setFrameH(0);
+    setCaptureEngine('sse');
+    setChatOpen(false); setChatUnread(0); setChatMessages([]);
     setToolbarPos(null);
     setToolbarMinimized(false);
     const canvas = canvasRef.current;
@@ -846,9 +1005,12 @@ export default function RDPPage() {
                 </div>
 
                 {/* Session telemetry pill */}
-                <span className="text-emerald-400 text-xs font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20">
+                <span className="text-emerald-400 text-xs font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20" title="Taxa de quadros, resolução, banda real e motor de captura">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {fps} fps · {frameW}x{frameH}
+                  {fps} fps · {frameW}x{frameH} · {bandwidthKBs} KB/s
+                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-200 uppercase">
+                    {captureEngine === 'dxgi' ? 'WS·DXGI' : captureEngine === 'gdi' ? 'WS·GDI' : 'SSE'}
+                  </span>
                 </span>
 
                 {/* AnyDesk Arbitrated Control Badge */}
@@ -965,16 +1127,33 @@ export default function RDPPage() {
                   <span>{uploadingFile ? 'Enviando...' : 'Arquivo'}</span>
                 </button>
                 <button
+                  onClick={() => setChatOpen(v => !v)}
+                  className={`relative text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
+                    chatOpen
+                      ? 'bg-sky-500/25 border-sky-500/50 text-sky-200'
+                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
+                  }`}
+                  title="Chat em tempo real com o usuário na máquina remota"
+                >
+                  <MessageSquare size={12} className="text-sky-400" />
+                  <span>Chat</span>
+                  {chatUnread > 0 && (
+                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-sky-500 text-[10px] font-bold text-white">
+                      {chatUnread}
+                    </span>
+                  )}
+                </button>
+                <button
                   onClick={toggleCurtain}
                   className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
                     curtainEnabled
                       ? 'bg-purple-500/25 border-purple-500/50 text-purple-200'
                       : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
                   }`}
-                  title="Modo Privacidade: bloqueia teclado e mouse físico local do usuário durante a manutenção"
+                  title="Travar teclado e mouse físico local do usuário durante a manutenção (Ctrl+Alt+Del libera)"
                 >
                   <ShieldAlert size={12} className={curtainEnabled ? 'text-purple-300' : 'text-purple-400'} />
-                  <span>{curtainEnabled ? 'Bloq. Local ON' : 'Cortina'}</span>
+                  <span>{curtainEnabled ? 'Input Travado' : 'Travar Local'}</span>
                 </button>
                 <button
                   onClick={toggleRecording}
@@ -1025,6 +1204,72 @@ export default function RDPPage() {
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {/* Floating Real-Time Chat Drawer (Operador <-> Usuário Local) */}
+        {connected && chatOpen && (
+          <div
+            className="fixed bottom-4 right-4 z-[9995] w-80 max-w-[92vw] bg-[#0A1024]/95 backdrop-blur-md border border-blue-500/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#0E2E9B]/30 border-b border-blue-500/20">
+              <div className="flex items-center gap-2 text-xs font-semibold text-white">
+                <MessageSquare size={14} className="text-sky-400" />
+                <span>Chat com Usuário Local</span>
+              </div>
+              <button
+                onClick={() => setChatOpen(false)}
+                className="text-gray-400 hover:text-white p-0.5 rounded"
+                title="Fechar chat"
+              >
+                <X size={14} />
+              </button>
+            </div>
+            <div className="p-3 space-y-2 max-h-64 overflow-y-auto text-xs">
+              {chatMessages.length === 0 ? (
+                <p className="text-gray-400 text-center py-6">
+                  Envie uma mensagem para aparecer na tela do usuário local (ele pode responder na hora).
+                </p>
+              ) : (
+                chatMessages.map((m) => (
+                  <div
+                    key={m.id}
+                    className={`flex flex-col ${m.from === 'operator' ? 'items-end' : 'items-start'}`}
+                  >
+                    <span className="text-[10px] text-gray-400 mb-0.5 px-1">{m.sender}</span>
+                    <div
+                      className={`px-3 py-1.5 rounded-xl max-w-[85%] break-words ${
+                        m.from === 'operator'
+                          ? 'bg-[#0E2E9B] text-white'
+                          : 'bg-gray-800 text-gray-100 border border-gray-700'
+                      }`}
+                    >
+                      {m.text}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+            <form onSubmit={sendChatMessage} className="p-2.5 border-t border-gray-800 flex items-center gap-2 bg-gray-950/70">
+              <input
+                type="text"
+                value={chatInput}
+                onChange={(e) => setChatInput(e.target.value)}
+                placeholder="Digite uma mensagem..."
+                maxLength={1000}
+                className="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
+              />
+              <button
+                type="submit"
+                disabled={chatSending || !chatInput.trim()}
+                className="px-2.5 py-1.5 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white disabled:opacity-40 transition-colors"
+                title="Enviar"
+              >
+                <Send size={13} />
+              </button>
+            </form>
           </div>
         )}
 

@@ -504,6 +504,39 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 						}
 					}
 				}
+			case 0x0C: // Frame Binário Zero-Copy (DXGI ou GDI): [flags(1)][frameType(1)][w(2)][h(2)][payload...]
+				if len(data) < 6 {
+					continue
+				}
+				rawCopy := make([]byte, len(data))
+				copy(rawCopy, data)
+				isDelta := rawCopy[1] == 0x02
+				w := int(binary.BigEndian.Uint16(rawCopy[2:4]))
+				h := int(binary.BigEndian.Uint16(rawCopy[4:6]))
+				eng := "gdi"
+				if rawCopy[0]&0x01 != 0 {
+					eng = "dxgi"
+				}
+				cf := capturedFrame{rawBin: rawCopy, isDelta: isDelta, engine: eng, w: w, h: h}
+				select {
+				case state.frames <- cf:
+				default:
+					select {
+					case old := <-state.frames:
+						if !old.isDelta && isDelta {
+							select {
+							case state.frames <- old:
+							default:
+							}
+							continue
+						}
+					default:
+					}
+					select {
+					case state.frames <- cf:
+					default:
+					}
+				}
 			case 0x02: // Monitor info do subprocess
 				var mons []RDPMonitorInfo
 				if json.Unmarshal(data, &mons) == nil && len(mons) > 0 {
@@ -518,6 +551,23 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 					"type":    "rdp_clipboard",
 					"payload": map[string]interface{}{"session_id": rdpSID, "text": string(data)},
 				})
+			case 0x0E: // Resposta de chat enviada pelo usuário local
+				var reply struct {
+					Sender string `json:"sender"`
+					Text   string `json:"text"`
+				}
+				if json.Unmarshal(data, &reply) == nil && strings.TrimSpace(reply.Text) != "" {
+					a.send(map[string]interface{}{
+						"type": "rdp_chat",
+						"payload": map[string]interface{}{
+							"session_id": rdpSID,
+							"sender":     reply.Sender,
+							"text":       reply.Text,
+							"from":       "remote",
+							"ts":         time.Now().UnixMilli(),
+						},
+					})
+				}
 			}
 		}
 	}()
@@ -633,6 +683,8 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 			_ = bannerCmd.Process.Kill()
 			_ = exec.Command("taskkill", "/F", "/T", "/PID", strconv.Itoa(bannerCmd.Process.Pid)).Run()
 		}
+		// Garantir desbloqueio de teclado/mouse local ao encerrar a sessão
+		_, _, _ = procBlockInput.Call(0)
 		_ = os.Remove(endSigFile)
 	}
 	defer cleanupUI()
@@ -891,17 +943,48 @@ $w.ShowDialog() | Out-Null
 					atomic.StoreInt32(&forceKey, 1)
 					log.Printf("[CAP] Escala ajustada para %d%%", cmd.Scale)
 				}
+			case 0x0D: // Chat do operador -> popup interativo no desktop local (resposta volta em 0x0E)
+				var chat struct {
+					Sender string `json:"sender"`
+					Text   string `json:"text"`
+				}
+				if json.Unmarshal(buf, &chat) == nil && strings.TrimSpace(chat.Text) != "" {
+					go func(sender, text string) {
+						reply := showLocalChatPopup(sender, text)
+						if strings.TrimSpace(reply) != "" {
+							localUser := os.Getenv("USERNAME")
+							if localUser == "" {
+								localUser = "Usuário Local"
+							}
+							if j, err := json.Marshal(map[string]string{"sender": localUser, "text": reply}); err == nil {
+								sendMsg(0x0E, j)
+							}
+						}
+					}(chat.Sender, chat.Text)
+				}
+			case 0x0F: // Trava/destrava de teclado e mouse local (sem ocultar a tela)
+				var lockCmd struct {
+					Locked bool `json:"locked"`
+				}
+				if json.Unmarshal(buf, &lockCmd) == nil {
+					var flag uintptr
+					if lockCmd.Locked {
+						flag = 1
+					}
+					_, _, _ = procBlockInput.Call(flag)
+					log.Printf("[CAP] Trava de input local: %v", lockCmd.Locked)
+				}
 			}
 		}
 	}()
 
-	// Loop principal DeskRT-style: ~30 FPS, envio 0 bytes em tela parada, Tile Delta 8x6 em mudanças parciais
-	ticker := time.NewTicker(33 * time.Millisecond)
+	// Loop principal DeskRT + DXGI GPU: até 60 FPS (16ms), envio 0 bytes em tela parada, binário puro 0x0C
+	ticker := time.NewTicker(16 * time.Millisecond)
 	defer ticker.Stop()
 	lastSentAt := time.Now()
 	for range ticker.C {
 		wantKey := atomic.SwapInt32(&forceKey, 0) == 1
-		cf, unchanged, ferr := captureDeltaGDI(getCurMonitor(), getScale(), getQuality(), wantKey)
+		cf, unchanged, ferr := captureDeltaSmart(getCurMonitor(), getScale(), getQuality(), wantKey)
 		if ferr != nil {
 			continue
 		}
@@ -912,22 +995,8 @@ $w.ShowDialog() | Out-Null
 			}
 			continue
 		}
-		if cf.isDelta && len(cf.tiles) > 0 {
-			payload, merr := json.Marshal(struct {
-				W     int       `json:"w"`
-				H     int       `json:"h"`
-				Tiles []RDPTile `json:"tiles"`
-			}{W: cf.w, H: cf.h, Tiles: cf.tiles})
-			if merr == nil {
-				sendMsg(0x0A, payload)
-				lastSentAt = time.Now()
-			}
-		} else if len(cf.data) > 0 {
-			buf := make([]byte, 4+len(cf.data))
-			binary.BigEndian.PutUint16(buf[0:2], uint16(cf.w))
-			binary.BigEndian.PutUint16(buf[2:4], uint16(cf.h))
-			copy(buf[4:], cf.data)
-			sendMsg(0x01, buf)
+		if body := encodeBinaryRDPBody(cf); len(body) > 0 {
+			sendMsg(0x0C, body)
 			lastSentAt = time.Now()
 		}
 	}
@@ -1172,9 +1241,11 @@ func captureDeltaGDI(monitorIdx int, scalePercent int, quality int, forceKeyfram
 		if err := jpeg.Encode(&tBuf, sub, &jpeg.Options{Quality: quality}); err != nil {
 			continue
 		}
+		rawTile := make([]byte, tBuf.Len())
+		copy(rawTile, tBuf.Bytes())
 		tiles = append(tiles, RDPTile{
 			X: d.x, Y: d.y, W: d.w, H: d.h,
-			D: base64.StdEncoding.EncodeToString(tBuf.Bytes()),
+			Raw: rawTile,
 		})
 		lastTileHashes[d.idx] = d.hash
 	}
@@ -1676,31 +1747,20 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 		frameN, slowFrames := 0, 0
 
 		sendCapturedFrame := func(cf capturedFrame, helperState *captureHelperState) {
-			fw, fh := cf.w, cf.h
-			if fw == 0 || fh == 0 {
-				fw = 1920 * curScale / 100
-				fh = 1080 * curScale / 100
+			body := cf.rawBin
+			if len(body) == 0 {
+				body = encodeBinaryRDPBody(cf)
 			}
-			payload := map[string]interface{}{
-				"session_id": sessionID,
-				"width":      fw,
-				"height":     fh,
+			if len(body) == 0 {
+				return
 			}
-			if cf.isDelta && len(cf.tiles) > 0 {
-				payload["delta"] = true
-				payload["tiles"] = cf.tiles
-			} else if len(cf.data) > 0 {
-				payload["delta"] = false
-				payload["frame"] = base64.StdEncoding.EncodeToString(cf.data)
-			} else {
+			pkt := encodeBinaryRDPFrame(sessionID, body)
+			if len(pkt) == 0 {
 				return
 			}
 
 			sendStart := time.Now()
-			sent := a.sendDroppable(map[string]interface{}{
-				"type":    "rdp_frame",
-				"payload": payload,
-			})
+			sent := a.sendDroppableBinary(pkt)
 			if !sent || time.Since(sendStart) > 65*time.Millisecond {
 				slowFrames++
 			}
@@ -1783,8 +1843,8 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 			}
 		}
 
-		// Caminho B: Captura direta (Modo Autônomo Session 1 ou hDesk) a ~30 FPS com Tile Delta
-		ticker := time.NewTicker(33 * time.Millisecond)
+		// Caminho B: Captura direta (Modo Autônomo Session 1 ou hDesk) com DXGI GPU -> GDI fallback
+		ticker := time.NewTicker(20 * time.Millisecond)
 		defer ticker.Stop()
 		for {
 			select {
@@ -1808,9 +1868,9 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 					var raw []byte
 					var w, h int
 					raw, w, h, err = captureScreenOnDesktop(hDesk, mIdx, sc, q)
-					cf = capturedFrame{data: raw, w: w, h: h}
+					cf = capturedFrame{data: raw, w: w, h: h, engine: "gdi"}
 				} else {
-					cf, unchanged, err = captureDeltaGDI(mIdx, sc, q, wantKey)
+					cf, unchanged, err = captureDeltaSmart(mIdx, sc, q, wantKey)
 				}
 				if err != nil || unchanged {
 					continue
@@ -1952,6 +2012,123 @@ func (a *Agent) changeRDPQuality(sessionID string, scale int, quality int) {
 		})
 	}
 	log.Printf("[RDP] Qualidade alterada ao vivo: scale=%d%% quality=%d", scale, quality)
+}
+
+// handleRDPChat entrega mensagem de chat do operador ao usuário local (via helper em Session 1 ou direto).
+func (a *Agent) handleRDPChat(sessionID, sender, text string) {
+	if strings.TrimSpace(text) == "" {
+		return
+	}
+	if sender == "" {
+		sender = "Suporte TI"
+	}
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		state := v.(*captureHelperState)
+		if j, err := json.Marshal(map[string]string{"sender": sender, "text": text}); err == nil {
+			_ = state.sendHelperCmd(0x0D, j)
+		}
+		return
+	}
+	// Modo autônomo (Session 1 direta)
+	reply := showLocalChatPopup(sender, text)
+	if strings.TrimSpace(reply) != "" {
+		localUser := os.Getenv("USERNAME")
+		if localUser == "" {
+			localUser = "Usuário Local"
+		}
+		a.send(map[string]interface{}{
+			"type": "rdp_chat",
+			"payload": map[string]interface{}{
+				"session_id": sessionID,
+				"sender":     localUser,
+				"text":       reply,
+				"from":       "remote",
+				"ts":         time.Now().UnixMilli(),
+			},
+		})
+	}
+}
+
+// handleRDPInputLock trava/destrava teclado e mouse do usuário local sem ocultar a tela.
+func (a *Agent) handleRDPInputLock(sessionID string, locked bool) {
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		state := v.(*captureHelperState)
+		if j, err := json.Marshal(map[string]bool{"locked": locked}); err == nil {
+			_ = state.sendHelperCmd(0x0F, j)
+		}
+		return
+	}
+	var flag uintptr
+	if locked {
+		flag = 1
+	}
+	_, _, _ = procBlockInput.Call(flag)
+	log.Printf("[RDP] Input lock alterado (direto): %v", locked)
+}
+
+// showLocalChatPopup exibe bolha WPF no canto inferior direito para o usuário local ler e responder ao operador.
+// Dados são passados via variáveis de ambiente (nunca interpolados em script) para evitar injeção.
+func showLocalChatPopup(sender, text string) string {
+	ps := `$ProgressPreference = 'SilentlyContinue'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$sender = $env:SPEKTR_CHAT_SENDER
+$msg = $env:SPEKTR_CHAT_TEXT
+[xml]$x = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  Title="Spektr RMM — Chat do Suporte" Width="370" SizeToContent="Height"
+  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+  Topmost="True" ShowInTaskbar="True" WindowStartupLocation="Manual">
+  <Border Background="#0A1024" BorderBrush="#0E2E9B" BorderThickness="1.5" CornerRadius="14" Padding="14">
+    <StackPanel>
+      <DockPanel Margin="0,0,0,8">
+        <TextBlock Name="LblSender" FontSize="12" FontWeight="Bold" Foreground="#60A5FA" VerticalAlignment="Center"/>
+        <Button Name="BtnClose" Content="✕" DockPanel.Dock="Right" Background="Transparent" Foreground="#94A3B8" BorderThickness="0" Cursor="Hand" FontSize="12" Padding="4,0"/>
+      </DockPanel>
+      <Border Background="#111C3A" CornerRadius="10" Padding="10,8" Margin="0,0,0,10">
+        <TextBlock Name="LblMsg" FontSize="13" Foreground="#F8FAFC" TextWrapping="Wrap"/>
+      </Border>
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <TextBox Name="TxtReply" Grid.Column="0" Background="#0F172A" Foreground="#F8FAFC" BorderBrush="#334155" BorderThickness="1" Padding="8,6" FontSize="12" Margin="0,0,8,0"/>
+        <Button Name="BtnSend" Grid.Column="1" Content="Responder" Background="#00965E" Foreground="White" BorderThickness="0" Padding="12,6" FontWeight="SemiBold" FontSize="12" Cursor="Hand"/>
+      </Grid>
+    </StackPanel>
+  </Border>
+</Window>
+"@
+$r = New-Object System.Xml.XmlNodeReader $x
+$w = [Windows.Markup.XamlReader]::Load($r)
+$w.FindName("LblSender").Text = "💬 " + $sender + " (Suporte TI)"
+$w.FindName("LblMsg").Text = $msg
+$wa = [System.Windows.SystemParameters]::WorkArea
+$w.Left = $wa.Right - 390
+$w.Top = $wa.Bottom - 220
+$script:out = ""
+$w.FindName("BtnClose").Add_Click({ $w.Close() })
+$sendAction = {
+  $script:out = $w.FindName("TxtReply").Text
+  $w.Close()
+}
+$w.FindName("BtnSend").Add_Click($sendAction)
+$w.FindName("TxtReply").Add_KeyDown({ param($s,$e) if ($e.Key -eq 'Return') { & $sendAction } })
+$t = New-Object System.Windows.Threading.DispatcherTimer
+$t.Interval = [TimeSpan]::FromSeconds(45)
+$t.Add_Tick({ $t.Stop(); $w.Close() })
+$t.Start()
+$w.ShowDialog() | Out-Null
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Write-Output $script:out`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encodePowershellBase64(ps))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	cmd.Env = append(os.Environ(), "SPEKTR_CHAT_SENDER="+sender, "SPEKTR_CHAT_TEXT="+text)
+	out, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // windowsUpdatePopup exibe um popup de atualização com botões "Depois" e "Atualizar agora"
