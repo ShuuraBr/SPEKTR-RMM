@@ -9,6 +9,12 @@ DirectoryIndex index.html index.php
     RewriteRule ^termos/?$ termos.html [L,QSA]
     RewriteRule ^privacidade/?$ privacidade.html [L,QSA]
     RewriteRule ^seguranca/?$ seguranca.html [L,QSA]
+    RewriteRule ^comparativos/?$ comparativos.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-ninjaone/?$ comparativo-spektr-vs-ninjaone.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-atera/?$ comparativo-spektr-vs-atera.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-milvus/?$ comparativo-spektr-vs-milvus.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-datto-kaseya/?$ comparativo-spektr-vs-datto-kaseya.html [L,QSA]
+    RewriteRule ^scripts-powershell/?$ scripts.html [L,QSA]
 </IfModule>
 
 <IfModule mod_headers.c>

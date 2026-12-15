@@ -1,26 +1,37 @@
 # Spektr RMM
 
-> Plataforma RMM (Remote Monitoring and Management) corporativa com inteligência preditiva para gestão de infraestrutura de TI, inventário em tempo real e controle remoto.
+> Plataforma RMM (Remote Monitoring and Management) corporativa com inteligência preditiva para gestão de infraestrutura de TI, inventário em tempo real, patching Winget, auto-remediação e controle remoto.
 
 ## Visão Geral
-Spektr RMM é uma plataforma brasileira desenvolvida pela Objetiva Atacadista da Construção, focada em alta performance, soberania nacional de dados e conformidade estrita com a LGPD.
+Spektr RMM é uma plataforma brasileira desenvolvida pela Objetiva Atacadista da Construção, focada em alta performance, soberania nacional de dados, faturamento 100% em Reais (BRL com NF-e) e conformidade estrita com a LGPD.
 
-## Características Técnicas Principais
-- **Agente Nativo em Go**: Binário único de ~12MB com consumo inferior a 15MB de memória RAM (vs 180MB+ em soluções legadas baseadas em .NET/Java).
-- **IA Preditiva de Falhas**: Análise heurística e preditiva de telemetria para prevenção proativa de indisponibilidade de máquinas e discos.
-- **Acesso Remoto Integrado**: Visualizador web canvas e cliente desktop nativo (`spektr-desktop.exe`) com controle multi-monitor, segundo cursor estilo AnyDesk e solicitação de autorização interativa.
-- **Segurança & LGPD**: Arquitetura Zero Trust, comunicação criptografada TLS 1.3 ponta a ponta, assinatura de comandos HMAC-SHA256 e trilha de auditoria criptográfica encadeada.
-- **Spektr Switch**: Script de migração automática em PowerShell para substituição de RMMs legados (NinjaOne, N-able, Datto) em uma única linha de comando sem reiniciar servidores.
-- **Smart Billing Guard**: Garantia anti-máquinas fantasma que desativa automaticamente a cobrança de dispositivos desconectados por mais de 30 dias.
+## Características Técnicas Principais (v2.50.53)
+- **Agente Nativo em Go**: Binário único de ~12MB com consumo inferior a 16MB de RAM (vs 180MB+ em soluções legadas .NET/Java) e auto-update atômico zero-bat com verificação criptográfica SHA-256.
+- **Fila Persistente de Comandos Offline**: Disparos de deploy, patches e scripts para máquinas desligadas são enfileirados (TTL 7 dias) e executados automaticamente com assinatura HMAC fresca assim que o endpoint religar.
+- **App Store Corporativa 1-Clique & Patching 3rd-Party (Winget)**: Catálogo curado de 21+ softwares corporativos (Chrome, Adobe, 7-Zip, Teams, Zoom, VS Code) e atualização silenciosa em massa (`--all`).
+- **Auto-Remediação Condicional (Self-Healing)**: Regras automáticas baseadas em CPU/RAM/Disco (ex.: limpeza de Temp, reinício de serviços, scripts assinados) com cooldown anti-loop.
+- **Webhooks em Tempo Real**: Alertas nativos para WhatsApp (Evolution/Z-API/n8n), Microsoft Teams, Slack e JSON genérico (GLPI/Jira/Movidesk) com proteção anti-SSRF.
+- **IA Preditiva de Falhas**: Análise heurística e preditiva de telemetria e SMART de discos para prevenção proativa de indisponibilidade.
+- **Acesso Remoto Integrado**: Visualizador web canvas e cliente desktop nativo com controle multi-monitor, transferência de arquivos (10MB), modo cortina (bloqueio físico local) e gravação de sessão `.webm` para auditoria LGPD.
+- **Segurança & LGPD**: Arquitetura Zero Trust, TLS 1.3, assinatura HMAC-SHA256, bloqueio USB 1-clique (DLP), Hardware Fingerprint Hash e trilha de auditoria criptográfica encadeada.
+- **Spektr Switch & Smart Billing Guard**: Migração automática em 1 linha de PowerShell (NinjaOne, Datto, Atera, AnyDesk, TeamViewer) e arquivamento automático de máquinas inativas há >30 dias (zero cobrança fantasma).
 
-## Planos & Valores
+## Planos & Valores (100% em Reais com NF-e)
 - Básico: R$ 4,90 / máquina / mês
 - Intermediário: R$ 8,90 / máquina / mês
 - Premium: R$ 14,90 / máquina / mês
 - Enterprise: R$ 19,90 / máquina / mês
 
-## URLs Oficiais
+## Comparativos Oficiais RMM
+- Hub de Comparativos: https://institucional.spektr.objetivaatacadista.com.br/comparativos.html
+- Spektr RMM vs NinjaOne: https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-ninjaone.html
+- Spektr RMM vs Atera: https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-atera.html
+- Spektr RMM vs Milvus: https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-milvus.html
+- Spektr RMM vs Datto RMM (Kaseya): https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-datto-kaseya.html
+
+## Recursos Técnicos & URLs Oficiais
 - Site Institucional: https://institucional.spektr.objetivaatacadista.com.br/
+- Biblioteca Gratuita de Scripts PowerShell: https://institucional.spektr.objetivaatacadista.com.br/scripts.html
 - Segurança e Compliance: https://institucional.spektr.objetivaatacadista.com.br/seguranca.html
 - Termos de Serviço: https://institucional.spektr.objetivaatacadista.com.br/termos.html
 - Política de Privacidade & DPO: https://institucional.spektr.objetivaatacadista.com.br/privacidade.html
