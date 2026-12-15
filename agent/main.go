@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.54"
+	AgentVersion     = "2.50.55"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -542,6 +542,14 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			}
 			json.Unmarshal(cmd["payload"], &p)
 			a.changeRDPMonitor(p.SessionID, p.MonitorIdx)
+		case "rdp_quality":
+			var p struct {
+				SessionID string `json:"session_id"`
+				Scale     int    `json:"scale"`
+				Quality   int    `json:"quality"`
+			}
+			json.Unmarshal(cmd["payload"], &p)
+			a.changeRDPQuality(p.SessionID, p.Scale, p.Quality)
 
 		case "restart_service":
 			// Spawna processo filho detachado — terminal não perde conexão

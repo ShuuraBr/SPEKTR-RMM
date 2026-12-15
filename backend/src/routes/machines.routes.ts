@@ -24,6 +24,7 @@ import {
   RdpMonitorSchema,
   RdpFileUploadSchema,
   RdpCurtainSchema,
+  RdpQualitySchema,
   ResilienceRuleSchema,
 } from '../lib/context';
 
@@ -689,6 +690,19 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       ip: req.ip,
     }).catch(() => {});
     return { ok: true, enabled };
+  });
+
+  app.post('/api/machines/:id/rdp/quality', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
+    const v = validate(RdpQualitySchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { session_id, scale, quality } = v.data;
+    const socket = agentSockets.get(id);
+    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    const signed = signCommand('rdp_quality', { session_id: session_id ?? '', scale, quality });
+    socket.send(JSON.stringify(signed));
+    return { ok: true, scale, quality };
   });
 
   app.get('/api/machines/:id/rdp/stream/:sessionId', async (req: any, reply) => {

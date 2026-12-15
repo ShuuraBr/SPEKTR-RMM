@@ -34,7 +34,8 @@ export default function RDPPage() {
   const [status, setStatus]         = useState<'idle'|'connecting'|'waiting_auth'|'connected'|'error'>('idle');
   const [monitors, setMonitors]     = useState<RDPMonitor[]>([]);
   const [activeMonitor, setActiveMonitor] = useState(0);
-  const [scale, setScale]           = useState(75);
+  const [scale, setScale]           = useState(100);
+  const [qualityPreset, setQualityPreset] = useState<'hd' | 'balanced' | 'fast'>('hd');
   const mode = 'authorized';
   const [fullscreen, setFullscreen] = useState(false);
   const [fps, setFps]               = useState(0);
@@ -282,22 +283,81 @@ export default function RDPPage() {
     return () => { clearInterval(t); cancelAnimationFrame(rafRef.current); };
   }, []);
 
-  const scheduleFrame = useCallback((src: string, w: number, h: number) => {
-    cancelAnimationFrame(rafRef.current);
-    rafRef.current = requestAnimationFrame(() => {
-      const canvas = canvasRef.current; if (!canvas) return;
-      const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
-      if (!ctx) return;
-      if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const decodeBase64ToBitmap = useCallback(async (b64: string): Promise<ImageBitmap | HTMLImageElement> => {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const blob = new Blob([bytes], { type: 'image/jpeg' });
+    if (typeof createImageBitmap === 'function') {
+      return createImageBitmap(blob);
+    }
+    return new Promise((resolve, reject) => {
       const img = new Image();
-      img.onload = () => {
-        if (canvasRef.current === canvas) {
-          ctx.drawImage(img, 0, 0, w, h);
-        }
-      };
-      img.src = src;
+      const url = URL.createObjectURL(blob);
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+      img.src = url;
     });
   }, []);
+
+  const scheduleFrame = useCallback((b64: string, w: number, h: number) => {
+    decodeBase64ToBitmap(b64).then((bmp) => {
+      const canvas = canvasRef.current;
+      if (!canvas) { if ('close' in bmp) bmp.close(); return; }
+      const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      if (!ctx) { if ('close' in bmp) bmp.close(); return; }
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(bmp, 0, 0, w, h);
+      if ('close' in bmp) bmp.close();
+    }).catch(() => {});
+  }, [decodeBase64ToBitmap]);
+
+  const scheduleDeltaTiles = useCallback((tiles: Array<{ x: number; y: number; w: number; h: number; d: string }>, fw: number, fh: number) => {
+    Promise.all(
+      tiles.map(async (tile) => ({ tile, bmp: await decodeBase64ToBitmap(tile.d) }))
+    ).then((decoded) => {
+      const canvas = canvasRef.current;
+      if (!canvas) {
+        decoded.forEach(({ bmp }) => { if ('close' in bmp) bmp.close(); });
+        return;
+      }
+      const ctx = canvas.getContext('2d', { alpha: false, desynchronized: true });
+      if (!ctx) {
+        decoded.forEach(({ bmp }) => { if ('close' in bmp) bmp.close(); });
+        return;
+      }
+      if (canvas.width !== fw || canvas.height !== fh) {
+        canvas.width = fw;
+        canvas.height = fh;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      for (const { tile, bmp } of decoded) {
+        ctx.drawImage(bmp, tile.x, tile.y, tile.w, tile.h);
+        if ('close' in bmp) bmp.close();
+      }
+    }).catch(() => {});
+  }, [decodeBase64ToBitmap]);
+
+  const applyQualityPreset = async (preset: 'hd' | 'balanced' | 'fast') => {
+    setQualityPreset(preset);
+    const map = {
+      hd:       { scale: 100, quality: 88 },
+      balanced: { scale: 85,  quality: 80 },
+      fast:     { scale: 70,  quality: 68 },
+    }[preset];
+    setScale(map.scale);
+    if (statusRef.current !== 'connected' || !machineRef.current) return;
+    authFetch(`${API}/api/machines/${machineRef.current}/rdp/quality`, {
+      method: 'POST',
+      body: JSON.stringify({ session_id: sessionRef.current, scale: map.scale, quality: map.quality }),
+    }).catch(() => {});
+  };
 
   const startRDP = async () => {
     if (!selectedId) return;
@@ -379,14 +439,22 @@ export default function RDPPage() {
           }
 
           const frameData = msg.frame ?? msg.payload?.frame;
+          const tilesData = msg.tiles ?? msg.payload?.tiles;
           const fw = msg.width  ?? msg.payload?.width;
           const fh = msg.height ?? msg.payload?.height;
-          if (frameData && fw && fh) {
+          if (Array.isArray(tilesData) && tilesData.length > 0 && fw && fh) {
+            if (statusRef.current !== 'connected') setS('connected', '');
+            setFrameW(fw); setFrameH(fh);
+            const totalB64 = tilesData.reduce((acc: number, item: any) => acc + (item?.d?.length ?? 0), 0);
+            setFrameKB(Math.max(1, Math.round(totalB64 * 0.75 / 1024)));
+            fpsRef.current++;
+            scheduleDeltaTiles(tilesData, fw, fh);
+          } else if (frameData && fw && fh) {
             if (statusRef.current !== 'connected') setS('connected', '');
             setFrameW(fw); setFrameH(fh);
             setFrameKB(Math.round(frameData.length * 0.75 / 1024));
             fpsRef.current++;
-            scheduleFrame('data:image/jpeg;base64,' + frameData, fw, fh);
+            scheduleFrame(frameData, fw, fh);
           }
         } catch {}
       };
@@ -814,6 +882,28 @@ export default function RDPPage() {
                   <span>{inputEnabled ? 'Controle' : 'Visualização'}</span>
                 </button>
 
+                {/* Live Quality Preset Switcher (HD / Balanced / Fast) */}
+                <span className="text-gray-700">|</span>
+                <div className="flex items-center gap-1" title="Qualidade e nitidez ao vivo (Tile Delta DeskRT)">
+                  {([
+                    ['hd', 'HD'],
+                    ['balanced', '85%'],
+                    ['fast', 'Rápido'],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => applyQualityPreset(key)}
+                      className={`text-[11px] px-2 py-0.5 rounded border transition-colors ${
+                        qualityPreset === key
+                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-semibold'
+                          : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
                 {/* Monitors Switcher (if multi-monitor) */}
                 {monitors.length > 1 && (
                   <>
@@ -968,7 +1058,7 @@ export default function RDPPage() {
             width: 'auto',
             height: 'auto',
             cursor: connected && inputEnabled ? 'none' : 'default',
-            imageRendering: 'pixelated',
+            imageRendering: 'auto',
           }}
           onMouseEnter={onMouseEnter}
           onMouseMove={onMouseMove}

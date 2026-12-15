@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/svc"
 	"image"
 	"image/jpeg"
 	"io"
@@ -87,6 +88,7 @@ func (s *captureHelperState) sendHelperCmd(msgType byte, data []byte) error {
 var captureHelpers sync.Map // rdp session_id → *captureHelperState
 
 type RDPSession struct {
+	mu         sync.RWMutex
 	ID         string
 	MonitorIdx int
 	Scale      int
@@ -95,27 +97,52 @@ type RDPSession struct {
 	stopOnce   sync.Once
 	HDesk      uintptr
 	Monitors   []RDPMonitorInfo // populated in subprocess mode
-	Quality    int64            // JPEG quality, adjusted live by the frame goroutine based on send latency
+	Quality    int64            // JPEG quality, adjusted live
+	ForceKey   int32            // atomic: 1 forces immediate full keyframe
 }
 
-var rdpSessions = sync.Map{}
+var (
+	rdpSessions      = sync.Map{}
+	enumMonMu        sync.Mutex
+	enumMonOnce      sync.Once
+	enumMonCallback  uintptr
+	enumMonCollector []RDPMonitorInfo
+)
+
+type winMonitorRect struct{ Left, Top, Right, Bottom int32 }
 
 func enumRDPMonitors() []RDPMonitorInfo {
-	var monitors []RDPMonitorInfo
-	idx := 0
-	type RECT struct{ Left, Top, Right, Bottom int32 }
-	cb := syscall.NewCallback(func(hMonitor, hdcMonitor uintptr, lprcMonitor *RECT, dwData uintptr) uintptr {
-		monitors = append(monitors, RDPMonitorInfo{
-			Index: idx, X: int(lprcMonitor.Left), Y: int(lprcMonitor.Top),
-			Width: int(lprcMonitor.Right - lprcMonitor.Left), Height: int(lprcMonitor.Bottom - lprcMonitor.Top),
-			Name: fmt.Sprintf("Monitor %d", idx+1),
+	enumMonMu.Lock()
+	defer enumMonMu.Unlock()
+
+	// Callback criado UMA ÚNICA VEZ — evita estourar limite global de 1024 callbacks do Go Windows
+	enumMonOnce.Do(func() {
+		enumMonCallback = syscall.NewCallback(func(hMonitor, hdcMonitor uintptr, lprcMonitor *winMonitorRect, dwData uintptr) uintptr {
+			idx := len(enumMonCollector)
+			enumMonCollector = append(enumMonCollector, RDPMonitorInfo{
+				Index:  idx,
+				X:      int(lprcMonitor.Left),
+				Y:      int(lprcMonitor.Top),
+				Width:  int(lprcMonitor.Right - lprcMonitor.Left),
+				Height: int(lprcMonitor.Bottom - lprcMonitor.Top),
+				Name:   fmt.Sprintf("Monitor %d", idx+1),
+			})
+			return 1
 		})
-		idx++
-		return 1
 	})
-	procEnumDisplayMonitors.Call(0, 0, cb, 0)
-	// Ordenar por X para garantir ordem consistente (esquerda → direita)
-	sort.Slice(monitors, func(i, j int) bool { return monitors[i].X < monitors[j].X })
+
+	enumMonCollector = enumMonCollector[:0]
+	procEnumDisplayMonitors.Call(0, 0, enumMonCallback, 0)
+
+	monitors := make([]RDPMonitorInfo, len(enumMonCollector))
+	copy(monitors, enumMonCollector)
+	// Ordenar por X (e depois Y) para ordem consistente esquerda → direita
+	sort.Slice(monitors, func(i, j int) bool {
+		if monitors[i].X != monitors[j].X {
+			return monitors[i].X < monitors[j].X
+		}
+		return monitors[i].Y < monitors[j].Y
+	})
 	for i := range monitors {
 		monitors[i].Index = i
 		monitors[i].Name = fmt.Sprintf("Monitor %d", i+1)
@@ -389,10 +416,12 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 		}()
 
 		// Protocolo bidirecional com prefixo de tipo:
-		// 0x01 = frame  (subprocess→service): [2-byte w][2-byte h][JPEG]
+		// 0x01 = full frame (subprocess→service): [2-byte w][2-byte h][JPEG]
 		// 0x02 = monitors (subprocess→service): JSON []RDPMonitorInfo
 		// 0x03 = input  (service→subprocess): JSON input command
 		// 0x04 = monitor_change (service→subprocess): JSON {monitor_idx}
+		// 0x0A = delta tiles frame (subprocess→service): JSON {w, h, tiles}
+		// 0x0B = idle keepalive (subprocess→service): 0 bytes (tela parada)
 		hdr := make([]byte, 5) // tipo(1) + tamanho(4)
 		for {
 			select {
@@ -400,7 +429,7 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 				return
 			default:
 			}
-			conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+			conn.SetReadDeadline(time.Now().Add(20 * time.Second))
 			if _, err := io.ReadFull(conn, hdr); err != nil {
 				if !errors.Is(err, io.EOF) && !isConnClosed(err) {
 					log.Printf("[RDP] TCP read hdr: %v", err)
@@ -409,17 +438,22 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 			}
 			msgType := hdr[0]
 			size := binary.BigEndian.Uint32(hdr[1:5])
-			if size > 4*1024*1024 {
+			if size > 6*1024*1024 {
 				log.Printf("[RDP] Msg muito grande: %d tipo=%d", size, msgType)
 				return
 			}
-			data := make([]byte, size)
-			conn.SetReadDeadline(time.Now().Add(10 * time.Second))
-			if _, err := io.ReadFull(conn, data); err != nil {
-				return
+			var data []byte
+			if size > 0 {
+				data = make([]byte, size)
+				conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+				if _, err := io.ReadFull(conn, data); err != nil {
+					return
+				}
 			}
 			switch msgType {
-			case 0x01: // Frame JPEG com w,h
+			case 0x0B: // Keepalive idle (tela parada — zero banda no WebSocket!)
+				continue
+			case 0x01: // Full Frame JPEG com w,h
 				if len(data) < 4 {
 					continue
 				}
@@ -438,6 +472,36 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 					select {
 					case state.frames <- cf:
 					default:
+					}
+				}
+			case 0x0A: // Delta Tiles Frame (DeskRT-style)
+				var dp struct {
+					W     int       `json:"w"`
+					H     int       `json:"h"`
+					Tiles []RDPTile `json:"tiles"`
+				}
+				if json.Unmarshal(data, &dp) == nil && len(dp.Tiles) > 0 {
+					cf := capturedFrame{tiles: dp.Tiles, isDelta: true, w: dp.W, h: dp.H}
+					select {
+					case state.frames <- cf:
+					default:
+						// Nunca descarta keyframe em favor de delta; se fila cheia, substitui delta antigo
+						select {
+						case old := <-state.frames:
+							if !old.isDelta {
+								// Preserva keyframe pendente
+								select {
+								case state.frames <- old:
+								default:
+								}
+								continue
+							}
+						default:
+						}
+						select {
+						case state.frames <- cf:
+						default:
+						}
 					}
 				}
 			case 0x02: // Monitor info do subprocess
@@ -705,7 +769,7 @@ $w.ShowDialog() | Out-Null
 	var curMonitorVal int64 = int64(monitorIdx)
 	getCurMonitor := func() int { return int(atomic.LoadInt64(&curMonitorVal)) }
 	setCurMonitor := func(v int) { atomic.StoreInt64(&curMonitorVal, int64(v)) }
-	var curQuality int64 = 75
+	var curQuality int64 = 82
 	if scalePercent == 100 {
 		curQuality = 88 // Nitidez cristalina em 100% de escala
 	}
@@ -714,6 +778,8 @@ $w.ShowDialog() | Out-Null
 	var curScaleVal int64 = int64(scalePercent)
 	getScale := func() int { return int(atomic.LoadInt64(&curScaleVal)) }
 	setScale := func(v int) { atomic.StoreInt64(&curScaleVal, int64(v)) }
+	var forceKey int32 = 1 // 1 força full keyframe imediato no próximo tick
+	var monsMu sync.RWMutex
 
 	// sendMsg envia uma mensagem com prefixo de tipo ao serviço
 	sendMsg := func(msgType byte, data []byte) {
@@ -770,10 +836,13 @@ $w.ShowDialog() | Out-Null
 					Data      map[string]interface{} `json:"data"`
 				}
 				if json.Unmarshal(buf, &cmd) == nil {
+					monsMu.RLock()
+					curMons := mons
+					monsMu.RUnlock()
 					sess := &RDPSession{
 						MonitorIdx: getCurMonitor(),
 						Scale:      getScale(),
-						Monitors:   mons,
+						Monitors:   curMons,
 					}
 					if mode == "unattended_server" {
 						postMessageInput(cmd.InputType, cmd.Data, sess)
@@ -782,20 +851,28 @@ $w.ShowDialog() | Out-Null
 						injectInput(cmd.InputType, cmd.Data, sess)
 					}
 				}
-			case 0x04: // Troca de monitor
+			case 0x04: // Troca de monitor — invalida delta e força keyframe instantâneo
 				var cmd struct {
 					MonitorIdx int `json:"monitor_idx"`
 				}
 				if json.Unmarshal(buf, &cmd) == nil {
+					updatedMons := enumRDPMonitors()
+					if len(updatedMons) > 0 {
+						monsMu.Lock()
+						mons = updatedMons
+						monsMu.Unlock()
+					}
 					setCurMonitor(cmd.MonitorIdx)
-					log.Printf("[CAP] Monitor trocado para %d", cmd.MonitorIdx)
+					atomic.StoreInt32(&forceKey, 1)
+					log.Printf("[CAP] Monitor trocado para %d (total=%d) — keyframe forçado", cmd.MonitorIdx, len(updatedMons))
 				}
-			case 0x05: // Ajuste de qualidade JPEG (adaptativo por banda, decidido pelo serviço)
+			case 0x05: // Ajuste de qualidade JPEG
 				var cmd struct {
 					Quality int `json:"quality"`
 				}
 				if json.Unmarshal(buf, &cmd) == nil && cmd.Quality > 0 {
 					setQuality(cmd.Quality)
+					atomic.StoreInt32(&forceKey, 1)
 				}
 			case 0x06: // Pedido de leitura do clipboard (Session 1) — responde com 0x07
 				text, err := getClipboardText()
@@ -805,75 +882,80 @@ $w.ShowDialog() | Out-Null
 				sendMsg(0x07, []byte(text))
 			case 0x08: // Escrever texto no clipboard (Session 1)
 				setClipboardText(string(buf))
-			case 0x09: // Ajuste de escala de captura (adaptativo por banda, decidido pelo serviço)
+			case 0x09: // Ajuste de escala de captura
 				var cmd struct {
 					Scale int `json:"scale"`
 				}
 				if json.Unmarshal(buf, &cmd) == nil && cmd.Scale > 0 {
 					setScale(cmd.Scale)
+					atomic.StoreInt32(&forceKey, 1)
 					log.Printf("[CAP] Escala ajustada para %d%%", cmd.Scale)
 				}
 			}
 		}
 	}()
 
-	// Loop principal: capturar frame e enviar com tipo 0x01
-	// Formato: [2-byte w big-endian][2-byte h big-endian][JPEG data]
-	ticker := time.NewTicker(45 * time.Millisecond) // ~22-25fps suave e fluido
+	// Loop principal DeskRT-style: ~30 FPS, envio 0 bytes em tela parada, Tile Delta 8x6 em mudanças parciais
+	ticker := time.NewTicker(33 * time.Millisecond)
 	defer ticker.Stop()
-	// Timing instrumentation: captureScreenGDI does BitBlt/StretchBlt +
-	// GetDIBits + a manual per-pixel BGRA->RGBA loop + JPEG encode, all
-	// synchronous on this one goroutine — if that whole cycle routinely
-	// takes longer than the 67ms tick, the ticker just self-throttles
-	// (Go's time.Ticker doesn't queue up backlog), which alone would cap
-	// fps well below 15 even with zero network involvement. Logged
-	// periodically to find out whether that's actually happening here.
-	var capN, capSlowN int
-	var capTotalMs, sendTotalMs float64
-	lastReport := time.Now()
+	lastSentAt := time.Now()
 	for range ticker.C {
-		capStart := time.Now()
-		frame, w, h, ferr := captureScreenGDI(getCurMonitor(), getScale(), getQuality())
-		capMs := float64(time.Since(capStart).Microseconds()) / 1000
-		capN++
-		capTotalMs += capMs
-		if capMs > 67 {
-			capSlowN++
-		}
-		if ferr != nil || len(frame) == 0 {
+		wantKey := atomic.SwapInt32(&forceKey, 0) == 1
+		cf, unchanged, ferr := captureDeltaGDI(getCurMonitor(), getScale(), getQuality(), wantKey)
+		if ferr != nil {
 			continue
 		}
-		buf := make([]byte, 4+len(frame))
-		binary.BigEndian.PutUint16(buf[0:2], uint16(w))
-		binary.BigEndian.PutUint16(buf[2:4], uint16(h))
-		copy(buf[4:], frame)
-		sendStart := time.Now()
-		sendMsg(0x01, buf)
-		sendTotalMs += float64(time.Since(sendStart).Microseconds()) / 1000
-		if time.Since(lastReport) >= 5*time.Second && capN > 0 {
-			log.Printf("[CAP] Timing: %d frames, captura média %.1fms (max-tick %d/%d lentos), envio médio %.1fms",
-				capN, capTotalMs/float64(capN), capSlowN, capN, sendTotalMs/float64(capN))
-			capN, capSlowN = 0, 0
-			capTotalMs, sendTotalMs = 0, 0
-			lastReport = time.Now()
+		if unchanged {
+			if time.Since(lastSentAt) >= 3*time.Second {
+				sendMsg(0x0B, nil) // keepalive leve para não expirar deadline TCP
+				lastSentAt = time.Now()
+			}
+			continue
+		}
+		if cf.isDelta && len(cf.tiles) > 0 {
+			payload, merr := json.Marshal(struct {
+				W     int       `json:"w"`
+				H     int       `json:"h"`
+				Tiles []RDPTile `json:"tiles"`
+			}{W: cf.w, H: cf.h, Tiles: cf.tiles})
+			if merr == nil {
+				sendMsg(0x0A, payload)
+				lastSentAt = time.Now()
+			}
+		} else if len(cf.data) > 0 {
+			buf := make([]byte, 4+len(cf.data))
+			binary.BigEndian.PutUint16(buf[0:2], uint16(cf.w))
+			binary.BigEndian.PutUint16(buf[2:4], uint16(cf.h))
+			copy(buf[4:], cf.data)
+			sendMsg(0x01, buf)
+			lastSentAt = time.Now()
 		}
 	}
 }
 
+const (
+	rdpTileCols = 8
+	rdpTileRows = 6
+	rdpTileMax  = rdpTileCols * rdpTileRows
+)
+
 var (
-	gdiMu            sync.Mutex
-	lastGdiHash      uint64
-	lastGdiJpeg      []byte
-	lastGdiTime      time.Time
-	gdiResMu         sync.Mutex
-	cachedDstW       int
-	cachedDstH       int
-	cachedMonitorIdx int = -999
-	cachedHdcSrc     uintptr
-	cachedHdcMem     uintptr
-	cachedHBmp       uintptr
-	cachedOldBmp     uintptr
-	cachedImg        *image.RGBA
+	gdiMu             sync.Mutex
+	lastGdiHash       uint64
+	lastGdiJpeg       []byte
+	lastGdiTime       time.Time
+	lastTileHashes    [rdpTileMax]uint64
+	lastTileValid     bool
+	gdiResMu          sync.Mutex
+	cachedDstW        int
+	cachedDstH        int
+	cachedMonitorIdx  int = -999
+	cachedHdcSrc      uintptr
+	cachedHdcIsCreate bool
+	cachedHdcMem      uintptr
+	cachedHBmp        uintptr
+	cachedOldBmp      uintptr
+	cachedImg         *image.RGBA
 )
 
 func fastPixelHash(pix []byte) uint64 {
@@ -889,13 +971,57 @@ func fastPixelHash(pix []byte) uint64 {
 	return h
 }
 
-// captureScreenInteractive captures the interactive user session's screen.
-// Used for authorized RDP mode — when there's an active RDP session with helper state,
-// reads from the named pipe. Otherwise falls back to WinSta0 switch or PowerShell.
-func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
-	if quality <= 0 {
-		quality = 60
+func tilePixelHash(img *image.RGBA, x0, y0, tw, th int) uint64 {
+	var h uint64 = 14695981039346656037
+	pix := img.Pix
+	stride := img.Stride
+	// Amostra densa (a cada 2 linhas e 2 pixels) detecta até cursor de texto piscando!
+	for y := y0; y < y0+th; y += 2 {
+		row := y * stride
+		end := row + (x0+tw)*4
+		for off := row + x0*4; off+3 < end; off += 8 {
+			v := uint32(pix[off]) | uint32(pix[off+1])<<8 | uint32(pix[off+2])<<16
+			h = (h ^ uint64(v)) * 1099511628211
+		}
 	}
+	return h
+}
+
+func swapBGRAInRect(img *image.RGBA, x0, y0, tw, th int) {
+	pix := img.Pix
+	stride := img.Stride
+	for y := y0; y < y0+th; y++ {
+		off := y*stride + x0*4
+		end := off + tw*4
+		for off+7 < end {
+			u := (*uint64)(unsafe.Pointer(&pix[off]))
+			v := *u
+			*u = (v & 0xFF00FF00FF00FF00) | ((v & 0x000000FF000000FF) << 16) | ((v & 0x00FF000000FF0000) >> 16)
+			off += 8
+		}
+		for off+3 < end {
+			pix[off], pix[off+2] = pix[off+2], pix[off]
+			off += 4
+		}
+	}
+}
+
+// captureDeltaGDI captura a tela usando HALFTONE (sem pixelação), CreateDC("DISPLAY")
+// (suporte multi-monitor completo inclusive X negativo) e Tile Delta 8x6 estilo DeskRT.
+func captureDeltaGDI(monitorIdx int, scalePercent int, quality int, forceKeyframe bool) (capturedFrame, bool, error) {
+	if quality <= 0 {
+		quality = 82
+	}
+	if quality > 92 {
+		quality = 92
+	}
+	if quality < 45 {
+		quality = 45
+	}
+	if scalePercent < 50 || scalePercent > 100 {
+		scalePercent = 100
+	}
+
 	vx, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
 	vy, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
 	vw, _, _ := procGetSystemMetrics.Call(uintptr(SM_CXVIRTUALSCREEN))
@@ -922,26 +1048,30 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	gdiResMu.Lock()
 	defer gdiResMu.Unlock()
 
-	// 1. Manter handle persistente do DC de desktop virtual (GetDC(0) abrange todos os monitores e coordenadas globais)
+	// 1. CreateDCW("DISPLAY") abrange 100% do desktop virtual multi-monitor (inclusive coordenadas negativas)
 	if cachedHdcSrc == 0 {
-		cachedHdcSrc, _, _ = procGetDC.Call(0)
+		dispPtr, _ := syscall.UTF16PtrFromString("DISPLAY")
+		if dc, _, _ := procCreateDC.Call(uintptr(unsafe.Pointer(dispPtr)), 0, 0, 0); dc != 0 {
+			cachedHdcSrc = dc
+			cachedHdcIsCreate = true
+		} else {
+			cachedHdcSrc, _, _ = procGetDC.Call(0)
+			cachedHdcIsCreate = false
+		}
 	}
 	if cachedHdcSrc == 0 {
-		return nil, 0, 0, fmt.Errorf("GetDC(0) failed")
+		return capturedFrame{}, false, fmt.Errorf("CreateDC/GetDC failed")
 	}
 
-	// 2. Se o monitor selecionado mudou, invalidar bitmaps e hashes para forçar captura do novo monitor imediatamente
+	// 2. Se monitor ou resolução mudou, força Keyframe limpo
 	if cachedMonitorIdx != monitorIdx {
 		cachedMonitorIdx = monitorIdx
 		cachedDstW = 0
 		cachedDstH = 0
-		gdiMu.Lock()
-		lastGdiHash = 0
-		lastGdiJpeg = nil
-		gdiMu.Unlock()
+		lastTileValid = false
+		forceKeyframe = true
 	}
 
-	// 3. Reutilizar compatível DC e Bitmap se dimensões não mudaram
 	if cachedDstW != dstW || cachedDstH != dstH || cachedHdcMem == 0 || cachedHBmp == 0 {
 		if cachedHdcMem != 0 && cachedHBmp != 0 {
 			procSelectObject.Call(cachedHdcMem, cachedOldBmp)
@@ -953,19 +1083,29 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 		cachedHdcMem, _, _ = procCreateCompatibleDC.Call(cachedHdcSrc)
 		cachedHBmp, _, _ = procCreateCompatibleBitmap.Call(cachedHdcSrc, uintptr(dstW), uintptr(dstH))
 		if cachedHdcMem == 0 || cachedHBmp == 0 {
-			return nil, 0, 0, fmt.Errorf("CreateCompatibleDC/Bitmap failed")
+			return capturedFrame{}, false, fmt.Errorf("CreateCompatibleDC/Bitmap failed")
 		}
 		cachedOldBmp, _, _ = procSelectObject.Call(cachedHdcMem, cachedHBmp)
+		// HALFTONE: filtragem bilinear/bicúbica nativa do Windows (elimina serrilhado em textos!)
+		if procSetStretchBltMode.Find() == nil {
+			procSetStretchBltMode.Call(cachedHdcMem, uintptr(HALFTONE))
+		}
+		if procSetBrushOrgEx.Find() == nil {
+			procSetBrushOrgEx.Call(cachedHdcMem, 0, 0, 0)
+		}
 		cachedDstW = dstW
 		cachedDstH = dstH
 		cachedImg = image.NewRGBA(image.Rect(0, 0, dstW, dstH))
+		lastTileValid = false
+		forceKeyframe = true
 	}
 
-	// 3. Captura com BitBlt (1:1 direto) ou StretchBlt (escalonado)
+	// 3. Captura GDI (BitBlt 1:1 quando 100%, StretchBlt HALFTONE quando escalonado)
+	// uintptr(int32(x)) preserva coordenadas negativas de monitores à esquerda/acima corretamente
 	if w == dstW && h == dstH && procBitBlt.Find() == nil {
-		procBitBlt.Call(cachedHdcMem, 0, 0, uintptr(dstW), uintptr(dstH), cachedHdcSrc, uintptr(x), uintptr(y), SRCCOPY)
+		procBitBlt.Call(cachedHdcMem, 0, 0, uintptr(dstW), uintptr(dstH), cachedHdcSrc, uintptr(int32(x)), uintptr(int32(y)), SRCCOPY)
 	} else {
-		procStretchBlt.Call(cachedHdcMem, 0, 0, uintptr(dstW), uintptr(dstH), cachedHdcSrc, uintptr(x), uintptr(y), uintptr(w), uintptr(h), SRCCOPY)
+		procStretchBlt.Call(cachedHdcMem, 0, 0, uintptr(dstW), uintptr(dstH), cachedHdcSrc, uintptr(int32(x)), uintptr(int32(y)), uintptr(w), uintptr(h), SRCCOPY)
 	}
 
 	bi := BITMAPINFO{}
@@ -974,53 +1114,83 @@ func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, in
 	bi.BmiHeader.BiHeight = -int32(dstH)
 	bi.BmiHeader.BiPlanes = 1
 	bi.BmiHeader.BiBitCount = 32
-
 	procGetDIBits.Call(cachedHdcMem, cachedHBmp, 0, uintptr(dstH), uintptr(unsafe.Pointer(&cachedImg.Pix[0])), uintptr(unsafe.Pointer(&bi)), DIB_RGB_COLORS)
 
-	pix := cachedImg.Pix
-
-	// Frame diffing ultra-rápido: calcular hash ANTES de qualquer manipulação de bytes
-	curHash := fastPixelHash(pix)
-	gdiMu.Lock()
-	if curHash == lastGdiHash && len(lastGdiJpeg) > 0 && time.Since(lastGdiTime) < 1000*time.Millisecond {
-		cached := lastGdiJpeg
-		gdiMu.Unlock()
-		return cached, dstW, dstH, nil
-	}
-	gdiMu.Unlock()
-
-	// Swap Blue e Red ultra-rápido via palavras de 64-bit (2 pixels em 1 ciclo de instrução)
-	pixLen := len(pix)
-	numU64 := pixLen / 8
-	if numU64 > 0 {
-		u64 := unsafe.Slice((*uint64)(unsafe.Pointer(&pix[0])), numU64)
-		for i := 0; i < len(u64); i++ {
-			v := u64[i]
-			u64[i] = (v & 0xFF00FF00FF00FF00) | ((v & 0x000000FF000000FF) << 16) | ((v & 0x00FF000000FF0000) >> 16)
+	// 4. Dirty-Rect Tile Diffing (grade 8x6 = 48 tiles)
+	type dirtyRect struct{ idx, x, y, w, h int; hash uint64 }
+	var dirty []dirtyRect
+	for row := 0; row < rdpTileRows; row++ {
+		y0 := row * dstH / rdpTileRows
+		y1 := (row + 1) * dstH / rdpTileRows
+		th := y1 - y0
+		if th <= 0 {
+			continue
+		}
+		for col := 0; col < rdpTileCols; col++ {
+			x0 := col * dstW / rdpTileCols
+			x1 := (col + 1) * dstW / rdpTileCols
+			tw := x1 - x0
+			if tw <= 0 {
+				continue
+			}
+			idx := row*rdpTileCols + col
+			hTile := tilePixelHash(cachedImg, x0, y0, tw, th)
+			if forceKeyframe || !lastTileValid || hTile != lastTileHashes[idx] {
+				dirty = append(dirty, dirtyRect{idx: idx, x: x0, y: y0, w: tw, h: th, hash: hTile})
+			}
 		}
 	}
-	for i := numU64 * 8; i < pixLen-3; i += 4 {
-		pix[i], pix[i+2] = pix[i+2], pix[i]
+
+	// Tela 100% parada -> ZERO bytes na rede!
+	if !forceKeyframe && lastTileValid && len(dirty) == 0 {
+		return capturedFrame{}, true, nil
 	}
 
-	var buf bytes.Buffer
-	q := quality
-	if q > 75 {
-		q = 75
+	// Se > 60% dos tiles mudaram ou é keyframe, envia 1 Full Keyframe JPEG
+	if forceKeyframe || !lastTileValid || len(dirty) > (rdpTileMax*60)/100 {
+		swapBGRAInRect(cachedImg, 0, 0, dstW, dstH)
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, cachedImg, &jpeg.Options{Quality: quality}); err != nil {
+			return capturedFrame{}, false, err
+		}
+		for _, d := range dirty {
+			lastTileHashes[d.idx] = d.hash
+		}
+		lastTileValid = true
+		out := make([]byte, buf.Len())
+		copy(out, buf.Bytes())
+		return capturedFrame{data: out, w: dstW, h: dstH, isDelta: false}, false, nil
 	}
-	if q < 35 {
-		q = 35
+
+	// Caso normal (1 a 28 tiles alterados): codifica APENAS os blocos alterados (zero-copy SubImage!)
+	tiles := make([]RDPTile, 0, len(dirty))
+	var tBuf bytes.Buffer
+	for _, d := range dirty {
+		swapBGRAInRect(cachedImg, d.x, d.y, d.w, d.h)
+		tBuf.Reset()
+		sub := cachedImg.SubImage(image.Rect(d.x, d.y, d.x+d.w, d.y+d.h))
+		if err := jpeg.Encode(&tBuf, sub, &jpeg.Options{Quality: quality}); err != nil {
+			continue
+		}
+		tiles = append(tiles, RDPTile{
+			X: d.x, Y: d.y, W: d.w, H: d.h,
+			D: base64.StdEncoding.EncodeToString(tBuf.Bytes()),
+		})
+		lastTileHashes[d.idx] = d.hash
 	}
-	if err := jpeg.Encode(&buf, cachedImg, &jpeg.Options{Quality: q}); err != nil {
+	if len(tiles) == 0 {
+		return capturedFrame{}, true, nil
+	}
+	return capturedFrame{tiles: tiles, isDelta: true, w: dstW, h: dstH}, false, nil
+}
+
+// captureScreenGDI mantido para compatibilidade com chamadas legadas de frame único
+func captureScreenGDI(monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
+	cf, _, err := captureDeltaGDI(monitorIdx, scalePercent, quality, true)
+	if err != nil {
 		return nil, 0, 0, err
 	}
-	out := buf.Bytes()
-	gdiMu.Lock()
-	lastGdiHash = curHash
-	lastGdiJpeg = out
-	lastGdiTime = time.Now()
-	gdiMu.Unlock()
-	return out, dstW, dstH, nil
+	return cf.data, cf.w, cf.h, nil
 }
 
 func captureScreenOnDesktop(hDesk uintptr, monitorIdx int, scalePercent int, quality int) ([]byte, int, int, error) {
@@ -1440,10 +1610,12 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 	} else {
 		log.Printf("[RDP] Modo silencioso — sem notificação ao usuário")
 	}
-	// Aguardar informações de monitor do subprocess (até 2s)
-	// O subprocess roda em Session 1 e pode enumerar monitores reais
+	// Aguardar informações de monitor do subprocess (até 2s).
+	// Se não houver subprocess (modo autônomo em Session 1), enumera monitores reais diretamente!
 	var monitors []RDPMonitorInfo
+	var hasHelper bool
 	if v, ok := captureHelpers.Load(sessionID); ok {
+		hasHelper = true
 		state := v.(*captureHelperState)
 		select {
 		case m := <-state.monitors:
@@ -1456,18 +1628,31 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 			log.Printf("[RDP] STEP2 timeout, usando monitor padrão")
 		}
 	} else {
-		monitors = safeEnumMonitors()
-		log.Printf("[RDP] STEP2 sem helper, usando monitor padrão")
+		isSvc, _ := svc.IsWindowsService()
+		if !isSvc {
+			monitors = enumRDPMonitors()
+		}
+		if len(monitors) == 0 {
+			monitors = safeEnumMonitors()
+		}
+		log.Printf("[RDP] STEP2 modo direto (sem helper), monitores detectados: %d", len(monitors))
+	}
+	if scale < 50 || scale > 100 {
+		scale = 100
 	}
 	a.send(map[string]interface{}{"type": "rdp_ready", "payload": map[string]interface{}{"session_id": sessionID, "monitors": monitors}})
-	log.Printf("[RDP] STEP3 rdp_ready sent")
-	initQ := int64(75)
+	log.Printf("[RDP] STEP3 rdp_ready sent (monitors=%d)", len(monitors))
+	initQ := int64(82)
 	if scale == 100 {
-		initQ = 90
+		initQ = 88
 	}
-	sess := &RDPSession{ID: sessionID, MonitorIdx: monitorIdx, Scale: scale, Running: true, StopChan: make(chan struct{}), HDesk: hDesk, Quality: initQ}
+	sess := &RDPSession{
+		ID: sessionID, MonitorIdx: monitorIdx, Scale: scale,
+		Running: true, StopChan: make(chan struct{}),
+		HDesk: hDesk, Monitors: monitors, Quality: initQ, ForceKey: 1,
+	}
 	rdpSessions.Store(sessionID, sess)
-	log.Printf("[RDP] STEP4 session stored, launching frame goroutine")
+	log.Printf("[RDP] STEP4 session stored, launching event-driven frame pipeline (helper=%v)", hasHelper)
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -1477,41 +1662,130 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				procCloseDesktop.Call(hDesk)
 			}
 		}()
-		ticker := time.NewTicker(67 * time.Millisecond) // ~15fps budget
-		defer ticker.Stop()
-		// Adaptive JPEG quality: a.send() is a synchronous WriteMessage under a
-		// mutex, so how long it takes is a decent proxy for how congested the
-		// WS connection actually is — no separate bandwidth-probing channel
-		// needed. Evaluated once per ~1s window (15 frames @ 67ms).
-		qualityMax := 85
-		qualityMin := 30
-		qualityStep := 15
-		windowSize := 15
-		if scale == 100 {
-			qualityMax = 94
-			qualityMin = 75 // Em escala 100% preserva alta nitidez e legibilidade de textos
-		}
-		frameN := 0
-		slowFrames := 0
-		// Second adaptive tier: once quality has already bottomed out at
-		// qualityMin and frames are still arriving slowly, there's no more
-		// room in the quality lever — drop capture resolution too. origScale
-		// is the ceiling (what the operator picked at connect time);
-		// curScale only ever recovers back up to it, never past.
+
+		const (
+			qualityMax  = 90
+			qualityMin  = 55
+			qualityStep = 10
+			windowSize  = 20
+			scaleMin    = 65 // Nunca cai para 25% pixelado!
+			scaleStep   = 15
+		)
 		origScale := sess.Scale
 		curScale := sess.Scale
-		const (
-			scaleMin  = 25
-			scaleStep = 25
-		)
-		// Same kind of timing instrumentation as the subprocess capture
-		// loop, but for this side: how often the helper simply had no
-		// frame ready within the 200ms wait (subprocess falling behind,
-		// or the earlier read already drained it), and how often
-		// sendDroppable actually dropped a frame (WS write lock
-		// contended by a concurrent telemetry/inventory send).
-		var helperTimeouts, droppedSends, totalTicks int
-		lastTimingReport := time.Now()
+		frameN, slowFrames := 0, 0
+
+		sendCapturedFrame := func(cf capturedFrame, helperState *captureHelperState) {
+			fw, fh := cf.w, cf.h
+			if fw == 0 || fh == 0 {
+				fw = 1920 * curScale / 100
+				fh = 1080 * curScale / 100
+			}
+			payload := map[string]interface{}{
+				"session_id": sessionID,
+				"width":      fw,
+				"height":     fh,
+			}
+			if cf.isDelta && len(cf.tiles) > 0 {
+				payload["delta"] = true
+				payload["tiles"] = cf.tiles
+			} else if len(cf.data) > 0 {
+				payload["delta"] = false
+				payload["frame"] = base64.StdEncoding.EncodeToString(cf.data)
+			} else {
+				return
+			}
+
+			sendStart := time.Now()
+			sent := a.sendDroppable(map[string]interface{}{
+				"type":    "rdp_frame",
+				"payload": payload,
+			})
+			if !sent || time.Since(sendStart) > 65*time.Millisecond {
+				slowFrames++
+			}
+			// Se um frame (keyframe ou delta) foi descartado por congestionamento WS, força keyframe para curar tiles perdidos
+			if !sent {
+				atomic.StoreInt32(&sess.ForceKey, 1)
+				if helperState != nil {
+					q := int(atomic.LoadInt64(&sess.Quality))
+					if q <= 0 {
+						q = 82
+					}
+					if j, jerr := json.Marshal(map[string]int{"quality": q}); jerr == nil {
+						_ = helperState.sendHelperCmd(0x05, j)
+					}
+				}
+			}
+			frameN++
+			if frameN >= windowSize {
+				quality := int(atomic.LoadInt64(&sess.Quality))
+				newQuality := quality
+				if slowFrames > windowSize/2 && quality > qualityMin {
+					newQuality = quality - qualityStep
+					if newQuality < qualityMin {
+						newQuality = qualityMin
+					}
+				} else if slowFrames == 0 && quality < qualityMax {
+					newQuality = quality + 5
+					if newQuality > qualityMax {
+						newQuality = qualityMax
+					}
+				}
+				if newQuality != quality {
+					atomic.StoreInt64(&sess.Quality, int64(newQuality))
+					if helperState != nil {
+						if j, jerr := json.Marshal(map[string]int{"quality": newQuality}); jerr == nil {
+							helperState.sendHelperCmd(0x05, j)
+						}
+					}
+				}
+				newScale := curScale
+				if slowFrames > windowSize/2 && quality <= qualityMin && curScale > scaleMin {
+					newScale = curScale - scaleStep
+					if newScale < scaleMin {
+						newScale = scaleMin
+					}
+				} else if slowFrames == 0 && quality >= qualityMax && curScale < origScale {
+					newScale = curScale + scaleStep
+					if newScale > origScale {
+						newScale = origScale
+					}
+				}
+				if newScale != curScale {
+					sess.mu.Lock()
+					sess.Scale = newScale
+					sess.mu.Unlock()
+					if helperState != nil {
+						if j, jerr := json.Marshal(map[string]int{"scale": newScale}); jerr == nil {
+							helperState.sendHelperCmd(0x09, j)
+						}
+					}
+					curScale = newScale
+				}
+				frameN, slowFrames = 0, 0
+			}
+		}
+
+		// Caminho A: Subprocess Helper (Event-Driven puro — zero ticker duplicado de 67ms!)
+		if v, ok := captureHelpers.Load(sessionID); ok {
+			helperState := v.(*captureHelperState)
+			for {
+				select {
+				case <-sess.StopChan:
+					return
+				case cf := <-helperState.frames:
+					if !sess.Running {
+						return
+					}
+					sendCapturedFrame(cf, helperState)
+				}
+			}
+		}
+
+		// Caminho B: Captura direta (Modo Autônomo Session 1 ou hDesk) a ~30 FPS com Tile Delta
+		ticker := time.NewTicker(33 * time.Millisecond)
+		defer ticker.Stop()
 		for {
 			select {
 			case <-sess.StopChan:
@@ -1520,112 +1794,28 @@ func (a *Agent) handleRemoteDesktop(sessionID, mode, operatorName string, monito
 				if !sess.Running {
 					return
 				}
-				quality := int(atomic.LoadInt64(&sess.Quality))
-				var frame []byte
-				var w, h int
+				sess.mu.RLock()
+				mIdx := sess.MonitorIdx
+				sc := sess.Scale
+				sess.mu.RUnlock()
+				curScale = sc
+				q := int(atomic.LoadInt64(&sess.Quality))
+				wantKey := atomic.SwapInt32(&sess.ForceKey, 0) == 1
+				var cf capturedFrame
+				var unchanged bool
 				var err error
-				var helperState *captureHelperState
-				totalTicks++
 				if hDesk != 0 {
-					frame, w, h, err = captureScreenOnDesktop(hDesk, sess.MonitorIdx, curScale, quality)
+					var raw []byte
+					var w, h int
+					raw, w, h, err = captureScreenOnDesktop(hDesk, mIdx, sc, q)
+					cf = capturedFrame{data: raw, w: w, h: h}
 				} else {
-					// Authorized mode: try helper subprocess first, then fallback
-					if v, ok := captureHelpers.Load(sessionID); ok {
-						helperState = v.(*captureHelperState)
-						select {
-						case cf := <-helperState.frames:
-							frame = cf.data
-							w, h = cf.w, cf.h
-						case <-time.After(200 * time.Millisecond):
-							// Helper timeout - sem frame neste ciclo
-							helperTimeouts++
-						}
-					} else {
-						time.Sleep(50 * time.Millisecond)
-					}
+					cf, unchanged, err = captureDeltaGDI(mIdx, sc, q, wantKey)
 				}
-				if time.Since(lastTimingReport) >= 5*time.Second && totalTicks > 0 {
-					log.Printf("[RDP] Timing: %d ticks, %d timeouts do helper (%.0f%%), %d envios descartados",
-						totalTicks, helperTimeouts, 100*float64(helperTimeouts)/float64(totalTicks), droppedSends)
-					totalTicks, helperTimeouts, droppedSends = 0, 0, 0
-					lastTimingReport = time.Now()
-				}
-				if err != nil || len(frame) == 0 {
+				if err != nil || unchanged {
 					continue
 				}
-				fw, fh := w, h
-				if fw == 0 || fh == 0 {
-					fw = 1920 * curScale / 100
-					fh = 1080 * curScale / 100
-				}
-				sendStart := time.Now()
-				sent := a.sendDroppable(map[string]interface{}{
-					"type": "rdp_frame",
-					"payload": map[string]interface{}{
-						"session_id": sessionID,
-						"frame":      base64.StdEncoding.EncodeToString(frame),
-						"width":      fw,
-						"height":     fh,
-					},
-				})
-				// A dropped frame (lock contended by another concurrent
-				// send) is at least as bad a signal as a slow one — count
-				// it the same way so adaptive quality/scale still react.
-				if !sent {
-					droppedSends++
-				}
-				if !sent || time.Since(sendStart) > 55*time.Millisecond {
-					slowFrames++
-				}
-				frameN++
-				if frameN >= windowSize {
-					newQuality := quality
-					if slowFrames > windowSize/2 && quality > qualityMin {
-						newQuality = quality - qualityStep
-						if newQuality < qualityMin {
-							newQuality = qualityMin
-						}
-					} else if slowFrames == 0 && quality < qualityMax {
-						newQuality = quality + qualityStep/2
-						if newQuality > qualityMax {
-							newQuality = qualityMax
-						}
-					}
-					if newQuality != quality {
-						atomic.StoreInt64(&sess.Quality, int64(newQuality))
-						if helperState != nil {
-							if j, jerr := json.Marshal(map[string]int{"quality": newQuality}); jerr == nil {
-								helperState.sendHelperCmd(0x05, j)
-							}
-						}
-						log.Printf("[RDP] Qualidade JPEG ajustada: %d -> %d (banda)", quality, newQuality)
-					}
-					// Segundo nível: qualidade já no piso e ainda lento —
-					// reduz a resolução de captura. Só recupera de volta até
-					// origScale (o que o operador pediu), nunca além.
-					newScale := curScale
-					if slowFrames > windowSize/2 && quality <= qualityMin && curScale > scaleMin {
-						newScale = curScale - scaleStep
-						if newScale < scaleMin {
-							newScale = scaleMin
-						}
-					} else if slowFrames == 0 && quality >= qualityMax && curScale < origScale {
-						newScale = curScale + scaleStep
-						if newScale > origScale {
-							newScale = origScale
-						}
-					}
-					if newScale != curScale {
-						if helperState != nil {
-							if j, jerr := json.Marshal(map[string]int{"scale": newScale}); jerr == nil {
-								helperState.sendHelperCmd(0x09, j)
-							}
-						}
-						log.Printf("[RDP] Escala de captura ajustada: %d%% -> %d%% (banda)", curScale, newScale)
-						curScale = newScale
-					}
-					frameN, slowFrames = 0, 0
-				}
+				sendCapturedFrame(cf, nil)
 			}
 		}
 	}()
@@ -1685,14 +1875,20 @@ func (a *Agent) stopRDPSession(sessionID string) {
 }
 
 func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {
+	updateSess := func(s *RDPSession) {
+		s.mu.Lock()
+		s.MonitorIdx = monitorIdx
+		s.mu.Unlock()
+		atomic.StoreInt32(&s.ForceKey, 1)
+	}
 	updated := false
 	if v, ok := rdpSessions.Load(sessionID); ok {
-		v.(*RDPSession).MonitorIdx = monitorIdx
+		updateSess(v.(*RDPSession))
 		updated = true
 	}
 	if !updated {
 		rdpSessions.Range(func(key, value interface{}) bool {
-			value.(*RDPSession).MonitorIdx = monitorIdx
+			updateSess(value.(*RDPSession))
 			return true
 		})
 	}
@@ -1715,6 +1911,47 @@ func (a *Agent) changeRDPMonitor(sessionID string, monitorIdx int) {
 			return true
 		})
 	}
+}
+
+func (a *Agent) changeRDPQuality(sessionID string, scale int, quality int) {
+	if scale < 50 || scale > 100 {
+		scale = 100
+	}
+	if quality < 45 || quality > 95 {
+		quality = 82
+	}
+	applySess := func(s *RDPSession) {
+		s.mu.Lock()
+		s.Scale = scale
+		s.mu.Unlock()
+		atomic.StoreInt64(&s.Quality, int64(quality))
+		atomic.StoreInt32(&s.ForceKey, 1)
+	}
+	if v, ok := rdpSessions.Load(sessionID); ok {
+		applySess(v.(*RDPSession))
+	} else {
+		rdpSessions.Range(func(_, value interface{}) bool {
+			applySess(value.(*RDPSession))
+			return true
+		})
+	}
+	notifyHelper := func(state *captureHelperState) {
+		if j, err := json.Marshal(map[string]int{"scale": scale}); err == nil {
+			_ = state.sendHelperCmd(0x09, j)
+		}
+		if j, err := json.Marshal(map[string]int{"quality": quality}); err == nil {
+			_ = state.sendHelperCmd(0x05, j)
+		}
+	}
+	if v, ok := captureHelpers.Load(sessionID); ok {
+		notifyHelper(v.(*captureHelperState))
+	} else {
+		captureHelpers.Range(func(_, value interface{}) bool {
+			notifyHelper(value.(*captureHelperState))
+			return true
+		})
+	}
+	log.Printf("[RDP] Qualidade alterada ao vivo: scale=%d%% quality=%d", scale, quality)
 }
 
 // windowsUpdatePopup exibe um popup de atualização com botões "Depois" e "Atualizar agora"

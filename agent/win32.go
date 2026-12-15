@@ -53,6 +53,8 @@ var (
 	procPostMessage                  = modUser32.NewProc("PostMessageW")
 	procMapVirtualKey                = modUser32.NewProc("MapVirtualKeyW")
 	procStretchBlt                   = modGdi32.NewProc("StretchBlt")
+	procSetStretchBltMode            = modGdi32.NewProc("SetStretchBltMode")
+	procSetBrushOrgEx                = modGdi32.NewProc("SetBrushOrgEx")
 	procBitBlt                       = modGdi32.NewProc("BitBlt")
 	procCreateDC                     = modGdi32.NewProc("CreateDCW")
 	procSetThreadDesktop             = modUser32.NewProc("SetThreadDesktop")
@@ -82,6 +84,7 @@ const (
 	CF_UNICODETEXT           = 13
 	GMEM_MOVEABLE            = 0x0002
 	SRCCOPY                  = 0x00CC0020
+	HALFTONE                 = 4
 	DIB_RGB_COLORS           = 0
 	SM_CXVIRTUALSCREEN       = 78
 	SM_CYVIRTUALSCREEN       = 79
@@ -173,9 +176,19 @@ type RDPMonitorInfo struct {
 }
 
 // capturedFrame contém um frame JPEG com dimensões
+type RDPTile struct {
+	X int    `json:"x"`
+	Y int    `json:"y"`
+	W int    `json:"w"`
+	H int    `json:"h"`
+	D string `json:"d"`
+}
+
 type capturedFrame struct {
-	data []byte
-	w, h int
+	data    []byte
+	tiles   []RDPTile
+	isDelta bool
+	w, h    int
 }
 
 

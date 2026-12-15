@@ -269,3 +269,9 @@ export const RdpCurtainSchema = z.object({
   session_id: optStr,
   enabled: z.boolean(),
 });
+
+export const RdpQualitySchema = z.object({
+  session_id: optStr,
+  scale: z.coerce.number().int().min(50).max(100),
+  quality: z.coerce.number().int().min(45).max(95),
+});
