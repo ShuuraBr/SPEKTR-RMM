@@ -122,7 +122,13 @@ export default function NetworkPage() {
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok) {
-        flash(true, d.probed ? `Dispositivo "${body.name}" adicionado e consultado com sucesso!` : `Dispositivo "${body.name}" adicionado!`);
+        if (d.probed) {
+          flash(true, `Dispositivo "${body.name}" adicionado e consultado com sucesso!`);
+        } else if (d.probe_error) {
+          flash(false, `Dispositivo "${body.name}" salvo, mas a consulta inicial falhou: ${d.probe_error}`);
+        } else {
+          flash(true, `Dispositivo "${body.name}" adicionado!`);
+        }
         setShowAdd(false);
         setName(''); setIpAddress('');
         await loadAll();
@@ -152,8 +158,8 @@ export default function NetworkPage() {
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok) {
-        flash(true, `Verificação concluída (${d.probed} dispositivos).`);
-        loadAll();
+        flash(true, `Verificação concluída: ${d.updated ?? d.probed}/${d.probed} dispositivos atualizados.`);
+        await loadAll();
       } else {
         flash(false, d.error || 'Falha ao consultar dispositivos');
       }

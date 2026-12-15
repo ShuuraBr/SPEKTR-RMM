@@ -50,6 +50,7 @@ import { webhooksRoutes } from './routes/webhooks.routes';
 import { backstageRoutes } from './routes/backstage.routes';
 import { networkRoutes, pollAllNetworkDevices } from './routes/network.routes';
 import { ticketsRoutes } from './routes/tickets.routes';
+import { runMonthlyExecutiveReportsCron } from './lib/executive-email';
 import { checkMaintenanceWindows } from './lib/maintenance';
 import { emitWebhookEvent } from './lib/webhooks';
 import { evaluateSelfHealing } from './lib/self-healing';
@@ -432,6 +433,18 @@ async function ensureSchema() {
       resolved_at DATETIME NULL,
       INDEX idx_tickets_client_status (client_id, status),
       INDEX idx_tickets_machine (machine_id)
+    )
+  `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS executive_report_schedules (
+      client_id VARCHAR(64) PRIMARY KEY,
+      enabled TINYINT(1) NOT NULL DEFAULT 0,
+      day_of_month TINYINT NOT NULL DEFAULT 1,
+      recipients TEXT NOT NULL,
+      msp_name VARCHAR(140) NOT NULL DEFAULT 'Spektr RMM',
+      hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 120.00,
+      last_sent_at DATETIME NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
     )
   `).catch(() => {});
 
@@ -955,6 +968,11 @@ async function main() {
   // Network & Printers SNMP Poll (a cada 10 minutos)
   new CronJob('*/10 * * * *', async () => {
     await pollAllNetworkDevices(app.log);
+  }, null, true, 'America/Sao_Paulo');
+
+  // Relatório Executivo Mensal Automático por E-mail (todo dia às 08:00 — dispara para clientes no day_of_month)
+  new CronJob('0 8 * * *', async () => {
+    await runMonthlyExecutiveReportsCron(app.log);
   }, null, true, 'America/Sao_Paulo');
 
   const RETENTION_DAYS = Number(process.env.TELEMETRY_RETENTION_DAYS ?? 90);

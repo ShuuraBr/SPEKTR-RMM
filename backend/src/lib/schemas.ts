@@ -369,3 +369,22 @@ export const TicketUpdateSchema = z.object({
   assigned_to: z.string().trim().max(120).nullable().optional(),
   resolution_notes: z.string().trim().max(4000).nullable().optional(),
 });
+
+export const ExecutiveScheduleSchema = z.object({
+  enabled: z.boolean(),
+  day_of_month: z.coerce.number().int().min(1).max(28).default(1),
+  recipients: z.string().trim().max(2000),
+  msp_name: z.string().trim().max(140).optional().default('Spektr RMM'),
+  hourly_rate: z.coerce.number().min(10).max(5000).optional().default(120),
+});
+
+export const RegisterPilotSchema = z.object({
+  company_name: z.string().trim().min(2, 'Informe o nome da empresa').max(140),
+  name: z.string().trim().min(2, 'Informe seu nome completo').max(120),
+  email: z.string().trim().email('E-mail corporativo inválido').max(160),
+  password: z.string().min(8, 'Senha deve ter no mínimo 8 caracteres').max(128),
+  cnpj: optStr,
+  phone: optStr,
+  accept_terms: z.literal(true, { message: 'É obrigatório aceitar os Termos e Política de Privacidade' }),
+  turnstile_token: optStr,
+});

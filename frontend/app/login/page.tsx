@@ -265,6 +265,12 @@ export default function LoginPage() {
                   {loading ? 'Entrando...' : t('login.submit', 'Entrar')}
                 </button>
               </form>
+              <div className="mt-5 pt-4 border-t border-gray-800 text-center text-xs text-gray-400">
+                Novo por aqui?{' '}
+                <a href="/register" className="text-emerald-400 hover:text-emerald-300 font-semibold">
+                  Criar Piloto Grátis (14 dias · até 10 máquinas)
+                </a>
+              </div>
             </>
           ) : (
             <>
@@ -293,7 +299,7 @@ export default function LoginPage() {
             </>
           )}
         </div>
-        <p className="text-center text-gray-700 text-xs mt-6">{'Spektr RMM v2.50.43'}</p>
+        <p className="text-center text-gray-700 text-xs mt-6">{'Spektr RMM v2.50.62'}</p>
       </div>
     </div>
   );

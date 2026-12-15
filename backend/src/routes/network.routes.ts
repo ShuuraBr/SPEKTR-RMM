@@ -42,25 +42,33 @@ async function ensureAgentSupportsNetTools(machineId: string): Promise<{ ok: tru
 async function findOnlineProxyAgent(clientId: string | null, preferredId?: string | null, excludeId?: string | null): Promise<string | null> {
   if (preferredId && preferredId !== excludeId) {
     const s = agentSockets.get(preferredId);
-    if (s && s.readyState === s.OPEN) return preferredId;
+    if (s && s.readyState === s.OPEN) {
+      const [pRows]: any = await db.execute(`SELECT agent_version FROM machines WHERE id=? LIMIT 1`, [preferredId]).catch(() => [[]]);
+      if (versionAtLeast(pRows?.[0]?.agent_version, 61)) {
+        return preferredId;
+      }
+    }
   }
   const [rows]: any = clientId && clientId !== 'default'
     ? await db.execute(`SELECT id, agent_version FROM machines WHERE client_id=? AND status='online' ORDER BY agent_version DESC, last_seen DESC LIMIT 30`, [clientId])
     : await db.execute(`SELECT id, agent_version FROM machines WHERE status='online' ORDER BY agent_version DESC, last_seen DESC LIMIT 30`);
-  // 1ª passada: prefere agentes com suporte nativo a net_probe/net_discover (>= 2.50.61)
+  // 1ª passada: prefere agentes com suporte nativo a net_probe/net_discover/wol_wake (>= 2.50.61)
   for (const r of rows || []) {
     if (excludeId && r.id === excludeId) continue;
     if (!versionAtLeast(r.agent_version, 61)) continue;
     const s = agentSockets.get(r.id);
     if (s && s.readyState === s.OPEN) return r.id;
   }
-  // 2ª passada: qualquer agente online
+  // 2ª passada: fallback para preferredId mesmo se versão antiga, ou qualquer agente online
+  if (preferredId && preferredId !== excludeId) {
+    const s = agentSockets.get(preferredId);
+    if (s && s.readyState === s.OPEN) return preferredId;
+  }
   for (const r of rows || []) {
     if (excludeId && r.id === excludeId) continue;
     const s = agentSockets.get(r.id);
     if (s && s.readyState === s.OPEN) return r.id;
   }
-  // Fallback: qualquer agente conectado no Map caso status ainda esteja sincronizando
   for (const [mid, sock] of agentSockets.entries()) {
     if (excludeId && mid === excludeId) continue;
     if (sock && sock.readyState === sock.OPEN) return mid;
@@ -68,17 +76,44 @@ async function findOnlineProxyAgent(clientId: string | null, preferredId?: strin
   return null;
 }
 
-export async function tryWakeMachineSilently(machineId: string, clientId: string | null): Promise<boolean> {
+async function resolveMachineMacAddress(machineId: string): Promise<string> {
+  let nicRows: any[] = [];
   try {
-    const [nicRows]: any = await db.execute(
-      `SELECT mac_address FROM network_inventory WHERE machine_id=? AND mac_address IS NOT NULL AND mac_address != '' ORDER BY adapter_type='Ethernet' DESC LIMIT 5`,
+    const [rows]: any = await db.execute(
+      `SELECT mac_address, adapter_type, description FROM network_inventory WHERE machine_id=? AND mac_address IS NOT NULL AND mac_address != ''`,
+      [machineId]
+    );
+    nicRows = rows || [];
+  } catch {
+    const [rows]: any = await db.execute(
+      `SELECT mac_address, description FROM network_inventory WHERE machine_id=? AND mac_address IS NOT NULL AND mac_address != ''`,
       [machineId]
     ).catch(() => [[]]);
-    let mac = '';
-    for (const n of nicRows || []) {
-      const c = String(n.mac_address || '').trim();
-      if (c && c !== '00:00:00:00:00:00' && c !== '00-00-00-00-00-00') { mac = c; break; }
+    nicRows = rows || [];
+  }
+  // Prioriza adaptadores Ethernet/Cabo físicos sobre Wi-Fi/Virtuais
+  nicRows.sort((a, b) => {
+    const score = (n: any) => {
+      const t = `${n.adapter_type ?? ''} ${n.description ?? ''}`.toLowerCase();
+      if (t.includes('virtual') || t.includes('hyper-v') || t.includes('vmware') || t.includes('vbox') || t.includes('wsl') || t.includes('loopback')) return 0;
+      if (t.includes('ethernet') || t.includes('cabo') || t.includes('realtek') || t.includes('intel') || t.includes('gigabit')) return 3;
+      if (t.includes('wi-fi') || t.includes('wifi') || t.includes('wireless')) return 1;
+      return 2;
+    };
+    return score(b) - score(a);
+  });
+  for (const n of nicRows) {
+    const candidate = String(n.mac_address || '').trim();
+    if (candidate && candidate !== '00:00:00:00:00:00' && candidate !== '00-00-00-00-00-00') {
+      return candidate;
     }
+  }
+  return '';
+}
+
+export async function tryWakeMachineSilently(machineId: string, clientId: string | null): Promise<boolean> {
+  try {
+    const mac = await resolveMachineMacAddress(machineId);
     if (!mac) return false;
     const proxyId = await findOnlineProxyAgent(clientId, null, machineId);
     if (!proxyId) return false;
@@ -93,11 +128,12 @@ async function applyProbeResults(
   devices: any[],
   results: any[],
   logger?: { info: (m: string) => void; error: (m: string) => void }
-) {
+): Promise<number> {
   const byId = new Map<string, any>();
   for (const r of results || []) {
     if (r?.id) byId.set(r.id, r);
   }
+  let updated = 0;
   for (const dev of devices) {
     const r = byId.get(dev.id);
     if (!r) continue;
@@ -105,22 +141,28 @@ async function applyProbeResults(
     const lowToner = toners.find((t: any) => typeof t?.pct === 'number' && t.pct >= 0 && t.pct <= 15);
     const nextStatus = !r.online ? 'offline' : lowToner ? 'warning' : 'online';
     const prevStatus = dev.status;
+    const nextSysDescr = String(r.sys_descr ?? '').trim().slice(0, 250) || dev.sys_descr || null;
+    const nextPageCount = Number(r.page_count ?? 0) > 0 ? Number(r.page_count) : (dev.page_count ?? null);
+    const nextTonerJson = toners.length > 0 ? JSON.stringify(toners) : (dev.toner_json ?? null);
 
-    await db.execute(
-      `UPDATE network_devices
-       SET status=?, latency_ms=?, sys_descr=COALESCE(NULLIF(?,''), sys_descr),
-           page_count=IF(?>0, ?, page_count), toner_json=?, last_checked_at=NOW()
-       WHERE id=?`,
-      [
-        nextStatus,
-        r.online ? Number(r.latency_ms ?? 1) : null,
-        String(r.sys_descr ?? '').slice(0, 250),
-        Number(r.page_count ?? 0),
-        Number(r.page_count ?? 0),
-        toners.length > 0 ? JSON.stringify(toners) : dev.toner_json ?? null,
-        dev.id,
-      ]
-    ).catch(() => {});
+    try {
+      await db.execute(
+        `UPDATE network_devices
+         SET status=?, latency_ms=?, sys_descr=?, page_count=?, toner_json=?, last_checked_at=NOW()
+         WHERE id=?`,
+        [
+          nextStatus,
+          r.online ? Number(r.latency_ms ?? 1) : null,
+          nextSysDescr,
+          nextPageCount,
+          nextTonerJson,
+          dev.id,
+        ]
+      );
+      updated++;
+    } catch (err: any) {
+      logger?.error(`[NETWORK] Falha ao atualizar ${dev.name} (${dev.id}): ${err?.message || err}`);
+    }
 
     // Alerta Webhook quando dispositivo cai (online -> offline) ou toner crítico (<=15%)
     if (prevStatus === 'online' && nextStatus === 'offline') {
@@ -147,7 +189,8 @@ async function applyProbeResults(
       }).catch(() => {});
     }
   }
-  logger?.info(`[NETWORK] Probe concluído para ${devices.length} dispositivo(s)`);
+  logger?.info(`[NETWORK] Probe concluído: ${updated}/${devices.length} dispositivo(s) atualizado(s)`);
+  return updated;
 }
 
 export async function pollAllNetworkDevices(logger?: { info: (m: string) => void; error: (m: string) => void }) {
@@ -205,17 +248,7 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
 
     let mac = v.data.mac_address?.trim() || '';
     if (!mac) {
-      const [nicRows]: any = await db.execute(
-        `SELECT mac_address, ipv4 FROM network_inventory WHERE machine_id=? AND mac_address IS NOT NULL AND mac_address != '' ORDER BY adapter_type='Ethernet' DESC LIMIT 5`,
-        [id]
-      ).catch(() => [[]]);
-      for (const n of nicRows || []) {
-        const candidate = String(n.mac_address || '').trim();
-        if (candidate && candidate !== '00:00:00:00:00:00' && candidate !== '00-00-00-00-00-00') {
-          mac = candidate;
-          break;
-        }
-      }
+      mac = await resolveMachineMacAddress(id);
     }
     if (!mac) {
       return reply.status(400).send({ error: 'Nenhum endereço MAC registrado para esta máquina.' });
@@ -287,6 +320,7 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     // Probe síncrono imediato (até 12s) para o dispositivo já nascer ONLINE com páginas e toner na tela
     const proxyId = await findOnlineProxyAgent(clientId, d.proxy_machine_id);
     let probed = false;
+    let probeError = '';
     if (proxyId) {
       try {
         const res = await agentRequest(
@@ -301,16 +335,21 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
               snmp_community: d.snmp_community || 'public',
             }],
           },
-          12000
+          15000
         );
         if (res?.ok && Array.isArray(res.results)) {
-          await applyProbeResults([{ id, client_id: clientId, name: d.name, device_type: d.device_type, ip_address: d.ip_address, status: 'unknown' }], res.results, app.log);
-          probed = true;
+          const upd = await applyProbeResults([{ id, client_id: clientId, name: d.name, device_type: d.device_type, ip_address: d.ip_address, status: 'unknown' }], res.results, app.log);
+          probed = upd > 0;
+        } else {
+          probeError = 'Agente respondeu sem resultados SNMP/TCP.';
         }
-      } catch {}
+      } catch (e: any) {
+        probeError = e?.message || 'Timeout ao consultar agente';
+        app.log.warn(`[NETWORK] Probe inicial falhou para ${d.ip_address} via ${proxyId}: ${probeError}`);
+      }
     }
 
-    return reply.status(201).send({ id, ok: true, probed, proxy_machine_id: proxyId });
+    return reply.status(201).send({ id, ok: true, probed, probe_error: probeError || undefined, proxy_machine_id: proxyId });
   });
 
   app.delete('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
@@ -345,10 +384,11 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
         snmp_community: d.snmp_community || 'public',
       }));
       const res = await agentRequest(proxyId, 'net_probe', { targets }, 30000);
+      let updated = 0;
       if (res?.ok && Array.isArray(res.results)) {
-        await applyProbeResults(devs, res.results, app.log);
+        updated = await applyProbeResults(devs, res.results, app.log);
       }
-      return reply.send({ ok: true, probed: devs.length, proxy_machine_id: proxyId });
+      return reply.send({ ok: true, probed: devs.length, updated, proxy_machine_id: proxyId });
     } catch (e: any) {
       return reply.status(504).send({ error: e.message });
     }

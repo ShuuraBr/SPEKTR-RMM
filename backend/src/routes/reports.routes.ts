@@ -1,7 +1,8 @@
 // backend/src/routes/reports.routes.ts
 // Spektr RMM — Executive & Analytics Reports
 import { FastifyPluginAsync } from 'fastify';
-import { db, requireAuth, agentSockets, signCommand } from '../lib/context';
+import { db, requireAuth, agentSockets, signCommand, validate, insertAudit, ExecutiveScheduleSchema } from '../lib/context';
+import { sendExecutiveDigestNow } from '../lib/executive-email';
 
 export const reportsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/reports/overview', { preHandler: requireAuth }, async (req: any) => {
@@ -378,5 +379,94 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
       }
     }
     return { ok: true, triggered };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // RELATÓRIO EXECUTIVO MENSAL AUTOMÁTICO POR E-MAIL
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/reports/executive/schedule', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user?.client_id || 'default';
+    const [rows]: any = await db.execute(
+      `SELECT client_id, enabled, day_of_month, recipients, msp_name, hourly_rate, last_sent_at
+       FROM executive_report_schedules WHERE client_id=? LIMIT 1`,
+      [cid]
+    ).catch(() => [[]]);
+    const row = rows?.[0];
+    if (!row) {
+      return {
+        client_id: cid,
+        enabled: false,
+        day_of_month: 1,
+        recipients: req.user?.email || '',
+        msp_name: 'Spektr RMM',
+        hourly_rate: 120,
+        last_sent_at: null,
+        smtp_configured: Boolean(process.env.SMTP_HOST),
+      };
+    }
+    return {
+      ...row,
+      enabled: Boolean(row.enabled),
+      hourly_rate: Number(row.hourly_rate ?? 120),
+      smtp_configured: Boolean(process.env.SMTP_HOST),
+    };
+  });
+
+  app.put('/api/reports/executive/schedule', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(ExecutiveScheduleSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const cid = req.user?.client_id || 'default';
+    const d = v.data;
+    await db.execute(
+      `INSERT INTO executive_report_schedules (client_id, enabled, day_of_month, recipients, msp_name, hourly_rate)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE
+         enabled=VALUES(enabled), day_of_month=VALUES(day_of_month),
+         recipients=VALUES(recipients), msp_name=VALUES(msp_name),
+         hourly_rate=VALUES(hourly_rate), updated_at=NOW()`,
+      [cid, d.enabled ? 1 : 0, d.day_of_month, d.recipients, d.msp_name, d.hourly_rate]
+    );
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: cid,
+      action: 'executive_report_schedule_updated',
+      resource: cid,
+      details: { enabled: d.enabled, day_of_month: d.day_of_month, recipients: d.recipients },
+      ip: req.ip,
+    }).catch(() => {});
+    return { ok: true };
+  });
+
+  app.post('/api/reports/executive/send-now', { preHandler: requireAuth }, async (req: any, reply) => {
+    const cid = req.user?.client_id || 'default';
+    const rawRecip = String(req.body?.recipients ?? '').trim();
+    let recips = rawRecip.split(/[,;\s]+/).filter(Boolean);
+    let mspName = String(req.body?.msp_name ?? '').trim() || 'Spektr RMM';
+    let hourlyRate = Number(req.body?.hourly_rate ?? 120) || 120;
+
+    if (recips.length === 0) {
+      const [rows]: any = await db.execute(
+        `SELECT recipients, msp_name, hourly_rate FROM executive_report_schedules WHERE client_id=? LIMIT 1`,
+        [cid]
+      ).catch(() => [[]]);
+      if (rows?.[0]?.recipients) {
+        recips = String(rows[0].recipients).split(/[,;\s]+/).filter(Boolean);
+        mspName = rows[0].msp_name || mspName;
+        hourlyRate = Number(rows[0].hourly_rate ?? hourlyRate);
+      } else if (req.user?.email) {
+        recips = [req.user.email];
+      }
+    }
+    if (recips.length === 0) {
+      return reply.status(400).send({ error: 'Informe ao menos um e-mail destinatário válido.' });
+    }
+    const res = await sendExecutiveDigestNow(cid, recips, { mspName, hourlyRate });
+    return {
+      ok: res.ok,
+      sent: res.sent,
+      smtp_configured: Boolean(process.env.SMTP_HOST),
+      recipients: res.recipients,
+      digest: res.digest,
+    };
   });
 };

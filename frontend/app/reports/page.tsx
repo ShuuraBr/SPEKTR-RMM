@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useRef } from 'react';
-import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, Key, User, Layers, FileSpreadsheet, Shield, Search, Briefcase, DollarSign, Award, Zap } from 'lucide-react';
+import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, Key, User, Layers, FileSpreadsheet, Shield, Search, Briefcase, DollarSign, Award, Zap, Mail, Send } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
@@ -40,10 +40,18 @@ export default function ReportsPage() {
   const [historyType, setHistoryType] = useState('deploys');
   const [historyDays, setHistoryDays] = useState('7');
 
-  // Estados Executivos White-Label
+  // Estados Executivos White-Label + Envio Mensal Automático por E-mail
   const [execClientName, setExecClientName] = useState('Cliente Corporativo');
   const [execMspName, setExecMspName]       = useState('Spektr RMM / Suporte Gerenciado');
   const [execHourlyRate, setExecHourlyRate] = useState(120);
+  const [schedEnabled, setSchedEnabled]     = useState(false);
+  const [schedDay, setSchedDay]             = useState(1);
+  const [schedRecipients, setSchedRecipients] = useState('');
+  const [schedLastSent, setSchedLastSent]   = useState<string | null>(null);
+  const [schedSmtpOk, setSchedSmtpOk]       = useState(true);
+  const [schedSaving, setSchedSaving]       = useState(false);
+  const [schedSending, setSchedSending]     = useState(false);
+  const [schedNotice, setSchedNotice]       = useState<{ ok: boolean; text: string } | null>(null);
 
   const [overview, setOverview]   = useState<any>(null);
   const [compliance, setCompliance] = useState<{ summary: any; machines: any[] } | null>(null);
@@ -61,7 +69,73 @@ export default function ReportsPage() {
   useEffect(() => {
     authFetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
     authFetch(`${API}/api/groups`).then(r => r.json()).then(d => setGroups(Array.isArray(d) ? d : []));
+    authFetch(`${API}/api/reports/executive/schedule`)
+      .then(r => r.ok ? r.json() : null)
+      .then(s => {
+        if (!s) return;
+        setSchedEnabled(Boolean(s.enabled));
+        setSchedDay(Number(s.day_of_month || 1));
+        setSchedRecipients(String(s.recipients || ''));
+        if (s.msp_name) setExecMspName(s.msp_name);
+        if (s.hourly_rate) setExecHourlyRate(Number(s.hourly_rate));
+        setSchedLastSent(s.last_sent_at || null);
+        setSchedSmtpOk(Boolean(s.smtp_configured));
+      })
+      .catch(() => {});
   }, []);
+
+  const saveEmailSchedule = async () => {
+    setSchedSaving(true);
+    setSchedNotice(null);
+    try {
+      const r = await authFetch(`${API}/api/reports/executive/schedule`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: schedEnabled,
+          day_of_month: schedDay,
+          recipients: schedRecipients,
+          msp_name: execMspName,
+          hourly_rate: execHourlyRate,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setSchedNotice({ ok: true, text: schedEnabled ? `Agendamento salvo! Envio automático todo dia ${schedDay} às 08h00.` : 'Agendamento pausado e salvo.' });
+      } else {
+        setSchedNotice({ ok: false, text: d.error || 'Erro ao salvar agendamento.' });
+      }
+    } finally {
+      setSchedSaving(false);
+    }
+  };
+
+  const sendExecutiveEmailNow = async () => {
+    setSchedSending(true);
+    setSchedNotice(null);
+    try {
+      const r = await authFetch(`${API}/api/reports/executive/send-now`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          recipients: schedRecipients,
+          msp_name: execMspName,
+          hourly_rate: execHourlyRate,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.sent) {
+        setSchedLastSent(new Date().toISOString());
+        setSchedNotice({ ok: true, text: `Relatório executivo enviado para ${(d.recipients || []).join(', ')}!` });
+      } else if (r.ok && !d.smtp_configured) {
+        setSchedNotice({ ok: false, text: 'SMTP não configurado no servidor (SMTP_HOST). Configure as variáveis SMTP para disparo real.' });
+      } else {
+        setSchedNotice({ ok: false, text: d.error || 'Falha ao enviar e-mail executivo.' });
+      }
+    } finally {
+      setSchedSending(false);
+    }
+  };
 
   useEffect(() => { loadTab(); }, [tab, scope, selectedGroup, selectedMachine, period, compareIds, historyType, historyDays]);
 
@@ -759,6 +833,83 @@ export default function ReportsPage() {
                   placeholder="120"
                 />
               </div>
+            </div>
+
+            {/* Agendamento Mensal Automático por E-mail */}
+            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-gray-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Mail size={15} className="text-[#00965E]" />
+                  <span className="text-xs font-bold text-slate-900 dark:text-white">
+                    Envio Mensal Automático por E-mail (ROI + Compliance + Patches + Impressoras)
+                  </span>
+                  {!schedSmtpOk && (
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
+                      SMTP pendente no servidor
+                    </span>
+                  )}
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-gray-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={schedEnabled}
+                    onChange={e => setSchedEnabled(e.target.checked)}
+                    className="accent-[#00965E]"
+                  />
+                  <span>{schedEnabled ? 'Agendamento Ativo' : 'Ativar envio automático'}</span>
+                </label>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-6">
+                  <label className="text-[11px] text-slate-500 dark:text-gray-400 block mb-1">
+                    E-mails da diretoria / cliente (separados por vírgula)
+                  </label>
+                  <input
+                    type="text"
+                    value={schedRecipients}
+                    onChange={e => setSchedRecipients(e.target.value)}
+                    placeholder="diretoria@empresa.com.br, ti@empresa.com.br"
+                    className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#00965E]"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="text-[11px] text-slate-500 dark:text-gray-400 block mb-1">Dia do mês (08h)</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={28}
+                    value={schedDay}
+                    onChange={e => setSchedDay(Math.min(28, Math.max(1, Number(e.target.value) || 1)))}
+                    className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-4 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={saveEmailSchedule}
+                    disabled={schedSaving}
+                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    {schedSaving ? 'Salvando...' : 'Salvar Agenda'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={sendExecutiveEmailNow}
+                    disabled={schedSending}
+                    className="flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
+                  >
+                    <Send size={12} /> {schedSending ? 'Enviando...' : 'Enviar Agora'}
+                  </button>
+                </div>
+              </div>
+              {schedLastSent && (
+                <p className="text-[11px] text-gray-500">Último envio registrado: {new Date(schedLastSent).toLocaleString('pt-BR')}</p>
+              )}
+              {schedNotice && (
+                <div className={`px-3 py-2 rounded-lg text-xs border ${schedNotice.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
+                  {schedNotice.text}
+                </div>
+              )}
             </div>
           </div>
 

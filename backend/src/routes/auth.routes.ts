@@ -4,14 +4,14 @@ import { FastifyPluginAsync } from 'fastify';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
 import QRCode from 'qrcode';
-import { createHash } from 'crypto';
+import { createHash, randomBytes, randomUUID } from 'crypto';
 import { Secret } from 'otpauth';
 import {
   db, requireAuth, validate, insertAudit, getClientIp,
-  LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema,
+  LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema, RegisterPilotSchema,
   ChangePasswordSchema, TwoFaConfirmSchema, TwoFaConfirmEmailSchema, TwoFaDisableSchema,
   JWT_SECRET, signToken, verifyTurnstile, makeTotp, verifyTotpCode,
-  generateOtpCode, sendMail, resolvePlanSlug, PLAN_FEATURES,
+  generateOtpCode, sendMail, welcomeEmailHtml, resolvePlanSlug, PLAN_FEATURES,
 } from '../lib/context';
 
 function otpEmailHtml(code: string) {
@@ -67,12 +67,93 @@ async function finishLogin(user: any, clientIp = '127.0.0.1') {
 }
 
 export const authRoutes: FastifyPluginAsync = async (app) => {
+  // ══════════════════════════════════════════════════════════════
+  // SELF-SERVICE PILOT SIGNUP (14 dias grátis / até 10 endpoints)
+  // ══════════════════════════════════════════════════════════════
+  app.post('/api/auth/register', { config: { rateLimit: { max: 5, timeWindow: '15 minutes' } } }, async (req: any, reply) => {
+    const v = validate(RegisterPilotSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { company_name, name, email, password, cnpj, phone, turnstile_token } = v.data;
+    const cleanEmail = email.toLowerCase();
+    const clientIp = getClientIp(req);
+
+    if (!(await verifyTurnstile(turnstile_token ?? undefined, clientIp))) {
+      return reply.status(403).send({ error: 'Verificação anti-bot falhou, recarregue a página.' });
+    }
+
+    const [existing]: any = await db.execute(`SELECT id FROM users WHERE email=? LIMIT 1`, [cleanEmail]);
+    if (existing?.length) {
+      return reply.status(409).send({ error: 'Este e-mail já está cadastrado. Faça login ou recupere sua senha.' });
+    }
+
+    const clientId = randomUUID();
+    const userId = randomUUID();
+    const keyId = randomUUID();
+    const rawAgentKey = randomBytes(16).toString('hex');
+    const apiKeyHash = createHash('sha256').update(rawAgentKey).digest('hex');
+    const pwdHash = await bcrypt.hash(password, 12);
+
+    await db.execute(
+      `INSERT INTO clients (id, name, cnpj, plan, max_devices, api_key_hash, contact_email, is_active)
+       VALUES (?, ?, ?, 'profissional', 10, ?, ?, 1)`,
+      [clientId, company_name, cnpj || '00.000.000/0000-00', apiKeyHash, cleanEmail]
+    );
+
+    await db.execute(
+      `INSERT INTO users (id, client_id, email, name, role, pwd_hash, is_active, must_change_password, lgpd_consent_at, tos_accepted_at)
+       VALUES (?, ?, ?, ?, 'admin', ?, 1, 0, NOW(), NOW())`,
+      [userId, clientId, cleanEmail, name, pwdHash]
+    );
+
+    await db.execute(
+      `INSERT INTO agent_keys (id, client_id, key_value, label, is_active)
+       VALUES (?, ?, ?, 'Chave Inicial (Piloto 14 dias)', 1)`,
+      [keyId, clientId, rawAgentKey]
+    ).catch(() => {});
+
+    await insertAudit({
+      userId,
+      clientId,
+      action: 'pilot_register',
+      resource: cleanEmail,
+      details: { company_name, name, phone: phone || null, plan: 'profissional', max_devices: 10 },
+      ip: clientIp,
+    }).catch(() => {});
+
+    sendMail(
+      cleanEmail,
+      `⚡ Bem-vindo ao Spektr RMM — Piloto 14 dias ativado (${company_name})`,
+      welcomeEmailHtml(company_name, cleanEmail, '(definida por você no cadastro)')
+    ).catch(() => {});
+
+    const session = await finishLogin(
+      {
+        id: userId,
+        client_id: clientId,
+        email: cleanEmail,
+        name,
+        role: 'admin',
+        must_change_password: 0,
+        lgpd_consent_at: new Date(),
+        tos_accepted_at: new Date(),
+      },
+      clientIp
+    );
+
+    return reply.status(201).send({
+      ...session,
+      agent_key: rawAgentKey,
+      pilot_days: 14,
+      max_devices: 10,
+    });
+  });
+
   app.post('/api/auth/login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (req: any, reply) => {
     const v = validate(LoginSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { email, password, turnstile_token } = v.data;
     const clientIp = getClientIp(req);
-    if (!(await verifyTurnstile(turnstile_token, clientIp))) {
+    if (!(await verifyTurnstile(turnstile_token ?? undefined, clientIp))) {
       return reply.status(403).send({ error: 'Verificação anti-bot falhou, recarregue a página' });
     }
     let users: any[];
