@@ -93,7 +93,8 @@ export default function NetworkPage() {
         authFetch(`${API}/api/machines`).then(r => r.json()).catch(() => []),
       ]);
       setDevices(Array.isArray(devs) ? devs : []);
-      const online = Array.isArray(macs) ? macs.filter((m: any) => m.status === 'online') : [];
+      const online = (Array.isArray(macs) ? macs.filter((m: any) => m.status === 'online') : [])
+        .sort((a: any, b: any) => String(b.agent_version || '').localeCompare(String(a.agent_version || '')));
       setMachines(online);
       if (!proxyId && online.length > 0) setProxyId(online[0].id);
     } finally {
@@ -121,10 +122,10 @@ export default function NetworkPage() {
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok && d.ok) {
-        flash(true, `Dispositivo "${body.name}" adicionado! Coletando status e SNMP...`);
+        flash(true, d.probed ? `Dispositivo "${body.name}" adicionado e consultado com sucesso!` : `Dispositivo "${body.name}" adicionado!`);
         setShowAdd(false);
         setName(''); setIpAddress('');
-        setTimeout(() => loadAll(), 2000);
+        await loadAll();
       } else {
         flash(false, d.error || 'Erro ao adicionar dispositivo');
       }

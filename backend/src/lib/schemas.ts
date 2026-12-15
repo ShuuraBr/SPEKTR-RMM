@@ -342,3 +342,30 @@ export const NetworkDeviceCreateSchema = z.object({
   check_port: z.coerce.number().int().min(1).max(65535).optional(),
   proxy_machine_id: optStr,
 });
+
+export const TicketAgentCreateSchema = z.object({
+  machine_id: z.string().trim().min(1).max(120),
+  hostname: optStr,
+  requester_name: z.string().trim().min(1).max(120),
+  subject: z.string().trim().min(2).max(180),
+  description: z.string().trim().max(4000).optional().default(''),
+  priority: z.enum(['low', 'normal', 'high', 'critical']).optional().default('normal'),
+  screenshot_b64: z.string().max(1_600_000).optional().default(''),
+  telemetry: z.record(z.string(), z.any()).optional(),
+});
+
+export const TicketCreateSchema = z.object({
+  machine_id: optStr,
+  hostname: optStr,
+  requester_name: z.string().trim().min(1).max(120),
+  subject: z.string().trim().min(2).max(180),
+  description: z.string().trim().max(4000).optional().default(''),
+  priority: z.enum(['low', 'normal', 'high', 'critical']).optional().default('normal'),
+});
+
+export const TicketUpdateSchema = z.object({
+  status: z.enum(['open', 'in_progress', 'resolved', 'closed']).optional(),
+  priority: z.enum(['low', 'normal', 'high', 'critical']).optional(),
+  assigned_to: z.string().trim().max(120).nullable().optional(),
+  resolution_notes: z.string().trim().max(4000).nullable().optional(),
+});

@@ -833,6 +833,51 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     }
   });
 
+  app.post('/api/machines/:id/processes/kill-batch', { preHandler: requireAuth }, async (req: any, reply) => {
+    const { id } = req.params;
+    if (!await assertMachineOwnership(id, req.user, reply)) return;
+    const rawPids = Array.isArray(req.body?.pids) ? req.body.pids : [];
+    const pids: number[] = Array.from(new Set<number>(rawPids.map((n: any) => Number(n)).filter((n: number) => Number.isInteger(n) && n > 0))).slice(0, 100);
+    const groupName = String(req.body?.name ?? '').slice(0, 120);
+    if (pids.length === 0) {
+      return reply.status(400).send({ error: 'Lista de PIDs vazia' });
+    }
+    const settled = await Promise.allSettled(
+      pids.map((pid) => agentRequest(id, 'kill_process', { pid }, 10000))
+    );
+    let killed = 0;
+    let protectedCount = 0;
+    let failed = 0;
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && s.value?.success) {
+        killed++;
+      } else if (s.status === 'fulfilled' && s.value?.reason === 'protected') {
+        protectedCount++;
+      } else if (s.status === 'fulfilled' && s.value?.reason === 'not_found') {
+        // Processo filho já terminou junto com o processo pai — conta como encerrado
+        killed++;
+      } else {
+        failed++;
+      }
+    }
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'kill_process_group',
+      resource: id,
+      details: { name: groupName, pids, killed, protected_count: protectedCount, failed },
+      ip: req.ip,
+    }).catch(() => {});
+    return reply.send({
+      success: killed > 0 && protectedCount === 0,
+      killed,
+      total: pids.length,
+      protected_count: protectedCount,
+      failed,
+      reason: protectedCount > 0 ? 'protected' : killed === 0 ? 'failed' : undefined,
+    });
+  });
+
   // ══════════════════════════════════════════════════════════════
   // MECANISMO DE RESILIÊNCIA
   // ══════════════════════════════════════════════════════════════

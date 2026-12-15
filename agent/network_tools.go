@@ -212,76 +212,76 @@ func readBERLen(b []byte, off int) (length int, next int, ok bool) {
 	return l, off + 1 + numBytes, true
 }
 
-// parseSNMPFirstValue extrai o primeiro valor (string ou int) de um pacote SNMP GetResponse.
-func parseSNMPFirstValue(pkt []byte) (strVal string, intVal int64, isInt bool, ok bool) {
+func parseSNMPFirstValueRaw(pkt []byte) (rawVal []byte, intVal int64, isInt bool, ok bool) {
 	// Percorre a árvore ASN.1 até o primeiro VarBind (0x30 dentro de 0xA2 -> 0x30 -> 0x30 -> [OID, Value])
 	if len(pkt) < 10 || pkt[0] != 0x30 {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	_, off, good := readBERLen(pkt, 1)
 	if !good {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	// Pula version (0x02) e community (0x04)
 	for skip := 0; skip < 2; skip++ {
 		if off >= len(pkt) {
-			return "", 0, false, false
+			return nil, 0, false, false
 		}
 		l, next, g := readBERLen(pkt, off+1)
 		if !g || next+l > len(pkt) {
-			return "", 0, false, false
+			return nil, 0, false, false
 		}
 		off = next + l
 	}
 	// GetResponse-PDU (0xA2)
 	if off >= len(pkt) || pkt[off] != 0xA2 {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	_, off, good = readBERLen(pkt, off+1)
 	if !good {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	// Pula request-id, error-status, error-index
 	for skip := 0; skip < 3; skip++ {
 		if off >= len(pkt) {
-			return "", 0, false, false
+			return nil, 0, false, false
 		}
 		l, next, g := readBERLen(pkt, off+1)
 		if !g || next+l > len(pkt) {
-			return "", 0, false, false
+			return nil, 0, false, false
 		}
 		if skip == 1 && l > 0 && pkt[next] != 0 {
-			return "", 0, false, false // SNMP error-status != 0
+			return nil, 0, false, false // SNMP error-status != 0
 		}
 		off = next + l
 	}
 	// VarBindList (0x30) -> primeiro VarBind (0x30) -> pula OID (0x06) -> lê Value
 	for step := 0; step < 2; step++ {
 		if off >= len(pkt) || pkt[off] != 0x30 {
-			return "", 0, false, false
+			return nil, 0, false, false
 		}
 		_, off, good = readBERLen(pkt, off+1)
 		if !good {
-			return "", 0, false, false
+			return nil, 0, false, false
 		}
 	}
 	if off >= len(pkt) || pkt[off] != 0x06 {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	oidLen, next, g := readBERLen(pkt, off+1)
 	if !g || next+oidLen >= len(pkt) {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	valOff := next + oidLen
 	tag := pkt[valOff]
 	vLen, vStart, g2 := readBERLen(pkt, valOff+1)
 	if !g2 || vStart+vLen > len(pkt) {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
-	vBytes := pkt[vStart : vStart+vLen]
+	vBytes := make([]byte, vLen)
+	copy(vBytes, pkt[vStart:vStart+vLen])
 	switch tag {
-	case 0x04: // OCTET STRING
-		return strings.TrimSpace(string(vBytes)), 0, false, true
+	case 0x04: // OCTET STRING (mantém bytes brutos intactos para TLVs proprietários Brother)
+		return vBytes, 0, false, true
 	case 0x02, 0x41, 0x42, 0x43: // INTEGER, Counter32, Gauge32, TimeTicks
 		var n int64
 		if tag == 0x02 && len(vBytes) > 0 && vBytes[0]&0x80 != 0 {
@@ -290,35 +290,110 @@ func parseSNMPFirstValue(pkt []byte) (strVal string, intVal int64, isInt bool, o
 		for _, b := range vBytes {
 			n = (n << 8) | int64(b)
 		}
-		return strconv.FormatInt(n, 10), n, true, true
+		return []byte(strconv.FormatInt(n, 10)), n, true, true
 	default:
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 }
 
-func snmpGet(ip, community, oid string, timeout time.Duration) (string, int64, bool, bool) {
+// parseSNMPFirstValue extrai o primeiro valor (string ou int) de um pacote SNMP GetResponse.
+func parseSNMPFirstValue(pkt []byte) (strVal string, intVal int64, isInt bool, ok bool) {
+	raw, iv, isI, good := parseSNMPFirstValueRaw(pkt)
+	if !good {
+		return "", 0, false, false
+	}
+	if isI {
+		return strconv.FormatInt(iv, 10), iv, true, true
+	}
+	return strings.TrimSpace(string(raw)), 0, false, true
+}
+
+func snmpGetRaw(ip, community, oid string, timeout time.Duration) ([]byte, int64, bool, bool) {
 	if community == "" {
 		community = "public"
 	}
 	req, err := buildSNMPGetRequest(community, oid, int32(time.Now().UnixNano()&0x7FFFFFFF))
 	if err != nil {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	conn, err := net.DialTimeout("udp4", net.JoinHostPort(ip, "161"), timeout)
 	if err != nil {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(timeout))
 	if _, err := conn.Write(req); err != nil {
-		return "", 0, false, false
+		return nil, 0, false, false
 	}
 	resp := make([]byte, 2048)
 	n, err := conn.Read(resp)
 	if err != nil || n == 0 {
+		return nil, 0, false, false
+	}
+	return parseSNMPFirstValueRaw(resp[:n])
+}
+
+func snmpGet(ip, community, oid string, timeout time.Duration) (string, int64, bool, bool) {
+	raw, iv, isI, ok := snmpGetRaw(ip, community, oid, timeout)
+	if !ok {
 		return "", 0, false, false
 	}
-	return parseSNMPFirstValue(resp[:n])
+	if isI {
+		return strconv.FormatInt(iv, 10), iv, true, true
+	}
+	return strings.TrimSpace(string(raw)), 0, false, true
+}
+
+// parseBrotherMaintenanceTLV decodifica brInfoMaintenance (1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.8.0)
+// Formato Brother: [tag(1)][type(1)][len(1)][value(len)] ... terminador 0xFF.
+// Tags: 0x6f=Toner Preto (x100), 0x70=Cyan (x100), 0x71=Magenta (x100), 0x72=Yellow (x100), 0x81=Toner Preto (%).
+func parseBrotherMaintenanceTLV(raw []byte) map[byte]uint32 {
+	out := map[byte]uint32{}
+	i := 0
+	for i < len(raw) {
+		tag := raw[i]
+		if tag == 0xFF {
+			break
+		}
+		if i+3 > len(raw) {
+			break
+		}
+		l := int(raw[i+2])
+		if i+3+l > len(raw) {
+			break
+		}
+		var val uint32
+		for j := 0; j < l && j < 4; j++ {
+			val = (val << 8) | uint32(raw[i+3+j])
+		}
+		out[tag] = val
+		i += 3 + l
+	}
+	return out
+}
+
+// parseBrotherModel extrai "Brother DCP-L5652DN" da string IEEE-1284 (OID 1.3.6.1.4.1.2435.2.3.9.1.1.7.0).
+func parseBrotherModel(ieee string) string {
+	var mfg, mdl string
+	for _, part := range strings.Split(ieee, ";") {
+		kv := strings.SplitN(strings.TrimSpace(part), ":", 2)
+		if len(kv) != 2 {
+			continue
+		}
+		switch strings.ToUpper(strings.TrimSpace(kv[0])) {
+		case "MFG":
+			mfg = strings.TrimSpace(kv[1])
+		case "MDL":
+			mdl = strings.TrimSpace(kv[1])
+		}
+	}
+	if mdl != "" {
+		if mfg != "" && !strings.HasPrefix(strings.ToLower(mdl), strings.ToLower(mfg)) {
+			return mfg + " " + mdl
+		}
+		return mdl
+	}
+	return ""
 }
 
 // ── 3. Probe de Dispositivos de Rede & Impressoras (TCP + SNMP RFC 3805) ────
@@ -421,6 +496,46 @@ func probeSingleNetworkDevice(t NetworkProbeTarget) NetworkProbeResult {
 				Max:   maxCap,
 			})
 		}
+		// Enriquecimento nativo Brother (modelo exato IEEE-1284 + % exato de toner via brInfoMaintenance TLV)
+		if strings.Contains(strings.ToLower(res.SysDescr), "brother") {
+			if ieee, _, _, okM := snmpGet(t.IP, comm, "1.3.6.1.4.1.2435.2.3.9.1.1.7.0", 700*time.Millisecond); okM {
+				if mdl := parseBrotherModel(ieee); mdl != "" {
+					res.SysDescr = mdl + " · " + res.SysDescr
+				}
+			}
+			if rawMaint, _, _, okB := snmpGetRaw(t.IP, comm, "1.3.6.1.4.1.2435.2.3.9.4.2.1.5.5.8.0", 700*time.Millisecond); okB && len(rawMaint) > 4 {
+				tlv := parseBrotherMaintenanceTLV(rawMaint)
+				for i := range res.Toners {
+					if res.Toners[i].Pct >= 0 {
+						continue
+					}
+					lowN := strings.ToLower(res.Toners[i].Name)
+					pctVal := -1
+					if strings.Contains(lowN, "cyan") || strings.Contains(lowN, "ciano") {
+						if v, ok := tlv[0x70]; ok && v <= 10000 {
+							pctVal = int(v / 100)
+						}
+					} else if strings.Contains(lowN, "magenta") {
+						if v, ok := tlv[0x71]; ok && v <= 10000 {
+							pctVal = int(v / 100)
+						}
+					} else if strings.Contains(lowN, "yellow") || strings.Contains(lowN, "amarel") {
+						if v, ok := tlv[0x72]; ok && v <= 10000 {
+							pctVal = int(v / 100)
+						}
+					} else if strings.Contains(lowN, "toner") || strings.Contains(lowN, "black") || strings.Contains(lowN, "preto") {
+						if v, ok := tlv[0x6f]; ok && v <= 10000 {
+							pctVal = int(v / 100)
+						} else if v, ok := tlv[0x81]; ok && v <= 100 {
+							pctVal = int(v)
+						}
+					}
+					if pctVal >= 0 && pctVal <= 100 {
+						res.Toners[i].Pct = pctVal
+					}
+				}
+			}
+		}
 	}
 	return res
 }
@@ -442,31 +557,99 @@ func probeNetworkDevicesBatch(targets []NetworkProbeTarget) []NetworkProbeResult
 	return results
 }
 
-// discoverLANDevices escaneia a sub-rede /24 local em paralelo (~2s) para localizar impressoras, switches e roteadores.
-func discoverLANDevices() map[string]interface{} {
-	var subnetPrefix string
+// detectPrimaryLANIPNet identifica a sub-rede CIDR REAL da interface física de rota padrão
+// (ex: 192.168.2.0/23 cobrindo 192.168.2.1..192.168.3.254), ignorando placas virtuais.
+func detectPrimaryLANIPNet() *net.IPNet {
+	var routeIP net.IP
+	if conn, err := net.DialTimeout("udp4", "8.8.8.8:80", 400*time.Millisecond); err == nil {
+		if la, ok := conn.LocalAddr().(*net.UDPAddr); ok && la.IP != nil {
+			routeIP = la.IP.To4()
+		}
+		_ = conn.Close()
+	}
+
 	ifaces, _ := net.Interfaces()
+	var fallback *net.IPNet
 	for _, iface := range ifaces {
 		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
 			continue
 		}
+		lowName := strings.ToLower(iface.Name)
+		isVirt := strings.Contains(lowName, "vethernet") || strings.Contains(lowName, "wsl") ||
+			strings.Contains(lowName, "docker") || strings.Contains(lowName, "virtualbox") ||
+			strings.Contains(lowName, "vmware") || strings.Contains(lowName, "hyper-v") ||
+			strings.Contains(lowName, "tailscale") || strings.Contains(lowName, "zerotier")
 		addrs, _ := iface.Addrs()
 		for _, a := range addrs {
 			if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.To4() != nil {
 				ip4 := ipnet.IP.To4()
-				if ip4[0] == 169 && ip4[1] == 254 {
-					continue // ignora APIPA
+				if (ip4[0] == 169 && ip4[1] == 254) || ip4[0] == 127 {
+					continue
 				}
-				subnetPrefix = fmt.Sprintf("%d.%d.%d", ip4[0], ip4[1], ip4[2])
-				break
+				if routeIP != nil && ip4.Equal(routeIP) {
+					return &net.IPNet{IP: ip4.Mask(ipnet.Mask), Mask: ipnet.Mask}
+				}
+				if !isVirt && fallback == nil {
+					fallback = &net.IPNet{IP: ip4.Mask(ipnet.Mask), Mask: ipnet.Mask}
+				}
 			}
 		}
-		if subnetPrefix != "" {
-			break
+	}
+	if fallback != nil {
+		return fallback
+	}
+	if routeIP != nil {
+		mask := net.CIDRMask(24, 32)
+		return &net.IPNet{IP: routeIP.Mask(mask), Mask: mask}
+	}
+	return nil
+}
+
+// enumerateCIDRHosts gera todos os IPs de host de um IPNet (clampado a /22 = máx 1022 IPs para performance).
+func enumerateCIDRHosts(ipnet *net.IPNet) ([]string, string) {
+	ones, bits := ipnet.Mask.Size()
+	if bits != 32 {
+		return nil, ""
+	}
+	if ones < 22 {
+		ones = 22
+		ipnet = &net.IPNet{IP: ipnet.IP.Mask(net.CIDRMask(22, 32)), Mask: net.CIDRMask(22, 32)}
+	}
+	base := binary.BigEndian.Uint32(ipnet.IP.To4())
+	hostCount := uint32(1) << uint(32-ones)
+	if hostCount <= 2 {
+		return nil, ipnet.String()
+	}
+	hosts := make([]string, 0, hostCount-2)
+	for offset := uint32(1); offset < hostCount-1; offset++ {
+		v := base + offset
+		hosts = append(hosts, fmt.Sprintf("%d.%d.%d.%d", byte(v>>24), byte(v>>16), byte(v>>8), byte(v)))
+	}
+	return hosts, ipnet.String()
+}
+
+// discoverLANDevices escaneia a sub-rede CIDR real (ex: /24 ou /23 inteiro) em paralelo (~3s)
+// para localizar impressoras, switches, roteadores e firewalls.
+func discoverLANDevices(customSubnet string) map[string]interface{} {
+	var targetNet *net.IPNet
+	customSubnet = strings.TrimSpace(customSubnet)
+	if customSubnet != "" {
+		if !strings.Contains(customSubnet, "/") {
+			customSubnet += "/24"
+		}
+		if _, parsed, err := net.ParseCIDR(customSubnet); err == nil {
+			targetNet = parsed
 		}
 	}
-	if subnetPrefix == "" {
+	if targetNet == nil {
+		targetNet = detectPrimaryLANIPNet()
+	}
+	if targetNet == nil {
 		return map[string]interface{}{"ok": false, "error": "nenhuma sub-rede IPv4 ativa encontrada"}
+	}
+	hosts, subnetLabel := enumerateCIDRHosts(targetNet)
+	if len(hosts) == 0 {
+		return map[string]interface{}{"ok": false, "error": "faixa CIDR vazia"}
 	}
 
 	type discovered struct {
@@ -480,17 +663,16 @@ func discoverLANDevices() map[string]interface{} {
 	var mu sync.Mutex
 	var found []discovered
 	var wg sync.WaitGroup
-	sem := make(chan struct{}, 40)
+	sem := make(chan struct{}, 128)
 
-	for host := 1; host <= 254; host++ {
-		ip := fmt.Sprintf("%s.%d", subnetPrefix, host)
+	for _, ip := range hosts {
 		wg.Add(1)
 		sem <- struct{}{}
 		go func(targetIP string) {
 			defer wg.Done()
 			defer func() { <-sem }()
 
-			// Verifica porta de impressora (9100), HTTP (80), HTTPS (443) ou SSH (22) com timeout curto (220ms)
+			// Verifica porta de impressora (9100), HTTP (80), HTTPS (443) ou SSH (22) com timeout rápido (160ms)
 			checkPorts := []struct {
 				port int
 				kind string
@@ -502,7 +684,7 @@ func discoverLANDevices() map[string]interface{} {
 			}
 			for _, cp := range checkPorts {
 				start := time.Now()
-				conn, err := net.DialTimeout("tcp", net.JoinHostPort(targetIP, strconv.Itoa(cp.port)), 220*time.Millisecond)
+				conn, err := net.DialTimeout("tcp", net.JoinHostPort(targetIP, strconv.Itoa(cp.port)), 160*time.Millisecond)
 				if err == nil {
 					_ = conn.Close()
 					lat := int(time.Since(start).Milliseconds())
@@ -556,7 +738,7 @@ func discoverLANDevices() map[string]interface{} {
 	})
 	return map[string]interface{}{
 		"ok":      true,
-		"subnet":  subnetPrefix + ".0/24",
+		"subnet":  subnetLabel,
 		"devices": found,
 	}
 }

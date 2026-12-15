@@ -8,7 +8,7 @@ import {
   Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code,
   BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText,
   Menu, X, Sun, Moon, ChevronLeft, ChevronRight, RefreshCw,
-  HeartPulse, Sliders, Layers, Printer
+  HeartPulse, Sliders, Layers, Printer, LifeBuoy
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import UpgradeModal from './UpgradeModal';
@@ -31,6 +31,7 @@ const links = [
   { href: '/processes',  labelKey: 'nav.processes',  defaultLabel: 'Processos',     icon: Sliders,     feature: 'processes'  },
   { href: '/backstage',  labelKey: 'nav.backstage',  defaultLabel: 'Backstage',     icon: Layers,      feature: 'processes'  },
   { href: '/network',    labelKey: 'nav.network',    defaultLabel: 'Rede & Impr.',  icon: Printer,     feature: 'machines'   },
+  { href: '/tickets',    labelKey: 'nav.tickets',    defaultLabel: 'Chamados TI',   icon: LifeBuoy,    feature: 'machines'   },
   { href: '/resilience', labelKey: 'nav.resilience', defaultLabel: 'Resiliência',   icon: HeartPulse,  feature: 'resilience' },
   { href: '/rdp',        labelKey: 'nav.rdp',        defaultLabel: 'Acesso Remoto', icon: MonitorPlay, feature: 'rdp'        },
   { href: '/settings',  labelKey: 'nav.settings',   defaultLabel: 'Configurações', icon: Settings,    feature: 'machines'   },

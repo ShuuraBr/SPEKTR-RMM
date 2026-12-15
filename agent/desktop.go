@@ -309,6 +309,49 @@ func getTargetUserSession() uintptr {
 	return 1
 }
 
+func xmlEscape(s string) string {
+	r := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
+	return r.Replace(s)
+}
+
+// getElevatedSessionToken duplica o token SYSTEM do próprio serviço e redireciona seu TokenSessionId
+// para a sessão interativa do usuário (Session 1+). Isso garante privilégio elevado (UIPI bypass legítimo)
+// para capturar e clicar em janelas Administrativas e prompts UAC (padrão AnyDesk/TeamViewer).
+func getElevatedSessionToken(targetSession uintptr) (syscall.Handle, error) {
+	var selfTok windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ALL_ACCESS, &selfTok); err != nil {
+		return 0, fmt.Errorf("OpenProcessToken(self): %w", err)
+	}
+	defer selfTok.Close()
+
+	var primary uintptr
+	const (
+		SecurityImpersonation = 2
+		TokenPrimary          = 1
+	)
+	r, _, e := procDuplicateTokenEx.Call(
+		uintptr(selfTok), TOKEN_ALL_ACCESS, 0,
+		SecurityImpersonation, TokenPrimary,
+		uintptr(unsafe.Pointer(&primary)),
+	)
+	if r == 0 || primary == 0 {
+		return 0, fmt.Errorf("DuplicateTokenEx(self): %v", e)
+	}
+
+	sid := uint32(targetSession)
+	if err := windows.SetTokenInformation(
+		windows.Token(primary),
+		windows.TokenSessionId,
+		(*byte)(unsafe.Pointer(&sid)),
+		uint32(unsafe.Sizeof(sid)),
+	); err != nil {
+		syscall.CloseHandle(syscall.Handle(primary))
+		return 0, fmt.Errorf("SetTokenInformation(Session %d): %w", sid, err)
+	}
+	log.Printf("[RDP] Token SYSTEM elevado pronto para sessão %d (suporte UAC/Admin ativo)", targetSession)
+	return syscall.Handle(primary), nil
+}
+
 func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode string, operatorName string) (*captureHelperState, error) {
 	// TCP listener on localhost — crosses session boundaries without named pipe security issues
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -322,8 +365,14 @@ func startCaptureHelper(a *Agent, rdpSID string, monitorIdx int, scale int, mode
 	targetSession := getTargetUserSession()
 	log.Printf("[RDP] Sessão interativa alvo identificada: %d", targetSession)
 
-	// Obter token do usuário via enumeração de processos (evita WTSQueryUserToken)
-	dupToken, tokenErr := getSessionToken(targetSession)
+	// 1. Preferir token SYSTEM redirecionado para Session 1 (habilita controle de janelas UAC/Admin)
+	// 2. Fallback: token do processo do usuário na sessão (quando agente roda em modo usuário sem LocalSystem)
+	// 3. Fallback final: WTSQueryUserToken
+	dupToken, tokenErr := getElevatedSessionToken(targetSession)
+	if tokenErr != nil {
+		log.Printf("[RDP] Token elevado indisponível (%v), usando getSessionToken", tokenErr)
+		dupToken, tokenErr = getSessionToken(targetSession)
+	}
 	if tokenErr != nil {
 		// Fallback: WTSQueryUserToken com nome correto
 		log.Printf("[RDP] getSessionToken falhou (%v), tentando WTSQueryUserToken", tokenErr)
@@ -674,7 +723,25 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	// 3. Encerrar a sessão com botão destacado
 	// 4. Sincronização automática: encerra e fecha quando o operador desconectar
 	endSigFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_end_rdp_%d.sig", port))
+	chatInFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_chat_in_%d.jsonl", port))
+	chatOutFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_chat_out_%d.jsonl", port))
 	os.Remove(endSigFile)
+	os.Remove(chatInFile)
+	os.Remove(chatOutFile)
+
+	// Nome amigável do colaborador logado na sessão (evita "HOSTNAME$" quando helper roda elevado como SYSTEM)
+	localCollabName := strings.TrimSpace(wtsUserNameForSession(getTargetUserSession()))
+	if localCollabName == "" || strings.HasSuffix(localCollabName, "$") {
+		envUser := strings.TrimSpace(os.Getenv("USERNAME"))
+		if envUser != "" && !strings.HasSuffix(envUser, "$") {
+			localCollabName = envUser
+		} else {
+			localCollabName = "Colaborador"
+		}
+	}
+	if idx := strings.LastIndex(localCollabName, `\`); idx >= 0 && idx+1 < len(localCollabName) {
+		localCollabName = localCollabName[idx+1:]
+	}
 
 	var bannerCmd *exec.Cmd
 	cleanupUI := func() {
@@ -688,121 +755,320 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 		// Garantir desbloqueio de teclado/mouse local ao encerrar a sessão
 		_, _, _ = procBlockInput.Call(0)
 		_ = os.Remove(endSigFile)
+		_ = os.Remove(chatInFile)
+		_ = os.Remove(chatOutFile)
 	}
 	defer cleanupUI()
 
 	// Em conformidade estrita com a LGPD (Art. 6º, VI - Transparência) e diretrizes trabalhistas do TST,
-	// toda sessão remota em desktop interativo exibe banner ostensivo com controle de encerramento local
+	// toda sessão remota exibe:
+	// 1. Banner flutuante com NOME DO OPERADOR, botão Minimizar/Expandir (nunca cortado!), botão Chat e botão Encerrar.
+	// 2. Janela de Chat persistente com histórico completo (não fecha ao apertar Enter!) sincronizada via JSONL.
+	displayOp := strings.TrimSpace(operatorName)
+	if displayOp == "" {
+		displayOp = "Suporte TI"
+	}
+	safeOpXML := xmlEscape(truncateRunes(displayOp, 28))
+	safeLocalNamePS := psSingleQuoteEscape(localCollabName)
+	safeEndSigPS := psSingleQuoteEscape(endSigFile)
+	safeChatInPS := psSingleQuoteEscape(chatInFile)
+	safeChatOutPS := psSingleQuoteEscape(chatOutFile)
 	bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
+$ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+# ── 1. Banner Flutuante da Sessão Remota ──
 [xml]$x = @"
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-  Title="Spektr RMM" Height="46" Width="440"
+  Title="Spektr RMM" Height="48" SizeToContent="Width" MinWidth="185"
   WindowStyle="None" AllowsTransparency="True" Background="Transparent"
-  Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="32" Top="20">
-  <Border Name="MainBorder" Background="#0A0F1D" BorderBrush="#1E293B" BorderThickness="1.2" CornerRadius="23" Padding="10,0" Height="42">
+  Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="32" Top="16">
+  <Border Name="MainBorder" Background="#000928" BorderBrush="#00965E" BorderThickness="1.5" CornerRadius="23" Padding="10,0" Height="44">
     <Border.Effect>
-      <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Opacity="0.65"/>
+      <DropShadowEffect Color="#000000" BlurRadius="18" ShadowDepth="3" Opacity="0.7"/>
     </Border.Effect>
-    <Grid VerticalAlignment="Center">
-      <Grid.ColumnDefinitions>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="*"/>
-        <ColumnDefinition Width="Auto"/>
-        <ColumnDefinition Width="Auto"/>
-      </Grid.ColumnDefinitions>
-
-      <!-- Drag Handle -->
-      <Border Name="GripHandle" Grid.Column="0" Cursor="SizeAll" Background="Transparent" Padding="4,4" Margin="0,0,6,0">
+    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+      <Border Name="GripHandle" Cursor="SizeAll" Background="Transparent" Padding="4,4" Margin="0,0,4,0">
         <TextBlock Text="⠿" FontSize="14" Foreground="#64748B" VerticalAlignment="Center"/>
       </Border>
-
-      <!-- Logo & Brand -->
-      <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
-        <TextBlock Text="⚡" FontSize="13" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,5,0"/>
-        <TextBlock Text="Spektr RMM" FontSize="12" FontWeight="SemiBold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
+      <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+        <TextBlock Text="⚡" FontSize="13" Foreground="#F59E0B" VerticalAlignment="Center" Margin="0,0,4,0"/>
+        <TextBlock Text="Spektr RMM" FontSize="12" FontWeight="Bold" Foreground="#F8FAFC" VerticalAlignment="Center"/>
       </StackPanel>
-
-      <!-- Status Pill -->
-      <StackPanel Name="StatusPanel" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="6,0">
-        <Ellipse Width="6" Height="6" Fill="#10B981" Margin="0,0,6,0" VerticalAlignment="Center"/>
-        <TextBlock Text="Sessão Ativa" FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
+      <StackPanel Name="StatusPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,12,0">
+        <Ellipse Width="7" Height="7" Fill="#00965E" Margin="0,0,6,0" VerticalAlignment="Center"/>
+        <TextBlock Text="Conectado por: " FontSize="11" Foreground="#94A3B8" VerticalAlignment="Center"/>
+        <TextBlock Text="%s" FontSize="11.5" FontWeight="Bold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
       </StackPanel>
-
-      <!-- Minimize / Toggle Button -->
-      <Button Name="BtnMin" Grid.Column="3" Content=" − "
-        Background="#1E293B" Foreground="#94A3B8" BorderThickness="0"
-        Height="24" Width="26" Margin="0,0,8,0" FontSize="12" FontWeight="Bold" Cursor="Hand" ToolTip="Minimizar / Expandir barra">
+      <Button Name="BtnChat" Content=" 💬 Chat "
+        Background="#0E2E9B" Foreground="#FFFFFF" BorderThickness="0"
+        Height="26" Padding="10,0" Margin="0,0,6,0" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="Abrir / Mostrar Chat com o TI">
         <Button.Resources>
-          <Style TargetType="Border">
-            <Setter Property="CornerRadius" Value="12"/>
-          </Style>
+          <Style TargetType="Border"><Setter Property="CornerRadius" Value="13"/></Style>
         </Button.Resources>
       </Button>
-
-      <!-- End Button -->
-      <Button Name="BtnEnd" Grid.Column="4" Content=" Encerrar "
+      <Button Name="BtnMin" Content=" − "
+        Background="#1E293B" Foreground="#E2E8F0" BorderThickness="0"
+        Height="26" MinWidth="28" Padding="6,0" Margin="0,0,6,0" FontSize="13" FontWeight="Bold" Cursor="Hand" ToolTip="Minimizar barra">
+        <Button.Resources>
+          <Style TargetType="Border"><Setter Property="CornerRadius" Value="13"/></Style>
+        </Button.Resources>
+      </Button>
+      <Button Name="BtnEnd" Content=" Encerrar "
         Background="#DC2626" Foreground="#FFFFFF" BorderThickness="0"
         Height="26" Padding="12,0" FontWeight="SemiBold" FontSize="11" Cursor="Hand" ToolTip="Encerrar conexão remota">
         <Button.Resources>
-          <Style TargetType="Border">
-            <Setter Property="CornerRadius" Value="13"/>
-          </Style>
+          <Style TargetType="Border"><Setter Property="CornerRadius" Value="13"/></Style>
         </Button.Resources>
       </Button>
-    </Grid>
+    </StackPanel>
   </Border>
 </Window>
 "@
 $r = New-Object System.Xml.XmlNodeReader $x
 $w = [System.Windows.Markup.XamlReader]::Load($r)
 $statusPanel = $w.FindName('StatusPanel')
-$btnEnd = $w.FindName('BtnEnd')
-$btnMin = $w.FindName('BtnMin')
-$isMin = $false
+$btnChat = $w.FindName('BtnChat')
+$btnEnd  = $w.FindName('BtnEnd')
+$btnMin  = $w.FindName('BtnMin')
+$script:isMin = $false
 
-$btnMin.Add_Click({
+function Toggle-Banner {
   $script:isMin = -not $script:isMin
   if ($script:isMin) {
     $statusPanel.Visibility = [System.Windows.Visibility]::Collapsed
     $btnEnd.Visibility = [System.Windows.Visibility]::Collapsed
-    $btnMin.Content = ' ⤢ '
-    $w.Width = 145
+    $btnMin.Content = ' + Expandir '
+    $btnMin.Background = [System.Windows.Media.BrushConverter]::new().ConvertFrom('#0E2E9B')
+    $btnMin.Foreground = [System.Windows.Media.Brushes]::White
+    $btnMin.ToolTip = 'Expandir barra Spektr RMM'
   } else {
     $statusPanel.Visibility = [System.Windows.Visibility]::Visible
     $btnEnd.Visibility = [System.Windows.Visibility]::Visible
     $btnMin.Content = ' − '
-    $w.Width = 440
+    $btnMin.Background = [System.Windows.Media.BrushConverter]::new().ConvertFrom('#1E293B')
+    $btnMin.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFrom('#E2E8F0')
+    $btnMin.ToolTip = 'Minimizar barra'
+  }
+}
+
+$btnMin.Add_Click({ Toggle-Banner })
+$w.Add_MouseDoubleClick({ Toggle-Banner })
+$w.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $w.DragMove() } })
+
+# ── 2. Janela de Chat Persistente com Histórico (NUNCA fecha no Enter!) ──
+$wa = [System.Windows.SystemParameters]::WorkArea
+$chatLeft = [Math]::Max(20, $wa.Right - 365)
+$chatTop  = [Math]::Max(70, $wa.Bottom - 430)
+
+[xml]$cx = @"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+  Title="Chat Spektr RMM" Width="345" Height="400"
+  WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+  Topmost="True" ShowInTaskbar="False" WindowStartupLocation="Manual" Left="$chatLeft" Top="$chatTop">
+  <Border Background="#000928" BorderBrush="#0E2E9B" BorderThickness="1.5" CornerRadius="16">
+    <Border.Effect>
+      <DropShadowEffect Color="#000000" BlurRadius="22" ShadowDepth="4" Opacity="0.75"/>
+    </Border.Effect>
+    <Grid>
+      <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Name="RowBody" Height="*"/>
+        <RowDefinition Name="RowInput" Height="Auto"/>
+      </Grid.RowDefinitions>
+
+      <Border Name="ChatHeader" Grid.Row="0" Background="#0E2E9B" CornerRadius="14,14,0,0" Padding="12,9" Cursor="SizeAll">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+            <Ellipse Width="7" Height="7" Fill="#00965E" Margin="0,0,7,0"/>
+            <TextBlock Text="Chat TI · %s" FontSize="12" FontWeight="Bold" Foreground="#FFFFFF" TextTrimming="CharacterEllipsis"/>
+          </StackPanel>
+          <Button Name="BtnChatMin" Grid.Column="1" Content=" − " Width="26" Height="22"
+            Background="#1E3A8A" Foreground="#FFFFFF" BorderThickness="0" FontWeight="Bold" Cursor="Hand" ToolTip="Minimizar / Expandir Chat">
+            <Button.Resources>
+              <Style TargetType="Border"><Setter Property="CornerRadius" Value="8"/></Style>
+            </Button.Resources>
+          </Button>
+        </Grid>
+      </Border>
+
+      <ScrollViewer Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="10,8" Background="#050C24">
+        <StackPanel Name="ChatMessages"/>
+      </ScrollViewer>
+
+      <Border Name="ChatInputBar" Grid.Row="2" Background="#07102E" CornerRadius="0,0,14,14" Padding="8" BorderBrush="#1E293B" BorderThickness="0,1,0,0">
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <TextBox Name="TxtChatInput" Grid.Column="0" Height="32" Padding="8,6" FontSize="12"
+            Background="#0F172A" Foreground="#FFFFFF" CaretBrush="#FFFFFF" BorderBrush="#334155" BorderThickness="1"/>
+          <Button Name="BtnChatSend" Grid.Column="1" Content="Enviar" Margin="6,0,0,0" Padding="12,0" Height="32"
+            Background="#00965E" Foreground="#FFFFFF" FontWeight="Bold" FontSize="11.5" BorderThickness="0" Cursor="Hand">
+            <Button.Resources>
+              <Style TargetType="Border"><Setter Property="CornerRadius" Value="8"/></Style>
+            </Button.Resources>
+          </Button>
+        </Grid>
+      </Border>
+    </Grid>
+  </Border>
+</Window>
+"@
+$cr = New-Object System.Xml.XmlNodeReader $cx
+$cw = [System.Windows.Markup.XamlReader]::Load($cr)
+$chatHeader  = $cw.FindName('ChatHeader')
+$chatScroll  = $cw.FindName('ChatScroll')
+$chatPanel   = $cw.FindName('ChatMessages')
+$chatInputBar = $cw.FindName('ChatInputBar')
+$txtInput    = $cw.FindName('TxtChatInput')
+$btnSend     = $cw.FindName('BtnChatSend')
+$btnChatMin  = $cw.FindName('BtnChatMin')
+$script:chatCollapsed = $false
+$script:chatShownOnce = $false
+$script:localName = '%s'
+$script:chatInPath = '%s'
+$script:chatOutPath = '%s'
+$script:chatInLineCount = 0
+
+$chatHeader.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $cw.DragMove() } })
+
+function Set-ChatCollapsed([bool]$collapsed) {
+  $script:chatCollapsed = $collapsed
+  if ($collapsed) {
+    $chatScroll.Visibility = [System.Windows.Visibility]::Collapsed
+    $chatInputBar.Visibility = [System.Windows.Visibility]::Collapsed
+    $cw.Height = 40
+    $btnChatMin.Content = ' + '
+  } else {
+    $chatScroll.Visibility = [System.Windows.Visibility]::Visible
+    $chatInputBar.Visibility = [System.Windows.Visibility]::Visible
+    $cw.Height = 400
+    $btnChatMin.Content = ' − '
+    $chatScroll.ScrollToEnd()
+  }
+}
+
+function Show-ChatWindow {
+  if (-not $script:chatShownOnce) {
+    $script:chatShownOnce = $true
+    $cw.Show()
+  } elseif ($cw.Visibility -ne [System.Windows.Visibility]::Visible) {
+    $cw.Show()
+  }
+  Set-ChatCollapsed $false
+  $cw.Activate() | Out-Null
+  $txtInput.Focus() | Out-Null
+}
+
+function Add-ChatBubble([string]$senderName, [string]$msgText, [bool]$isLocal) {
+  $bc = New-Object System.Windows.Media.BrushConverter
+  $wrap = New-Object System.Windows.Controls.StackPanel
+  $wrap.Margin = New-Object System.Windows.Thickness(0, 3, 0, 5)
+  $wrap.HorizontalAlignment = if ($isLocal) { [System.Windows.HorizontalAlignment]::Right } else { [System.Windows.HorizontalAlignment]::Left }
+
+  $meta = New-Object System.Windows.Controls.TextBlock
+  $meta.Text = "$senderName · $(Get-Date -Format 'HH:mm')"
+  $meta.FontSize = 9.5
+  $meta.Foreground = $bc.ConvertFrom('#94A3B8')
+  $meta.Margin = New-Object System.Windows.Thickness(4, 0, 4, 2)
+  $meta.HorizontalAlignment = $wrap.HorizontalAlignment
+  $wrap.Children.Add($meta) | Out-Null
+
+  $bubble = New-Object System.Windows.Controls.Border
+  $bubble.CornerRadius = New-Object System.Windows.CornerRadius(12)
+  $bubble.Padding = New-Object System.Windows.Thickness(10, 6, 10, 6)
+  $bubble.MaxWidth = 265
+  $bubble.Background = $bc.ConvertFrom($(if ($isLocal) { '#00965E' } else { '#0E2E9B' }))
+
+  $tb = New-Object System.Windows.Controls.TextBlock
+  $tb.Text = $msgText
+  $tb.Foreground = [System.Windows.Media.Brushes]::White
+  $tb.FontSize = 12
+  $tb.TextWrapping = [System.Windows.TextWrapping]::Wrap
+  $bubble.Child = $tb
+  $wrap.Children.Add($bubble) | Out-Null
+
+  $chatPanel.Children.Add($wrap) | Out-Null
+  $chatScroll.ScrollToEnd()
+}
+
+function Send-LocalChat {
+  $text = $txtInput.Text.Trim()
+  if ([string]::IsNullOrWhiteSpace($text)) { return }
+  $txtInput.Text = ''
+  Add-ChatBubble $script:localName $text $true
+  $obj = @{ sender = $script:localName; text = $text } | ConvertTo-Json -Compress
+  [System.IO.File]::AppendAllText($script:chatOutPath, ($obj + [Environment]::NewLine), [System.Text.Encoding]::UTF8)
+  $txtInput.Focus() | Out-Null
+}
+
+$btnChat.Add_Click({ Show-ChatWindow })
+$btnChatMin.Add_Click({ Set-ChatCollapsed (-not $script:chatCollapsed) })
+$btnSend.Add_Click({ Send-LocalChat })
+$txtInput.Add_KeyDown({
+  if ($_.Key -eq [System.Windows.Input.Key]::Return) {
+    $_.Handled = $true
+    Send-LocalChat
   }
 })
 
-$btnEnd.Add_Click({ Set-Content -Path '%s' -Value 'end'; $w.Close() })
-$w.Add_MouseLeftButtonDown({ if ($_.ButtonState -eq [System.Windows.Input.MouseButtonState]::Pressed) { $w.DragMove() } })
+$btnEnd.Add_Click({
+  Set-Content -Path '%s' -Value 'end'
+  try { $cw.Close() } catch {}
+  $w.Close()
+})
 
-# Monitorar processo pai: se o processo de captura do agente fechar/cair, fecha a barra WPF instantaneamente
+# Monitorar processo pai + novas mensagens do operador em tempo real (250ms)
 $parentPid = %d
 $timer = New-Object System.Windows.Threading.DispatcherTimer
-$timer.Interval = [TimeSpan]::FromMilliseconds(400)
+$timer.Interval = [TimeSpan]::FromMilliseconds(250)
 $timer.Add_Tick({
   $p = Get-Process -Id $parentPid -ErrorAction SilentlyContinue
   if (-not $p -or $p.HasExited) {
     $timer.Stop()
+    try { $cw.Close() } catch {}
     $w.Close()
     [System.Environment]::Exit(0)
+  }
+  if (Test-Path $script:chatInPath) {
+    try {
+      $lines = [System.IO.File]::ReadAllLines($script:chatInPath, [System.Text.Encoding]::UTF8)
+      if ($lines.Length -gt $script:chatInLineCount) {
+        for ($i = $script:chatInLineCount; $i -lt $lines.Length; $i++) {
+          $ln = $lines[$i].Trim()
+          if ($ln -eq '') { continue }
+          $m = $ln | ConvertFrom-Json
+          if ($m -and $m.text) {
+            $snd = if ($m.sender) { $m.sender } else { 'Suporte TI' }
+            Add-ChatBubble $snd $m.text $false
+            Show-ChatWindow
+          }
+        }
+        $script:chatInLineCount = $lines.Length
+      }
+    } catch {}
   }
 })
 $timer.Start()
 
 $w.ShowDialog() | Out-Null
-`, endSigFile, os.Getpid())
+try { $cw.Close() } catch {}
+`, safeOpXML, safeOpXML, safeLocalNamePS, safeChatInPS, safeChatOutPS, safeEndSigPS, os.Getpid())
 
 	bannerB64 := encodePowershellBase64(bannerScript)
-	bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", bannerB64)
+	bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-STA", "-EncodedCommand", bannerB64)
 	bannerCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	if err := bannerCmd.Start(); err == nil {
-		log.Println("[CAP] Floating desktop session banner iniciado com controle de encerramento")
+		log.Println("[CAP] Floating desktop session banner + persistent chat iniciados")
 	}
+
+	var chatInMu sync.Mutex
 
 	// Monitorar se o usuário clicou em Encerrar no banner
 	go func() {
@@ -850,6 +1116,38 @@ $w.ShowDialog() | Out-Null
 			os.Exit(0)
 		}
 	}
+
+	// Goroutine que encaminha respostas do colaborador (chat persistente WPF) para o operador em tempo real (0x0E)
+	go func() {
+		sentLines := 0
+		for {
+			time.Sleep(200 * time.Millisecond)
+			raw, err := os.ReadFile(chatOutFile)
+			if err != nil || len(raw) == 0 {
+				continue
+			}
+			lines := strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n")
+			for i := sentLines; i < len(lines); i++ {
+				ln := strings.TrimSpace(lines[i])
+				if ln == "" {
+					continue
+				}
+				sentLines = i + 1
+				var m struct {
+					Sender string `json:"sender"`
+					Text   string `json:"text"`
+				}
+				if json.Unmarshal([]byte(ln), &m) == nil && strings.TrimSpace(m.Text) != "" {
+					if m.Sender == "" || strings.HasSuffix(m.Sender, "$") {
+						m.Sender = localCollabName
+					}
+					if j, jerr := json.Marshal(m); jerr == nil {
+						sendMsg(0x0E, j)
+					}
+				}
+			}
+		}
+	}()
 
 	// Enviar informações de monitor reais (Session 1 pode enumerar monitores)
 	mons := enumRDPMonitors()
@@ -945,24 +1243,24 @@ $w.ShowDialog() | Out-Null
 					atomic.StoreInt32(&forceKey, 1)
 					log.Printf("[CAP] Escala ajustada para %d%%", cmd.Scale)
 				}
-			case 0x0D: // Chat do operador -> popup interativo no desktop local (resposta volta em 0x0E)
+			case 0x0D: // Chat do operador -> grava no JSONL da janela de chat persistente do colaborador
 				var chat struct {
 					Sender string `json:"sender"`
 					Text   string `json:"text"`
 				}
 				if json.Unmarshal(buf, &chat) == nil && strings.TrimSpace(chat.Text) != "" {
-					go func(sender, text string) {
-						reply := showLocalChatPopup(sender, text)
-						if strings.TrimSpace(reply) != "" {
-							localUser := os.Getenv("USERNAME")
-							if localUser == "" {
-								localUser = "Usuário Local"
-							}
-							if j, err := json.Marshal(map[string]string{"sender": localUser, "text": reply}); err == nil {
-								sendMsg(0x0E, j)
-							}
+					line, err := json.Marshal(map[string]string{
+						"sender": chat.Sender,
+						"text":   chat.Text,
+					})
+					if err == nil {
+						chatInMu.Lock()
+						if f, ferr := os.OpenFile(chatInFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600); ferr == nil {
+							_, _ = f.Write(append(line, '\n'))
+							_ = f.Close()
 						}
-					}(chat.Sender, chat.Text)
+						chatInMu.Unlock()
+					}
 				}
 			case 0x0F: // Trava/destrava de teclado e mouse local (sem ocultar a tela)
 				var lockCmd struct {
@@ -1572,6 +1870,7 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 
 		// 1. Atualizar o Segundo Cursor na tela remota com a identidade do operador (AnyDesk Style)
 		if globalSecondCursor != nil {
+			globalSecondCursor.SetLaser(false)
 			globalSecondCursor.Move(realX, realY)
 		}
 
@@ -1594,6 +1893,36 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 		absY := int(math.Round(float64(realY-offsetY) / float64(totalH) * 65535))
 		inp := INPUT_MOUSE_STRUCT{Type: INPUT_MOUSE, Mi: MOUSEINPUT{Dx: int32(absX), Dy: int32(absY), DwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK}}
 		procSendInput.Call(1, uintptr(unsafe.Pointer(&inp)), uintptr(unsafe.Sizeof(inp)))
+
+	case "laser":
+		x := int(getFloat("x"))
+		y := int(getFloat("y"))
+		vx2, _, _ := procGetSystemMetrics.Call(uintptr(SM_XVIRTUALSCREEN))
+		vy2, _, _ := procGetSystemMetrics.Call(uintptr(SM_YVIRTUALSCREEN))
+		offsetX := int(int32(vx2))
+		offsetY := int(int32(vy2))
+		scale := 100
+		if sess != nil && sess.Scale > 0 {
+			scale = sess.Scale
+		}
+		var realX, realY int
+		if sess != nil && sess.MonitorIdx >= 0 && sess.MonitorIdx < len(monitors) {
+			m := monitors[sess.MonitorIdx]
+			realX = m.X + x*100/scale
+			realY = m.Y + y*100/scale
+		} else {
+			realX = offsetX + x*100/scale
+			realY = offsetY + y*100/scale
+		}
+		if globalSecondCursor != nil {
+			globalSecondCursor.SetLaser(true)
+			globalSecondCursor.Move(realX, realY)
+		}
+
+	case "laser_off":
+		if globalSecondCursor != nil {
+			globalSecondCursor.SetLaser(false)
+		}
 
 	case "mousedown", "mouseup":
 		x := int(getFloat("x"))
@@ -1620,6 +1949,10 @@ func injectInput(inputType string, data map[string]interface{}, sess *RDPSession
 			realY = offsetY + y*100/scale
 		}
 		if totalW > 0 && totalH > 0 {
+			if globalSecondCursor != nil {
+				globalSecondCursor.SetLaser(false)
+				globalSecondCursor.Move(realX, realY)
+			}
 			inputArbitrationMu.Lock()
 			lastSyntheticX = realX
 			lastSyntheticY = realY

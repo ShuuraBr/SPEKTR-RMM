@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.61"
+	AgentVersion     = "2.50.62"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -639,10 +639,11 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 		case "net_discover":
 			var p struct {
 				RequestID string `json:"request_id"`
+				Subnet    string `json:"subnet"`
 			}
 			if json.Unmarshal(cmd["payload"], &p) == nil {
 				go func() {
-					res := discoverLANDevices()
+					res := discoverLANDevices(p.Subnet)
 					res["request_id"] = p.RequestID
 					a.send(map[string]interface{}{"type": "backstage_result", "payload": res})
 				}()
@@ -717,8 +718,8 @@ func (a *Agent) checkUpdate() {
 	}
 	defer updateInProgress.Store(false)
 
-	// Guard: if we updated less than 10 minutes ago, skip
-	if !updateAttemptedAt.IsZero() && time.Since(updateAttemptedAt) < 10*time.Minute {
+	// Guard: cooldown curto (90s) entre tentativas reais — evita travar 10 min quando o CI acabou de publicar o binário
+	if !updateAttemptedAt.IsZero() && time.Since(updateAttemptedAt) < 90*time.Second {
 		return
 	}
 	base := strings.Replace(strings.Replace(strings.TrimSuffix(a.serverURL, "/ws"), "ws://", "http://", 1), "wss://", "https://", 1)
@@ -768,11 +769,27 @@ func (a *Agent) checkUpdate() {
 		updateAttemptCount = 0 // versions match, reset counter
 		return
 	}
+	// Pré-checagem SHA-256 ZERO-BANDA: se o servidor ainda está servindo o mesmo binário
+	// enquanto o GitHub Actions compila a nova versão, NÃO baixar 12MB, NÃO ativar cooldown
+	// e NÃO disparar "Atualizando..." no painel — tenta de novo no próximo check_update!
+	if info.SHA256 != "" {
+		if exePath, eerr := os.Executable(); eerr == nil {
+			if absPath, aerr := filepath.Abs(exePath); aerr == nil {
+				if curHash := fileSHA256Hex(absPath); curHash != "" && strings.EqualFold(curHash, strings.TrimSpace(info.SHA256)) {
+					log.Printf("[UPDATE] API anunciou v%s mas binário ainda é o atual (%s) — aguardando CI concluir sem cooldown.", info.Version, curHash[:12])
+					updateAttemptCount = 0
+					updateAttemptedAt = time.Time{}
+					return
+				}
+			}
+		}
+	}
 	updateAttemptCount++
-	if updateAttemptCount > 2 {
-		// Same version mismatch 3+ times — server version may not exist yet, back off 30 min
-		log.Printf("[UPDATE] Versão %s → %s falhou 3x, aguardando 30min", AgentVersion, info.Version)
-		updateAttemptedAt = time.Now().Add(20 * time.Minute) // extra 20min
+	if updateAttemptCount > 3 {
+		// Same version mismatch 4+ times — back off 10 min
+		log.Printf("[UPDATE] Versão %s → %s falhou 4x, aguardando 10min", AgentVersion, info.Version)
+		updateAttemptedAt = time.Now().Add(8 * time.Minute)
+		updateAttemptCount = 0
 		return
 	}
 	log.Printf("[UPDATE] %s → %s — iniciando atualização automática blindada (zero-bat)", AgentVersion, info.Version)
@@ -861,8 +878,9 @@ func (a *Agent) doUpdate(downloadURL, targetVersion, expectedSHA256 string) {
 		return
 	}
 	if currentHash := fileSHA256Hex(exePath); currentHash != "" && strings.EqualFold(currentHash, downloadedHash) {
-		log.Printf("[UPDATE] Servidor ainda está servindo o mesmo binário (%s). Aguardando próximo ciclo sem reiniciar.", downloadedHash[:12])
+		log.Printf("[UPDATE] Servidor ainda está servindo o mesmo binário (%s). Liberando cooldown para próximo ciclo.", downloadedHash[:12])
 		updateAttemptCount = 0
+		updateAttemptedAt = time.Time{}
 		return
 	}
 	log.Printf("[UPDATE] Binário v%s validado (%d bytes, sha256=%s...)", targetVersion, len(data), downloadedHash[:12])
@@ -1006,6 +1024,7 @@ func (ws *windowsService) Execute(args []string, r <-chan svc.ChangeRequest, s c
 	go ws.agent.resilienceLoop(ctx)
 	go ws.agent.updateLoop(ctx)
 	go ws.agent.debugHeartbeatLoop(ctx)
+	go ws.agent.traySupervisorLoop(ctx, true)
 	s <- svc.Status{State: svc.Running, Accepts: svc.AcceptStop | svc.AcceptShutdown}
 	for c := range r {
 		switch c.Cmd {
@@ -1329,6 +1348,18 @@ func main() {
 		}
 	}
 
+	// Tray helper mode — ícone da bandeja ("Pedir Suporte TI") na sessão do usuário
+	for i, arg := range os.Args {
+		if arg == "--tray-helper" && i+4 < len(os.Args) {
+			apiBase, _ := url.QueryUnescape(os.Args[i+1])
+			mID, _ := url.QueryUnescape(os.Args[i+2])
+			aKey, _ := url.QueryUnescape(os.Args[i+3])
+			hName, _ := url.QueryUnescape(os.Args[i+4])
+			runTrayHelperMode(apiBase, mID, aKey, hName)
+			return
+		}
+	}
+
 	// Watchdog mode — supervisor de alta disponibilidade
 	for _, arg := range os.Args {
 		if arg == "--watchdog" || arg == "-watchdog" {
@@ -1451,6 +1482,7 @@ func main() {
 	go agent.telemetryLoop(ctx)
 	go agent.resilienceLoop(ctx)
 	go agent.updateLoop(ctx)
+	go agent.traySupervisorLoop(ctx, false)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig

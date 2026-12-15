@@ -4,7 +4,7 @@ import {
   Monitor, MonitorPlay, Square, RefreshCw, Maximize2, Minimize2,
   Wifi, Lock, Unlock, Eye, ClipboardCopy, ClipboardPaste,
   GripHorizontal, ChevronUp, ChevronDown, Command, X,
-  Upload, Video, ShieldAlert, MessageSquare, Send,
+  Upload, Video, ShieldAlert, MessageSquare, Send, Crosshair,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
@@ -54,6 +54,8 @@ export default function RDPPage() {
   const [clipboardMsg, setClipboardMsg] = useState('');
   const [operatorLabel, setOperatorLabel] = useState('Você');
   const [curtainEnabled, setCurtainEnabled] = useState(false);
+  const [laserMode, setLaserMode] = useState(false);
+  const laserModeRef = useRef(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [recording, setRecording] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
@@ -61,11 +63,13 @@ export default function RDPPage() {
   const [bandwidthKBs, setBandwidthKBs] = useState(0);
   const bytesSecRef = useRef(0);
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatMinimized, setChatMinimized] = useState(false);
   const [chatUnread, setChatUnread] = useState(0);
   const [chatInput, setChatInput] = useState('');
   const [chatSending, setChatSending] = useState(false);
   const [chatMessages, setChatMessages] = useState<Array<{ id: string; from: 'operator' | 'remote'; sender: string; text: string; ts: number }>>([]);
   const chatOpenRef = useRef(false);
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
@@ -324,7 +328,16 @@ export default function RDPPage() {
   useEffect(() => {
     authFetch(`${API}/api/machines`)
       .then(r => r.json())
-      .then(data => setMachines(Array.isArray(data) ? data.filter((m: Machine) => m.status === 'online') : []));
+      .then(data => {
+        const list: Machine[] = Array.isArray(data) ? data.filter((m: Machine) => m.status === 'online') : [];
+        setMachines(list);
+        try {
+          const qsId = new URLSearchParams(window.location.search).get('machine_id');
+          if (qsId && list.some(m => m.id === qsId)) {
+            setSelectedId(qsId);
+          }
+        } catch {}
+      });
     const t = setInterval(() => {
       setFps(fpsRef.current);
       fpsRef.current = 0;
@@ -343,6 +356,12 @@ export default function RDPPage() {
     chatOpenRef.current = chatOpen;
     if (chatOpen) setChatUnread(0);
   }, [chatOpen]);
+
+  useEffect(() => {
+    if (chatOpen && !chatMinimized) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+  }, [chatMessages, chatOpen, chatMinimized]);
 
   const decodeBlobToBitmap = useCallback(async (blob: Blob): Promise<ImageBitmap | HTMLImageElement> => {
     if (typeof createImageBitmap === 'function') {
@@ -604,13 +623,15 @@ export default function RDPPage() {
               setChatMessages(prev => [...prev, {
                 id: `${Date.now()}-${Math.random()}`,
                 from: 'remote',
-                sender: msg.payload?.sender || 'Usuário Local',
+                sender: msg.payload?.sender || 'Colaborador',
                 text,
                 ts: msg.payload?.ts || Date.now(),
               }]);
+              // Mantém o chat aparente automaticamente sempre que o colaborador responder
+              setChatOpen(true);
+              setChatMinimized(false);
               if (!chatOpenRef.current) {
-                setChatUnread(c => c + 1);
-                showNotice(`💬 ${msg.payload?.sender || 'Usuário'}: ${text}`);
+                setChatUnread(0);
               }
             }
             return;
@@ -783,7 +804,7 @@ export default function RDPPage() {
     const now = performance.now();
     if (now - lastMoveSentRef.current < MOUSEMOVE_MIN_INTERVAL_MS) return;
     lastMoveSentRef.current = now;
-    sendInput('mousemove', { x, y });
+    sendInput(laserModeRef.current ? 'laser' : 'mousemove', { x, y });
   }, [sendInput, getCanvasCoords]);
 
   // Input só é capturado enquanto o ponteiro está sobre a tela remota —
@@ -816,6 +837,7 @@ export default function RDPPage() {
 
   const onMouseDown  = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (laserModeRef.current) return;
     // preventDefault() above also suppresses the browser's default
     // focus-on-click behavior, so without this the canvas can never
     // receive keyboard focus and onKeyDown/onKeyUp never fire.
@@ -826,10 +848,23 @@ export default function RDPPage() {
   }, [sendInput, getCanvasCoords]);
 
   const onMouseUp    = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (laserModeRef.current) return;
     const { x, y } = getCanvasCoords(e);
     if (x < 0) return;
     sendInput('mouseup', { button: e.button === 2 ? 'right' : 'left', x, y });
   }, [sendInput, getCanvasCoords]);
+
+  const toggleLaser = () => {
+    const next = !laserMode;
+    setLaserMode(next);
+    laserModeRef.current = next;
+    if (!next) {
+      sendInput('laser_off', {});
+      showNotice('🖱️ Ponteiro normal restaurado');
+    } else {
+      showNotice('🎯 Modo Laser ativo — aponte na tela do colaborador sem clicar');
+    }
+  };
 
   useEffect(() => {
     const handleGlobalKey = (e: KeyboardEvent) => {
@@ -1188,6 +1223,18 @@ export default function RDPPage() {
                   )}
                 </button>
                 <button
+                  onClick={toggleLaser}
+                  className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
+                    laserMode
+                      ? 'bg-red-500/25 border-red-500/50 text-red-200'
+                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
+                  }`}
+                  title="Ponteiro Laser: destaque áreas na tela do colaborador sem clicar"
+                >
+                  <Crosshair size={12} className={laserMode ? 'text-red-400 animate-pulse' : 'text-rose-400'} />
+                  <span>{laserMode ? 'Laser ON' : 'Laser'}</span>
+                </button>
+                <button
                   onClick={toggleCurtain}
                   className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
                     curtainEnabled
@@ -1251,30 +1298,44 @@ export default function RDPPage() {
           </div>
         )}
 
-        {/* Floating Real-Time Chat Drawer (Operador <-> Usuário Local) */}
+        {/* Floating Real-Time Chat Drawer (Operador <-> Colaborador, persistente com histórico) */}
         {connected && chatOpen && (
           <div
-            className="fixed bottom-4 right-4 z-[9995] w-80 max-w-[92vw] bg-[#0A1024]/95 backdrop-blur-md border border-blue-500/30 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+            className="fixed bottom-4 right-4 z-[9995] w-80 max-w-[92vw] bg-[#0A1024]/95 backdrop-blur-md border border-blue-500/40 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
             onMouseDown={(e) => e.stopPropagation()}
             onKeyDown={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#0E2E9B]/30 border-b border-blue-500/20">
+            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#0E2E9B]/40 border-b border-blue-500/25">
               <div className="flex items-center gap-2 text-xs font-semibold text-white">
                 <MessageSquare size={14} className="text-sky-400" />
-                <span>Chat com Usuário Local</span>
+                <span>Chat com Colaborador</span>
+                {chatMessages.length > 0 && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-gray-200">{chatMessages.length}</span>
+                )}
               </div>
-              <button
-                onClick={() => setChatOpen(false)}
-                className="text-gray-400 hover:text-white p-0.5 rounded"
-                title="Fechar chat"
-              >
-                <X size={14} />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setChatMinimized(v => !v)}
+                  className="text-gray-300 hover:text-white p-1 rounded hover:bg-white/10"
+                  title={chatMinimized ? 'Expandir chat' : 'Minimizar chat (mantém histórico)'}
+                >
+                  {chatMinimized ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                <button
+                  onClick={() => setChatOpen(false)}
+                  className="text-gray-400 hover:text-white p-1 rounded hover:bg-white/10"
+                  title="Ocultar janela (histórico preservado)"
+                >
+                  <X size={14} />
+                </button>
+              </div>
             </div>
+            {!chatMinimized && (
+              <>
             <div className="p-3 space-y-2 max-h-64 overflow-y-auto text-xs">
               {chatMessages.length === 0 ? (
                 <p className="text-gray-400 text-center py-6">
-                  Envie uma mensagem para aparecer na tela do usuário local (ele pode responder na hora).
+                  Envie uma mensagem para iniciar o chat persistente na tela do colaborador.
                 </p>
               ) : (
                 chatMessages.map((m) => (
@@ -1282,7 +1343,9 @@ export default function RDPPage() {
                     key={m.id}
                     className={`flex flex-col ${m.from === 'operator' ? 'items-end' : 'items-start'}`}
                   >
-                    <span className="text-[10px] text-gray-400 mb-0.5 px-1">{m.sender}</span>
+                    <span className="text-[10px] text-gray-400 mb-0.5 px-1">
+                      {m.sender} · {new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
                     <div
                       className={`px-3 py-1.5 rounded-xl max-w-[85%] break-words ${
                         m.from === 'operator'
@@ -1295,6 +1358,7 @@ export default function RDPPage() {
                   </div>
                 ))
               )}
+              <div ref={chatEndRef} />
             </div>
             <form onSubmit={sendChatMessage} className="p-2.5 border-t border-gray-800 flex items-center gap-2 bg-gray-950/70">
               <input
@@ -1314,6 +1378,8 @@ export default function RDPPage() {
                 <Send size={13} />
               </button>
             </form>
+              </>
+            )}
           </div>
         )}
 
@@ -1329,15 +1395,23 @@ export default function RDPPage() {
             }}
             className="flex items-start select-none"
           >
-            <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.7))' }}>
-              <path d="M2 1 L2 17 L6.5 13.2 L9.2 19.5 L11.8 18.4 L9.1 12.1 L15 12 Z"
-                fill="#2563EB" stroke="white" strokeWidth="1.4" strokeLinejoin="round"/>
-            </svg>
-            <div className="ml-1 mt-3 px-2 py-0.5 bg-gray-950/90 backdrop-blur-sm border border-blue-500/50 rounded-full shadow-lg flex items-center gap-1.5 text-[10px] text-white font-medium whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+            {laserMode ? (
+              <svg width="28" height="28" viewBox="0 0 28 28" style={{ marginLeft: -14, marginTop: -14, filter: 'drop-shadow(0 0 6px rgba(239,68,68,0.85))' }}>
+                <circle cx="14" cy="14" r="11" fill="none" stroke="#EF4444" strokeWidth="2.5" />
+                <circle cx="14" cy="14" r="6" fill="none" stroke="#F59E0B" strokeWidth="1.8" />
+                <circle cx="14" cy="14" r="2.5" fill="#FFFFFF" />
+              </svg>
+            ) : (
+              <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.7))' }}>
+                <path d="M2 1 L2 17 L6.5 13.2 L9.2 19.5 L11.8 18.4 L9.1 12.1 L15 12 Z"
+                  fill="#0E2E9B" stroke="white" strokeWidth="1.4" strokeLinejoin="round"/>
+              </svg>
+            )}
+            <div className={`ml-1 mt-3 px-2 py-0.5 bg-gray-950/90 backdrop-blur-sm border rounded-full shadow-lg flex items-center gap-1.5 text-[10px] text-white font-medium whitespace-nowrap ${laserMode ? 'border-red-500/70' : 'border-[#00965E]/70'}`}>
+              <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${laserMode ? 'bg-red-500' : 'bg-[#00965E]'}`} />
               <span>{operatorLabel}</span>
               <span className="text-gray-500">·</span>
-              <span className="text-emerald-400 text-[9px] font-semibold">Absoluto</span>
+              <span className={`text-[9px] font-semibold ${laserMode ? 'text-red-400' : 'text-emerald-400'}`}>{laserMode ? 'LASER' : 'Absoluto'}</span>
             </div>
           </div>
         )}

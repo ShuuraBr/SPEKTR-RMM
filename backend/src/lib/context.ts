@@ -29,7 +29,7 @@ export const JWT_SECRET = (() => {
 })();
 export const JWT_EXPIRY = process.env.JWT_EXPIRY ?? '24h';
 
-export const CODE_AGENT_VERSION = '2.50.61';
+export const CODE_AGENT_VERSION = '2.50.62';
 export const AGENT_VERSION = (() => {
   const envVer = process.env.AGENT_VERSION;
   if (envVer && envVer !== '2.50.0' && envVer !== CODE_AGENT_VERSION) {

@@ -49,6 +49,7 @@ import { groupsRoutes } from './routes/groups.routes';
 import { webhooksRoutes } from './routes/webhooks.routes';
 import { backstageRoutes } from './routes/backstage.routes';
 import { networkRoutes, pollAllNetworkDevices } from './routes/network.routes';
+import { ticketsRoutes } from './routes/tickets.routes';
 import { checkMaintenanceWindows } from './lib/maintenance';
 import { emitWebhookEvent } from './lib/webhooks';
 import { evaluateSelfHealing } from './lib/self-healing';
@@ -410,6 +411,29 @@ async function ensureSchema() {
       INDEX idx_netdev_client (client_id, device_type)
     )
   `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS support_tickets (
+      id VARCHAR(36) PRIMARY KEY,
+      ticket_number VARCHAR(32) NOT NULL,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      machine_id VARCHAR(120) NULL,
+      hostname VARCHAR(120) NULL,
+      requester_name VARCHAR(120) NOT NULL,
+      subject VARCHAR(180) NOT NULL,
+      description TEXT NULL,
+      priority ENUM('low','normal','high','critical') NOT NULL DEFAULT 'normal',
+      status ENUM('open','in_progress','resolved','closed') NOT NULL DEFAULT 'open',
+      assigned_to VARCHAR(120) NULL,
+      screenshot_b64 MEDIUMTEXT NULL,
+      telemetry_json TEXT NULL,
+      resolution_notes TEXT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      resolved_at DATETIME NULL,
+      INDEX idx_tickets_client_status (client_id, status),
+      INDEX idx_tickets_machine (machine_id)
+    )
+  `).catch(() => {});
 
   // 4. Seeds não-destrutivos iniciais
   await db.execute(`
@@ -541,6 +565,7 @@ async function main() {
   await app.register(webhooksRoutes);
   await app.register(backstageRoutes);
   await app.register(networkRoutes);
+  await app.register(ticketsRoutes);
 
   // ══════════════════════════════════════════════════════════════
   // WEBSOCKET GATEWAY — Agent Connection

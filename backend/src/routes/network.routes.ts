@@ -9,10 +9,35 @@ import {
   agentRequest,
   insertAudit,
   validate,
+  signCommand,
+  CODE_AGENT_VERSION,
   NetworkDeviceCreateSchema,
   WolRequestSchema,
 } from '../lib/context';
 import { emitWebhookEvent } from '../lib/webhooks';
+
+function versionAtLeast(ver: string | null | undefined, minPatch: number): boolean {
+  if (!ver) return false;
+  const parts = String(ver).replace(/^v/i, '').split('.').map(n => parseInt(n, 10) || 0);
+  if (parts[0] > 2 || (parts[0] === 2 && parts[1] > 50)) return true;
+  return parts[0] === 2 && parts[1] === 50 && (parts[2] ?? 0) >= minPatch;
+}
+
+async function ensureAgentSupportsNetTools(machineId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+  const [rows]: any = await db.execute(`SELECT hostname, agent_version FROM machines WHERE id=? LIMIT 1`, [machineId]).catch(() => [[]]);
+  const row = rows?.[0];
+  if (row && !versionAtLeast(row.agent_version, 61)) {
+    const sock = agentSockets.get(machineId);
+    if (sock && sock.readyState === sock.OPEN) {
+      try { sock.send(JSON.stringify(signCommand('check_update', {}))); } catch {}
+    }
+    return {
+      ok: false,
+      error: `Agente ${row.hostname || machineId} ainda está na v${row.agent_version || 'antiga'} (requer >= v2.50.61). Comando de atualização para v${CODE_AGENT_VERSION} enviado — aguarde ~15s e tente novamente.`,
+    };
+  }
+  return { ok: true };
+}
 
 async function findOnlineProxyAgent(clientId: string | null, preferredId?: string | null, excludeId?: string | null): Promise<string | null> {
   if (preferredId && preferredId !== excludeId) {
@@ -20,8 +45,16 @@ async function findOnlineProxyAgent(clientId: string | null, preferredId?: strin
     if (s && s.readyState === s.OPEN) return preferredId;
   }
   const [rows]: any = clientId && clientId !== 'default'
-    ? await db.execute(`SELECT id FROM machines WHERE client_id=? AND status='online' ORDER BY last_seen DESC LIMIT 30`, [clientId])
-    : await db.execute(`SELECT id FROM machines WHERE status='online' ORDER BY last_seen DESC LIMIT 30`);
+    ? await db.execute(`SELECT id, agent_version FROM machines WHERE client_id=? AND status='online' ORDER BY agent_version DESC, last_seen DESC LIMIT 30`, [clientId])
+    : await db.execute(`SELECT id, agent_version FROM machines WHERE status='online' ORDER BY agent_version DESC, last_seen DESC LIMIT 30`);
+  // 1ª passada: prefere agentes com suporte nativo a net_probe/net_discover (>= 2.50.61)
+  for (const r of rows || []) {
+    if (excludeId && r.id === excludeId) continue;
+    if (!versionAtLeast(r.agent_version, 61)) continue;
+    const s = agentSockets.get(r.id);
+    if (s && s.readyState === s.OPEN) return r.id;
+  }
+  // 2ª passada: qualquer agente online
   for (const r of rows || []) {
     if (excludeId && r.id === excludeId) continue;
     const s = agentSockets.get(r.id);
@@ -251,32 +284,33 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
       ]
     );
 
-    // Probe imediato em segundo plano se houver agente proxy online
+    // Probe síncrono imediato (até 12s) para o dispositivo já nascer ONLINE com páginas e toner na tela
     const proxyId = await findOnlineProxyAgent(clientId, d.proxy_machine_id);
+    let probed = false;
     if (proxyId) {
-      agentRequest(
-        proxyId,
-        'net_probe',
-        {
-          targets: [{
-            id,
-            ip_address: d.ip_address,
-            device_type: d.device_type,
-            check_port: d.check_port ?? (d.device_type === 'printer' ? 9100 : 80),
-            snmp_community: d.snmp_community || 'public',
-          }],
-        },
-        15000
-      )
-        .then((res) => {
-          if (res?.ok && Array.isArray(res.results)) {
-            applyProbeResults([{ id, client_id: clientId, name: d.name, device_type: d.device_type, ip_address: d.ip_address, status: 'unknown' }], res.results, app.log);
-          }
-        })
-        .catch(() => {});
+      try {
+        const res = await agentRequest(
+          proxyId,
+          'net_probe',
+          {
+            targets: [{
+              id,
+              ip_address: d.ip_address,
+              device_type: d.device_type,
+              check_port: d.check_port ?? (d.device_type === 'printer' ? 9100 : 80),
+              snmp_community: d.snmp_community || 'public',
+            }],
+          },
+          12000
+        );
+        if (res?.ok && Array.isArray(res.results)) {
+          await applyProbeResults([{ id, client_id: clientId, name: d.name, device_type: d.device_type, ip_address: d.ip_address, status: 'unknown' }], res.results, app.log);
+          probed = true;
+        }
+      } catch {}
     }
 
-    return reply.status(201).send({ id, ok: true });
+    return reply.status(201).send({ id, ok: true, probed, proxy_machine_id: proxyId });
   });
 
   app.delete('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
@@ -299,6 +333,8 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
 
     const proxyId = await findOnlineProxyAgent(cid, req.body?.proxy_machine_id || devs[0]?.proxy_machine_id);
     if (!proxyId) return reply.status(409).send({ error: 'Nenhum agente online disponível na LAN para executar o probe.' });
+    const cap = await ensureAgentSupportsNetTools(proxyId);
+    if (!cap.ok) return reply.status(409).send({ ok: false, error: cap.error, proxy_machine_id: proxyId });
 
     try {
       const targets = devs.map((d: any) => ({
@@ -324,8 +360,12 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     if (!proxyId) {
       return reply.status(409).send({ error: 'Selecione ou aguarde ao menos 1 agente online na LAN para descoberta.' });
     }
+    const cap = await ensureAgentSupportsNetTools(proxyId);
+    if (!cap.ok) {
+      return reply.status(409).send({ ok: false, error: cap.error, proxy_machine_id: proxyId });
+    }
     try {
-      const res = await agentRequest(proxyId, 'net_discover', {}, 25000);
+      const res = await agentRequest(proxyId, 'net_discover', { subnet: String(req.body?.subnet ?? '').trim() }, 40000);
       return reply.send({ ...res, proxy_machine_id: proxyId });
     } catch (e: any) {
       return reply.status(504).send({ ok: false, error: e.message });
