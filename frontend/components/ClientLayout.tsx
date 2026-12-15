@@ -4,7 +4,7 @@ import Sidebar from './Sidebar';
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const noLayout = path === '/login' || path === '/register' || path === '/termos' || path === '/privacidade' || path.startsWith('/admin');
+  const noLayout = path === '/login' || path === '/register' || path === '/mobile-agent' || path === '/termos' || path === '/privacidade' || path.startsWith('/admin');
 
   if (noLayout) return <>{children}</>;
 

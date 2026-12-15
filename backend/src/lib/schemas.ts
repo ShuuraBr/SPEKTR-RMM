@@ -388,3 +388,31 @@ export const RegisterPilotSchema = z.object({
   accept_terms: z.literal(true, { message: 'É obrigatório aceitar os Termos e Política de Privacidade' }),
   turnstile_token: optStr,
 });
+
+export const MobileEnrollSchema = z.object({
+  enroll_token: z.string().trim().min(6).max(120),
+  device_name: z.string().trim().min(1).max(120),
+  owner_name: z.string().trim().min(1).max(120),
+  platform: z.enum(['android', 'ios', 'other']).default('android'),
+  os_version: optStr,
+  device_model: optStr,
+  app_version: optStr,
+});
+
+export const MobileHeartbeatSchema = z.object({
+  battery_pct: z.coerce.number().int().min(0).max(100).nullable().optional(),
+  battery_charging: z.boolean().nullable().optional(),
+  storage_used_gb: z.coerce.number().min(0).max(10000).nullable().optional(),
+  storage_total_gb: z.coerce.number().min(0).max(10000).nullable().optional(),
+  network_type: optStr,
+  latitude: z.coerce.number().min(-90).max(90).nullable().optional(),
+  longitude: z.coerce.number().min(-180).max(180).nullable().optional(),
+  os_version: optStr,
+  app_version: optStr,
+});
+
+export const MobileTicketSchema = z.object({
+  subject: z.string().trim().min(2).max(180),
+  description: z.string().trim().max(4000).optional().default(''),
+  priority: z.enum(['low', 'normal', 'high', 'critical']).optional().default('normal'),
+});

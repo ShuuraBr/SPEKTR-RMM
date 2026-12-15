@@ -1,0 +1,10 @@
+{
+  "name": "Spektr Mobile Agent",
+  "short_name": "Spektr Mobile",
+  "description": "Agente corporativo Android/iOS Spektr RMM para telemetria, localização e suporte TI 1-toque.",
+  "start_url": "/mobile-agent",
+  "display": "standalone",
+  "background_color": "#000928",
+  "theme_color": "#0E2E9B",
+  "orientation": "portrait"
+}

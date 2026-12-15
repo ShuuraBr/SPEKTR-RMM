@@ -50,6 +50,7 @@ import { webhooksRoutes } from './routes/webhooks.routes';
 import { backstageRoutes } from './routes/backstage.routes';
 import { networkRoutes, pollAllNetworkDevices } from './routes/network.routes';
 import { ticketsRoutes } from './routes/tickets.routes';
+import { mobileRoutes } from './routes/mobile.routes';
 import { runMonthlyExecutiveReportsCron } from './lib/executive-email';
 import { checkMaintenanceWindows } from './lib/maintenance';
 import { emitWebhookEvent } from './lib/webhooks';
@@ -392,6 +393,43 @@ async function ensureSchema() {
     )
   `).catch(() => {});
   await db.execute(`
+    CREATE TABLE IF NOT EXISTS mobile_devices (
+      id VARCHAR(36) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      device_name VARCHAR(120) NOT NULL,
+      owner_name VARCHAR(120) NOT NULL,
+      platform ENUM('android','ios','other') NOT NULL DEFAULT 'android',
+      os_version VARCHAR(80) NULL,
+      device_model VARCHAR(120) NULL,
+      battery_pct INT NULL,
+      battery_charging TINYINT(1) NULL,
+      storage_used_gb DECIMAL(10,2) NULL,
+      storage_total_gb DECIMAL(10,2) NULL,
+      network_type VARCHAR(40) NULL,
+      ip_address VARCHAR(64) NULL,
+      latitude DECIMAL(10,6) NULL,
+      longitude DECIMAL(10,6) NULL,
+      app_version VARCHAR(32) NULL,
+      device_token_hash VARCHAR(64) NOT NULL,
+      last_seen DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_mobile_client (client_id, last_seen),
+      UNIQUE INDEX idx_mobile_token_hash (device_token_hash)
+    )
+  `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS mobile_enrollment_tokens (
+      token VARCHAR(64) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      label VARCHAR(100) NULL,
+      created_by VARCHAR(64) NULL,
+      expires_at DATETIME NOT NULL,
+      used_count INT NOT NULL DEFAULT 0,
+      max_uses INT NOT NULL DEFAULT 10,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `).catch(() => {});
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS network_devices (
       id VARCHAR(36) PRIMARY KEY,
       client_id VARCHAR(64) NOT NULL DEFAULT 'default',
@@ -445,6 +483,43 @@ async function ensureSchema() {
       hourly_rate DECIMAL(10,2) NOT NULL DEFAULT 120.00,
       last_sent_at DATETIME NULL,
       updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS mobile_devices (
+      id VARCHAR(36) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      device_name VARCHAR(120) NOT NULL,
+      owner_name VARCHAR(120) NOT NULL,
+      platform ENUM('android','ios','other') NOT NULL DEFAULT 'android',
+      os_version VARCHAR(80) NULL,
+      device_model VARCHAR(120) NULL,
+      battery_pct INT NULL,
+      battery_charging TINYINT(1) NULL,
+      storage_used_gb DECIMAL(10,2) NULL,
+      storage_total_gb DECIMAL(10,2) NULL,
+      network_type VARCHAR(40) NULL,
+      ip_address VARCHAR(64) NULL,
+      latitude DECIMAL(10,6) NULL,
+      longitude DECIMAL(10,6) NULL,
+      app_version VARCHAR(32) NULL,
+      device_token_hash VARCHAR(64) NOT NULL,
+      last_seen DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_mobile_client (client_id, last_seen),
+      UNIQUE INDEX idx_mobile_token_hash (device_token_hash)
+    )
+  `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS mobile_enrollment_tokens (
+      token VARCHAR(64) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      label VARCHAR(100) NULL,
+      created_by VARCHAR(64) NULL,
+      expires_at DATETIME NOT NULL,
+      used_count INT NOT NULL DEFAULT 0,
+      max_uses INT NOT NULL DEFAULT 10,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )
   `).catch(() => {});
 
@@ -579,6 +654,7 @@ async function main() {
   await app.register(backstageRoutes);
   await app.register(networkRoutes);
   await app.register(ticketsRoutes);
+  await app.register(mobileRoutes);
 
   // ══════════════════════════════════════════════════════════════
   // WEBSOCKET GATEWAY — Agent Connection
