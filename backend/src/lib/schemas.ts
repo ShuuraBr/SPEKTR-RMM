@@ -285,3 +285,44 @@ export const RdpInputLockSchema = z.object({
   session_id: optStr,
   locked: z.boolean(),
 });
+
+export const BackstagePathSchema = z.object({
+  path: z.string().trim().min(1, 'Caminho obrigatório').max(500),
+});
+
+export const BackstageUploadSchema = z.object({
+  dir: z.string().trim().min(1, 'Diretório obrigatório').max(500),
+  filename: z.string().trim().min(1).max(180).refine(
+    (f) => !f.includes('..') && !f.includes('/') && !f.includes('\\') && !f.includes(':'),
+    'Nome de arquivo inválido'
+  ),
+  content_base64: z.string().min(1).max(14_000_000, 'Arquivo excede limite máximo de 10MB'),
+});
+
+export const BackstageServiceControlSchema = z.object({
+  name: z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9_.\- ]+$/, 'Nome de serviço inválido'),
+  action: z.enum(['start', 'stop', 'restart']),
+});
+
+export const BackstageRegistrySetSchema = z.object({
+  key: z.string().trim().min(4).max(500),
+  name: z.string().trim().max(255),
+  type: z.enum(['REG_SZ', 'REG_EXPAND_SZ', 'REG_DWORD', 'REG_QWORD']),
+  value: z.string().max(4000),
+});
+
+export const MaintenanceWindowCreateSchema = z.object({
+  name: z.string().trim().min(1, 'Nome obrigatório').max(140),
+  target_type: z.enum(['all', 'group', 'machine']).default('all'),
+  target_value: optStr,
+  days_of_week: z.array(z.coerce.number().int().min(0).max(6)).min(1, 'Selecione ao menos 1 dia'),
+  start_hour: z.coerce.number().int().min(0).max(23),
+  start_minute: z.coerce.number().int().min(0).max(59).default(0),
+  duration_minutes: z.coerce.number().int().min(15).max(720).default(120),
+  action_type: z.enum(['winget_upgrade_all', 'windows_update', 'clean_temp', 'reboot']),
+  allow_reboot: z.boolean().optional().default(false),
+});
+
+export const MaintenanceWindowToggleSchema = z.object({
+  is_active: z.boolean(),
+});

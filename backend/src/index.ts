@@ -47,6 +47,8 @@ import { aiRoutes } from './routes/ai.routes';
 import { agentRoutes } from './routes/agent.routes';
 import { groupsRoutes } from './routes/groups.routes';
 import { webhooksRoutes } from './routes/webhooks.routes';
+import { backstageRoutes } from './routes/backstage.routes';
+import { checkMaintenanceWindows } from './lib/maintenance';
 import { emitWebhookEvent } from './lib/webhooks';
 import { evaluateSelfHealing } from './lib/self-healing';
 
@@ -347,6 +349,25 @@ async function ensureSchema() {
   await db.execute("ALTER TABLE machines MODIFY COLUMN ram_total_mb BIGINT NULL").catch(() => {});
   await db.execute("ALTER TABLE machines MODIFY COLUMN status ENUM('online','offline','warning','maintenance','inactive','archived') NOT NULL DEFAULT 'offline'").catch(() => {});
   await db.execute("CREATE INDEX idx_tel_recorded_at ON telemetry (recorded_at)").catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS maintenance_windows (
+      id VARCHAR(36) PRIMARY KEY,
+      client_id VARCHAR(64) NOT NULL DEFAULT 'default',
+      name VARCHAR(140) NOT NULL,
+      target_type ENUM('all','group','machine') NOT NULL DEFAULT 'all',
+      target_value VARCHAR(100) NULL,
+      days_of_week VARCHAR(32) NOT NULL DEFAULT '0',
+      start_hour TINYINT NOT NULL DEFAULT 2,
+      start_minute TINYINT NOT NULL DEFAULT 0,
+      duration_minutes INT NOT NULL DEFAULT 120,
+      action_type ENUM('winget_upgrade_all','windows_update','clean_temp','reboot') NOT NULL DEFAULT 'winget_upgrade_all',
+      allow_reboot TINYINT(1) NOT NULL DEFAULT 0,
+      is_active TINYINT(1) NOT NULL DEFAULT 1,
+      last_run_at DATETIME NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_mw_schedule (is_active, start_hour, start_minute)
+    )
+  `).catch(() => {});
 
   // 4. Seeds não-destrutivos iniciais
   await db.execute(`
@@ -476,6 +497,7 @@ async function main() {
   await app.register(agentRoutes);
   await app.register(groupsRoutes);
   await app.register(webhooksRoutes);
+  await app.register(backstageRoutes);
 
   // ══════════════════════════════════════════════════════════════
   // WEBSOCKET GATEWAY — Agent Connection
@@ -742,7 +764,8 @@ async function main() {
           }
           case 'process_list':
           case 'kill_ack':
-          case 'rdp_file_result': {
+          case 'rdp_file_result':
+          case 'backstage_result': {
             const reqId = msg.payload?.req_id ?? msg.payload?.request_id;
             const pending = reqId ? agentRequests.get(reqId) : null;
             if (pending) {
@@ -823,6 +846,11 @@ async function main() {
   }
 
   // LGPD Data Retention Cron: expunge raw telemetry older than retention period (default 90 days)
+  // Maintenance Windows Scheduler (tick a cada minuto no horário de Brasília)
+  new CronJob('* * * * *', async () => {
+    await checkMaintenanceWindows(app.log);
+  }, null, true, 'America/Sao_Paulo');
+
   const RETENTION_DAYS = Number(process.env.TELEMETRY_RETENTION_DAYS ?? 90);
   new CronJob('0 3 * * *', async () => {
     try {

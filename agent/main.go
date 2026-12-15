@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.56"
+	AgentVersion     = "2.50.57"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -587,6 +587,13 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			}
 			json.Unmarshal(cmd["payload"], &p)
 			a.handleRDPInputLock(p.SessionID, p.Locked)
+		case "backstage_op":
+			var p map[string]interface{}
+			if json.Unmarshal(cmd["payload"], &p) == nil {
+				reqID, _ := p["request_id"].(string)
+				op, _ := p["op"].(string)
+				go a.handleBackstageRequest(reqID, op, p)
+			}
 
 		case "restart_service":
 			// Spawna processo filho detachado — terminal não perde conexão

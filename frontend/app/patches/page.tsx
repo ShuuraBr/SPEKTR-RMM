@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   Shield, RefreshCw, AlertTriangle, CheckCircle, XCircle, Clock, Monitor,
   ChevronDown, ChevronUp, Play, Loader, Package, Sparkles, Search, X, ArrowRight,
+  CalendarClock, Trash2, Power,
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
@@ -39,6 +40,24 @@ interface PatchResult {
   id: string; machine_id: string; hostname: string; kb_number: string;
   status: string; output: string; exit_code: number; reboot_required: number; installed_at: string;
 }
+interface MaintenanceWindow {
+  id: string; name: string; target_type: 'all' | 'group' | 'machine'; target_value: string | null;
+  days_of_week: string; start_hour: number; start_minute: number; duration_minutes: number;
+  action_type: 'winget_upgrade_all' | 'windows_update' | 'clean_temp' | 'reboot';
+  allow_reboot: number; is_active: number; last_run_at: string | null;
+}
+
+const WEEKDAYS = [
+  { id: 0, label: 'Dom' }, { id: 1, label: 'Seg' }, { id: 2, label: 'Ter' },
+  { id: 3, label: 'Qua' }, { id: 4, label: 'Qui' }, { id: 5, label: 'Sex' }, { id: 6, label: 'Sáb' },
+];
+
+const MW_ACTION_LABELS: Record<string, string> = {
+  winget_upgrade_all: 'Atualizar Apps 3rd-Party (Winget)',
+  windows_update: 'Instalar Patches Windows (KBs)',
+  clean_temp: 'Limpeza de Temporários & Cache',
+  reboot: 'Reinicialização Programada',
+};
 
 export default function PatchesPage() {
   const { t } = useI18n();
@@ -56,7 +75,16 @@ export default function PatchesPage() {
   const [jobResults, setJobResults] = useState<PatchResult[]>([]);
   const [installing, setInstalling] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [tab, setTab] = useState<'summary' | 'patches' | 'thirdparty' | 'jobs'>('summary');
+  const [tab, setTab] = useState<'summary' | 'patches' | 'thirdparty' | 'jobs' | 'maintenance'>('summary');
+  const [windows, setWindows] = useState<MaintenanceWindow[]>([]);
+  const [mwName, setMwName] = useState('');
+  const [mwAction, setMwAction] = useState<'winget_upgrade_all' | 'windows_update' | 'clean_temp' | 'reboot'>('winget_upgrade_all');
+  const [mwDays, setMwDays] = useState<number[]>([0]);
+  const [mwHour, setMwHour] = useState(2);
+  const [mwMinute, setMwMinute] = useState(0);
+  const [mwAllowReboot, setMwAllowReboot] = useState(false);
+  const [mwSaving, setMwSaving] = useState(false);
+  const [mwRunningId, setMwRunningId] = useState<string | null>(null);
 
   useEffect(() => { fetchAll(); }, []);
   useEffect(() => {
@@ -67,14 +95,16 @@ export default function PatchesPage() {
   const fetchAll = async () => {
     setLoading(true);
     try {
-      const [s, j, tp] = await Promise.all([
+      const [s, j, tp, mw] = await Promise.all([
         authFetch(`${API}/api/patches/summary`).then(r => r.json()).catch(() => []),
         authFetch(`${API}/api/patches/jobs`).then(r => r.json()).catch(() => []),
         authFetch(`${API}/api/patches/third-party`).then(r => r.json()).catch(() => []),
+        authFetch(`${API}/api/maintenance-windows`).then(r => r.json()).catch(() => []),
       ]);
       setSummary(Array.isArray(s) ? s : []);
       setJobs(Array.isArray(j) ? j : []);
       setThirdParty(Array.isArray(tp) ? tp : []);
+      setWindows(Array.isArray(mw) ? mw : []);
     } finally {
       setLoading(false);
     }
@@ -231,6 +261,71 @@ export default function PatchesPage() {
     return <Shield size={11} />;
   };
 
+  const createMaintenanceWindow = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mwName.trim() || mwDays.length === 0) return;
+    setMwSaving(true);
+    try {
+      const r = await authFetch(`${API}/api/maintenance-windows`, {
+        method: 'POST',
+        body: JSON.stringify({
+          name: mwName.trim(),
+          target_type: selectedMachine ? 'machine' : 'all',
+          target_value: selectedMachine || undefined,
+          days_of_week: mwDays,
+          start_hour: mwHour,
+          start_minute: mwMinute,
+          duration_minutes: 120,
+          action_type: mwAction,
+          allow_reboot: mwAllowReboot,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setMwName('');
+        setFeedback('Janela de manutenção criada e agendada (horário de Brasília).');
+        fetchAll();
+      } else {
+        setFeedback(`Erro: ${d.error || 'falha ao criar janela'}`);
+      }
+    } finally {
+      setMwSaving(false);
+    }
+  };
+
+  const toggleMaintenanceWindow = async (w: MaintenanceWindow) => {
+    const next = !w.is_active;
+    const r = await authFetch(`${API}/api/maintenance-windows/${w.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ is_active: next }),
+    });
+    if (r.ok) {
+      setWindows(prev => prev.map(item => (item.id === w.id ? { ...item, is_active: next ? 1 : 0 } : item)));
+    }
+  };
+
+  const deleteMaintenanceWindow = async (w: MaintenanceWindow) => {
+    if (!window.confirm(`Excluir janela de manutenção "${w.name}"?`)) return;
+    const r = await authFetch(`${API}/api/maintenance-windows/${w.id}`, { method: 'DELETE' });
+    if (r.ok) setWindows(prev => prev.filter(item => item.id !== w.id));
+  };
+
+  const runMaintenanceNow = async (w: MaintenanceWindow) => {
+    setMwRunningId(w.id);
+    try {
+      const r = await authFetch(`${API}/api/maintenance-windows/${w.id}/run-now`, { method: 'POST', body: '{}' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setFeedback(`Janela "${w.name}" disparada: ${d.machines} alvos (${d.delivered} online, ${d.queued} na fila offline).`);
+        fetchAll();
+      } else {
+        setFeedback(`Erro ao executar janela: ${d.error || 'falha'}`);
+      }
+    } finally {
+      setMwRunningId(null);
+    }
+  };
+
   const totalCritical = summary.reduce((a, m) => a + Number(m.critical ?? 0), 0);
   const totalImportant = summary.reduce((a, m) => a + Number(m.important ?? 0), 0);
   const totalPatches = summary.reduce((a, m) => a + Number(m.total_patches ?? 0), 0);
@@ -290,6 +385,7 @@ export default function PatchesPage() {
           ['summary', 'Resumo por Máquina'],
           ['thirdparty', `Apps de Terceiros (${totalThirdParty})`],
           ['patches', 'Windows Update (KBs)'],
+          ['maintenance', `Janelas de Manutenção (${windows.length})`],
           ['jobs', `Histórico (${jobs.length})`],
         ] as const).map(([k, l]) => (
           <button key={k} onClick={() => setTab(k)}
@@ -545,6 +641,157 @@ export default function PatchesPage() {
               Selecione uma máquina para ver os patches disponíveis.
             </div>
           )}
+        </div>
+      )}
+
+      {/* ── TAB MAINTENANCE WINDOWS ── */}
+      {tab === 'maintenance' && (
+        <div className="space-y-4">
+          <form onSubmit={createMaintenanceWindow} className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <CalendarClock size={16} className="text-[#00965E]" />
+              <span>Nova Janela de Manutenção Agendada (Horário de Brasília)</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <input
+                value={mwName}
+                onChange={e => setMwName(e.target.value)}
+                placeholder="Ex: Patches Domingo Madrugada"
+                required
+                className="bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs text-white"
+              />
+              <select
+                value={mwAction}
+                onChange={e => setMwAction(e.target.value as any)}
+                className="bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-xs text-white"
+              >
+                <option value="winget_upgrade_all">Atualizar Apps 3rd-Party (Winget)</option>
+                <option value="windows_update">Instalar Patches Windows (KBs)</option>
+                <option value="clean_temp">Limpeza de Temporários & Cache</option>
+                <option value="reboot">Reinicialização Programada</option>
+              </select>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  max={23}
+                  value={mwHour}
+                  onChange={e => setMwHour(Number(e.target.value))}
+                  className="w-20 bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-xs text-white text-center font-mono"
+                />
+                <span className="text-gray-400 font-bold">:</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={59}
+                  value={mwMinute}
+                  onChange={e => setMwMinute(Number(e.target.value))}
+                  className="w-20 bg-gray-950 border border-gray-700 rounded-lg px-2.5 py-2 text-xs text-white text-center font-mono"
+                />
+              </div>
+              <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={mwAllowReboot}
+                  onChange={e => setMwAllowReboot(e.target.checked)}
+                  className="rounded border-gray-600"
+                />
+                Permitir reinicialização automática
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAYS.map(d => {
+                  const active = mwDays.includes(d.id);
+                  return (
+                    <button
+                      type="button"
+                      key={d.id}
+                      onClick={() => setMwDays(prev => active ? prev.filter(x => x !== d.id) : [...prev, d.id].sort())}
+                      className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
+                        active
+                          ? 'bg-[#0E2E9B] border-blue-500 text-white font-semibold'
+                          : 'bg-gray-950 border-gray-700 text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="submit"
+                disabled={mwSaving || !mwName.trim() || mwDays.length === 0}
+                className="px-4 py-2 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-xs font-semibold text-white disabled:opacity-40"
+              >
+                {mwSaving ? 'Salvando...' : 'Agendar Janela'}
+              </button>
+            </div>
+          </form>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-800 text-gray-500 uppercase">
+                  <th className="text-left px-4 py-3">Janela</th>
+                  <th className="text-left px-4 py-3">Ação</th>
+                  <th className="text-left px-4 py-3">Agendamento</th>
+                  <th className="text-left px-4 py-3">Última Execução</th>
+                  <th className="text-right px-4 py-3">Controles</th>
+                </tr>
+              </thead>
+              <tbody>
+                {windows.length === 0 ? (
+                  <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-500">Nenhuma janela de manutenção agendada ainda.</td></tr>
+                ) : (
+                  windows.map(w => (
+                    <tr key={w.id} className="border-b border-gray-800/50 hover:bg-white/5">
+                      <td className="px-4 py-3 text-white font-medium">
+                        <div className="flex items-center gap-2">
+                          <span className={`w-2 h-2 rounded-full ${w.is_active ? 'bg-[#00965E]' : 'bg-gray-600'}`} />
+                          <span>{w.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-gray-300">
+                        {MW_ACTION_LABELS[w.action_type] || w.action_type}
+                        {w.allow_reboot ? <span className="ml-1.5 text-[10px] text-amber-400">(Reboot ON)</span> : null}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-blue-300">
+                        {String(w.days_of_week).split(',').map(d => WEEKDAYS[Number(d)]?.label || d).join(', ')} ·{' '}
+                        {String(w.start_hour).padStart(2, '0')}:{String(w.start_minute).padStart(2, '0')}
+                      </td>
+                      <td className="px-4 py-3 text-gray-400">{w.last_run_at ? fmt(w.last_run_at) : 'Aguardando'}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            onClick={() => runMaintenanceNow(w)}
+                            disabled={mwRunningId === w.id}
+                            className="px-2.5 py-1 rounded bg-[#0E2E9B] hover:bg-blue-800 text-white flex items-center gap-1 disabled:opacity-40"
+                          >
+                            <Play size={10} /> {mwRunningId === w.id ? 'Executando...' : 'Rodar agora'}
+                          </button>
+                          <button
+                            onClick={() => toggleMaintenanceWindow(w)}
+                            className={`p-1.5 rounded border ${w.is_active ? 'bg-[#00965E]/20 border-[#00965E]/40 text-emerald-300' : 'bg-gray-800 border-gray-700 text-gray-400'}`}
+                            title={w.is_active ? 'Pausar janela' : 'Ativar janela'}
+                          >
+                            <Power size={11} />
+                          </button>
+                          <button
+                            onClick={() => deleteMaintenanceWindow(w)}
+                            className="p-1.5 rounded bg-gray-800 hover:bg-red-600 border border-gray-700 text-gray-400 hover:text-white"
+                            title="Excluir janela"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
