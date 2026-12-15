@@ -4,13 +4,13 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"os/exec"
 	"strings"
 	"time"
 
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 )
 
 const (
@@ -72,27 +72,42 @@ func checkAndRecoverAgent() {
 	}
 }
 
-// installWatchdogService registra o serviço SpektrWatchdog no SCM do Windows
+// installWatchdogService registra o serviço SpektrWatchdog via API nativa do SCM (zero sc.exe)
 func installWatchdogService(destPath string) {
-	binPath := fmt.Sprintf(`"%s" --watchdog`, destPath)
-	_ = exec.Command("sc", "stop", watchdogServiceName).Run()
-	_ = exec.Command("sc", "delete", watchdogServiceName).Run()
-	time.Sleep(500 * time.Millisecond)
-
-	out, err := execTimeoutCombined(15*time.Second, "sc", "create", watchdogServiceName,
-		fmt.Sprintf("binPath= %s", binPath),
-		fmt.Sprintf("DisplayName= %s", watchdogDisplayName),
-		"start= auto",
-	)
+	m, err := mgr.Connect()
 	if err != nil {
-		log.Printf("[INSTALL] Falha ao registrar Watchdog: %v | %s", err, string(out))
+		log.Printf("[INSTALL] Watchdog SCM connect falhou: %v", err)
 		return
 	}
+	defer m.Disconnect()
 
-	execTimeoutCombined(10*time.Second, "sc", "description", watchdogServiceName, "Spektr RMM Supervisor - Garante alta disponibilidade e recuperação autônoma do agente")
-	execTimeoutCombined(10*time.Second, "sc", "failure", watchdogServiceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000")
-	if out, err = execTimeoutCombined(30*time.Second, "sc", "start", watchdogServiceName); err != nil {
-		log.Printf("[INSTALL] Watchdog start: %v | %s", err, string(out))
+	if existing, errOpen := m.OpenService(watchdogServiceName); errOpen == nil {
+		_, _ = existing.Control(svc.Stop)
+		time.Sleep(500 * time.Millisecond)
+		_ = existing.Delete()
+		existing.Close()
+		time.Sleep(800 * time.Millisecond)
+	}
+
+	s, err := m.CreateService(watchdogServiceName, destPath, mgr.Config{
+		DisplayName: watchdogDisplayName,
+		Description: "Spektr RMM Supervisor - Garante alta disponibilidade e recuperação autônoma do agente",
+		StartType:   mgr.StartAutomatic,
+	}, "--watchdog")
+	if err != nil {
+		log.Printf("[INSTALL] Falha ao registrar Watchdog no SCM: %v", err)
+		return
+	}
+	defer s.Close()
+
+	_ = s.SetRecoveryActions([]mgr.RecoveryAction{
+		{Type: mgr.ServiceRestart, Delay: 5 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 10 * time.Second},
+		{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+	}, 86400)
+
+	if errStart := s.Start(); errStart != nil {
+		log.Printf("[INSTALL] Watchdog start: %v", errStart)
 	} else {
 		log.Printf("[INSTALL] SpektrWatchdog instalado e ativo com sucesso.")
 	}

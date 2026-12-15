@@ -12,6 +12,7 @@ import (
 	"github.com/yusufpapurcu/wmi"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
+	"golang.org/x/sys/windows/svc/mgr"
 	"io"
 	"log"
 	"math"
@@ -37,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.53"
+	AgentVersion     = "2.50.54"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -1077,19 +1078,71 @@ func installService(serverURL, apiKey string) {
 	if err := saveConfig(&AgentConfig{ServerURL: serverURL, APIKey: apiKey, MachineID: machineID}); err != nil {
 		log.Fatalf("[INSTALL] config: %v", err)
 	}
-	log.Printf("[INSTALL] config salva, criando serviço...")
-	out, err := execTimeoutCombined(15*time.Second, "sc", "create", serviceName, fmt.Sprintf("binPath= \"%s\"", finalDestPath), fmt.Sprintf("DisplayName= %s", serviceDisplayName), "start= auto")
-	if err != nil {
-		_, _ = execTimeoutCombined(10*time.Second, "sc", "config", serviceName, fmt.Sprintf("binPath= \"%s\"", finalDestPath), "start= auto")
-	}
-	execTimeoutCombined(10*time.Second, "sc", "description", serviceName, "Spektr Remote Monitoring Agent")
-	execTimeoutCombined(10*time.Second, "sc", "failure", serviceName, "reset=", "86400", "actions=", "restart/5000/restart/10000/restart/30000")
-	if out, err = execTimeoutCombined(30*time.Second, "sc", "start", serviceName); err != nil {
-		log.Printf("[INSTALL] start: %v | %s", err, out)
+	log.Printf("[INSTALL] config salva, registrando serviço Windows via SCM nativo...")
+	svcStarted := false
+	if m, err := mgr.Connect(); err == nil {
+		defer m.Disconnect()
+		// Remove ou atualiza serviço anterior se existir
+		if existing, errOpen := m.OpenService(serviceName); errOpen == nil {
+			_, _ = existing.Control(svc.Stop)
+			time.Sleep(1 * time.Second)
+			_ = existing.Delete()
+			existing.Close()
+			time.Sleep(1 * time.Second)
+		}
+		s, errCreate := m.CreateService(serviceName, finalDestPath, mgr.Config{
+			DisplayName: serviceDisplayName,
+			Description: "Spektr Remote Monitoring Agent",
+			StartType:   mgr.StartAutomatic,
+		})
+		if errCreate != nil {
+			// Se o serviço estava marcado para deleção ou ainda existia, tenta atualizar config
+			if existing, errOpen := m.OpenService(serviceName); errOpen == nil {
+				s = existing
+				errCreate = s.UpdateConfig(mgr.Config{
+					BinaryPathName: fmt.Sprintf(`"%s"`, finalDestPath),
+					DisplayName:    serviceDisplayName,
+					Description:    "Spektr Remote Monitoring Agent",
+					StartType:      mgr.StartAutomatic,
+				})
+			}
+		}
+		if errCreate != nil {
+			log.Printf("[INSTALL] Falha ao registrar serviço %s no SCM: %v", serviceName, errCreate)
+		} else {
+			defer s.Close()
+			_ = s.SetRecoveryActions([]mgr.RecoveryAction{
+				{Type: mgr.ServiceRestart, Delay: 3 * time.Second},
+				{Type: mgr.ServiceRestart, Delay: 10 * time.Second},
+				{Type: mgr.ServiceRestart, Delay: 30 * time.Second},
+			}, 86400)
+			if errStart := s.Start(); errStart != nil {
+				log.Printf("[INSTALL] Falha ao iniciar serviço %s: %v", serviceName, errStart)
+			} else {
+				log.Printf("[INSTALL] serviço %s instalado e iniciado com sucesso!", serviceName)
+				svcStarted = true
+			}
+		}
 	} else {
-		log.Printf("[INSTALL] serviço iniciado")
+		log.Printf("[INSTALL] Sem acesso ao SCM (%v) — usando modo autônomo", err)
 	}
-	installWatchdogService(finalDestPath)
+
+	if !svcStarted {
+		log.Printf("[INSTALL] Modo serviço indisponível — iniciando agente em modo autônomo em segundo plano...")
+		bg := exec.Command(finalDestPath)
+		bg.Dir = installDir
+		bg.SysProcAttr = &syscall.SysProcAttr{
+			CreationFlags: 0x00000008 | 0x00000200 | 0x08000000, // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+		}
+		if errBg := bg.Start(); errBg != nil {
+			log.Printf("[INSTALL] Falha no fallback autônomo: %v", errBg)
+		} else {
+			_ = bg.Process.Release()
+			log.Printf("[INSTALL] Agente iniciado em modo autônomo (PID %d)", bg.Process.Pid)
+		}
+	} else {
+		installWatchdogService(finalDestPath)
+	}
 	log.Printf("Spektr Agent instalado! MachineID: %s Servidor: %s Config: %s", machineID, serverURL, configPath)
 	fmt.Printf("Spektr Agent instalado!\n  MachineID: %s\n  Servidor : %s\n  Config   : %s\n", machineID, serverURL, configPath)
 }
