@@ -1,7 +1,7 @@
 // backend/src/routes/reports.routes.ts
 // Spektr RMM — Executive & Analytics Reports
 import { FastifyPluginAsync } from 'fastify';
-import { db, requireAuth } from '../lib/context';
+import { db, requireAuth, agentSockets, signCommand } from '../lib/context';
 
 export const reportsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/reports/overview', { preHandler: requireAuth }, async (req: any) => {
@@ -252,5 +252,131 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
       cid ? [cid] : []
     ) as any;
     return r;
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SEGURANÇA & COMPLIANCE (Postura de Endpoints + Métricas Executivas)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/reports/compliance', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const whereClient = cid ? 'AND m.client_id=?' : '';
+    const clientParams = cid ? [cid] : [];
+
+    const [
+      [rows],
+      [kbRows],
+      [tpRows],
+      [mwRows],
+      [auditRows],
+    ]: any = await Promise.all([
+      db.execute(
+        `SELECT m.id, m.hostname, m.status, m.os_name, m.agent_version, m.last_seen,
+                sp.score, sp.bitlocker_enabled, sp.bitlocker_status,
+                sp.antivirus_name, sp.antivirus_enabled, sp.antivirus_up_to_date,
+                sp.firewall_domain, sp.firewall_private, sp.firewall_public,
+                sp.uac_enabled, sp.rdp_nla_enabled,
+                sp.open_ports_json, sp.risk_flags_json, sp.collected_at
+         FROM machines m
+         LEFT JOIN machine_security_posture sp ON sp.machine_id = m.id
+         WHERE m.deleted_at IS NULL AND m.status NOT IN ('inactive','archived') ${whereClient}
+         ORDER BY COALESCE(sp.score, -1) ASC, m.hostname ASC`,
+        clientParams
+      ),
+      db.execute(
+        `SELECT COUNT(*) as cnt FROM machine_patches mp
+         INNER JOIN machines m ON m.id = mp.machine_id
+         WHERE m.deleted_at IS NULL AND m.status NOT IN ('inactive','archived') ${whereClient}`,
+        clientParams
+      ).catch(() => [[{ cnt: 0 }]]),
+      db.execute(
+        `SELECT COUNT(*) as cnt FROM machine_third_party_patches tp
+         INNER JOIN machines m ON m.id = tp.machine_id
+         WHERE m.deleted_at IS NULL AND m.status NOT IN ('inactive','archived') ${whereClient}`,
+        clientParams
+      ).catch(() => [[{ cnt: 0 }]]),
+      db.execute(
+        `SELECT COUNT(*) as cnt FROM maintenance_windows WHERE is_active=1 ${cid ? 'AND client_id=?' : ''}`,
+        clientParams
+      ).catch(() => [[{ cnt: 0 }]]),
+      db.execute(
+        `SELECT
+           SUM(action LIKE '%usb%') as usb_events,
+           SUM(action LIKE '%hardware%' OR action LIKE '%hash%') as hw_events
+         FROM audit_log
+         WHERE created_at >= NOW() - INTERVAL 30 DAY ${cid ? 'AND client_id=?' : ''}`,
+        clientParams
+      ).catch(() => [[{ usb_events: 0, hw_events: 0 }]]),
+    ]);
+
+    const list = (rows || []).map((r: any) => {
+      let openPorts: number[] = [];
+      let riskFlags: string[] = [];
+      try { openPorts = r.open_ports_json ? JSON.parse(r.open_ports_json) : []; } catch {}
+      try { riskFlags = r.risk_flags_json ? JSON.parse(r.risk_flags_json) : []; } catch {}
+      return {
+        id: r.id,
+        hostname: r.hostname,
+        status: r.status,
+        os_name: r.os_name,
+        agent_version: r.agent_version,
+        audited: r.collected_at != null,
+        score: r.score != null ? Number(r.score) : null,
+        bitlocker_enabled: Boolean(r.bitlocker_enabled),
+        bitlocker_status: r.bitlocker_status || 'Não auditado',
+        antivirus_name: r.antivirus_name || 'Não auditado',
+        antivirus_enabled: Boolean(r.antivirus_enabled),
+        antivirus_up_to_date: Boolean(r.antivirus_up_to_date),
+        firewall_ok: Boolean(r.firewall_domain && r.firewall_private && r.firewall_public),
+        firewall_domain: Boolean(r.firewall_domain),
+        firewall_private: Boolean(r.firewall_private),
+        firewall_public: Boolean(r.firewall_public),
+        uac_enabled: Boolean(r.uac_enabled),
+        rdp_nla_enabled: Boolean(r.rdp_nla_enabled),
+        open_ports: openPorts,
+        risk_flags: riskFlags,
+        collected_at: r.collected_at,
+      };
+    });
+
+    const audited = list.filter((m: any) => m.audited);
+    const nAud = audited.length;
+    const pctOf = (count: number) => (nAud > 0 ? Math.round((count / nAud) * 100) : 0);
+    const avgScore = nAud > 0 ? Math.round(audited.reduce((a: number, m: any) => a + (m.score ?? 0), 0) / nAud) : 0;
+
+    return {
+      summary: {
+        total_machines: list.length,
+        audited_machines: nAud,
+        avg_score: avgScore,
+        bitlocker_pct: pctOf(audited.filter((m: any) => m.bitlocker_enabled).length),
+        antivirus_pct: pctOf(audited.filter((m: any) => m.antivirus_enabled && m.antivirus_up_to_date).length),
+        firewall_pct: pctOf(audited.filter((m: any) => m.firewall_ok).length),
+        uac_pct: pctOf(audited.filter((m: any) => m.uac_enabled).length),
+        pending_windows_kbs: Number(kbRows?.[0]?.cnt ?? 0),
+        pending_third_party: Number(tpRows?.[0]?.cnt ?? 0),
+        active_maintenance_windows: Number(mwRows?.[0]?.cnt ?? 0),
+        usb_events_30d: Number(auditRows?.[0]?.usb_events ?? 0),
+        hw_events_30d: Number(auditRows?.[0]?.hw_events ?? 0),
+      },
+      machines: list,
+    };
+  });
+
+  app.post('/api/reports/compliance/scan', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows]: any = cid
+      ? await db.execute(`SELECT id FROM machines WHERE client_id=? AND status='online'`, [cid])
+      : await db.execute(`SELECT id FROM machines WHERE status='online'`);
+    let triggered = 0;
+    for (const row of rows || []) {
+      const sock = agentSockets.get(row.id);
+      if (sock && sock.readyState === sock.OPEN) {
+        try {
+          sock.send(JSON.stringify(signCommand('scan_security_posture', {})));
+          triggered++;
+        } catch {}
+      }
+    }
+    return { ok: true, triggered };
   });
 };

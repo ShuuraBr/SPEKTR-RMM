@@ -38,7 +38,7 @@ var defaultKey = ""
 // Bump AgentVersion together with CODE_AGENT_VERSION in backend/src/index.ts.
 // (Their divergence drove auto-update out of sync for 7 releases.)
 const (
-	AgentVersion     = "2.50.57"
+	AgentVersion     = "2.50.58"
 	TelemetryEvery   = 60 * time.Second
 	InventoryEvery   = 6 * time.Hour
 	ReconnectWait    = 15 * time.Second
@@ -594,6 +594,8 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 				op, _ := p["op"].(string)
 				go a.handleBackstageRequest(reqID, op, p)
 			}
+		case "scan_security_posture":
+			go a.sendSecurityPosture()
 
 		case "restart_service":
 			// Spawna processo filho detachado — terminal não perde conexão

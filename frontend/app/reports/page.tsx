@@ -20,7 +20,7 @@ const BLUE   = '#3B82F6';
 const RED    = '#EF4444';
 const PURPLE = '#8B5CF6';
 
-type ReportTab = 'executive' | 'overview' | 'telemetry' | 'inventory' | 'licenses' | 'logins' | 'rankings' | 'compare' | 'history';
+type ReportTab = 'executive' | 'compliance' | 'overview' | 'telemetry' | 'inventory' | 'licenses' | 'logins' | 'rankings' | 'compare' | 'history';
 type ScopeType = 'all' | 'group' | 'machine';
 
 interface Machine { id: string; hostname: string; status: string; }
@@ -46,6 +46,9 @@ export default function ReportsPage() {
   const [execHourlyRate, setExecHourlyRate] = useState(120);
 
   const [overview, setOverview]   = useState<any>(null);
+  const [compliance, setCompliance] = useState<{ summary: any; machines: any[] } | null>(null);
+  const [scanningCompliance, setScanningCompliance] = useState(false);
+  const [complianceMsg, setComplianceMsg] = useState('');
   const [telemetry, setTelemetry] = useState<any[]>([]);
   const [inventory, setInventory] = useState<any[]>([]);
   const [licensesData, setLicensesData] = useState<{ osLicenses: any[], software: any[] } | null>(null);
@@ -75,8 +78,15 @@ export default function ReportsPage() {
       }
 
       if (tab === 'executive' || tab === 'overview') {
-        const d = await authFetch(`${API}/api/reports/overview`).then(r => r.json());
+        const [d, comp] = await Promise.all([
+          authFetch(`${API}/api/reports/overview`).then(r => r.json()),
+          authFetch(`${API}/api/reports/compliance`).then(r => r.json()).catch(() => null),
+        ]);
         setOverview(d);
+        if (comp?.summary) setCompliance(comp);
+      } else if (tab === 'compliance') {
+        const comp = await authFetch(`${API}/api/reports/compliance`).then(r => r.json()).catch(() => null);
+        if (comp?.summary) setCompliance(comp);
       } else if (tab === 'telemetry') {
         const params = new URLSearchParams({ period });
         if (scope === 'group' && selectedGroup) params.set('group_id', selectedGroup);
@@ -250,20 +260,45 @@ export default function ReportsPage() {
       alternateRowStyles: { fillColor: [245, 247, 250] },
     });
 
-    // Tabela 2: Auditoria de Segurança & LGPD
+    // Tabela 2: Auditoria Real de Segurança, Compliance & LGPD
+    const cs = compliance?.summary;
     autoTable(doc, {
       startY: (doc as any).lastAutoTable.finalY + 10,
-      head: [['Auditoria de Segurança, Compliance & LGPD', 'Status de Integridade']],
+      head: [['Auditoria de Segurança, Compliance & LGPD', 'Status Real do Parque']],
       body: [
-        ['Trilha Criptográfica de Auditoria', 'Ativa — Encadeamento de blocos SHA-256 estilo blockchain'],
-        ['Controle e Bloqueio de Dispositivos USB', 'Habilitado — Prevenção de vazamento de dados em pendrives'],
-        ['Isolamento de Contas e Acessos Administrativos', '100% Auditável — Acessos remotos autorizados e registrados'],
-        ['Expurgo Autônomo de Máquinas Inativas', 'Smart Billing Guard ativo — Sem cobranças indevidas de endpoints órfãos'],
+        ['Score Médio de Postura de Segurança', cs ? `${cs.avg_score}/100 (${cs.audited_machines}/${cs.total_machines} máquinas auditadas)` : 'Aguardando primeira auditoria do agente'],
+        ['Criptografia de Disco (BitLocker)', cs ? `${cs.bitlocker_pct}% das estações auditadas protegidas` : 'Em coleta'],
+        ['Antivírus Ativo & Atualizado', cs ? `${cs.antivirus_pct}% em conformidade (SecurityCenter2 / Defender)` : 'Em coleta'],
+        ['Firewall Windows (Domínio/Privado/Público)', cs ? `${cs.firewall_pct}% com os 3 perfis ativos` : 'Em coleta'],
+        ['UAC (Controle de Conta de Usuário)', cs ? `${cs.uac_pct}% habilitado` : 'Em coleta'],
+        ['Patches Pendentes (Windows + Winget 3rd-Party)', cs ? `${cs.pending_windows_kbs} KBs Windows · ${cs.pending_third_party} apps 3rd-party · ${cs.active_maintenance_windows} janela(s) agendada(s)` : 'Monitorado'],
+        ['Trilha Criptográfica & DLP (USB / Hardware Hash)', cs ? `SHA-256 ativa · ${cs.usb_events_30d} eventos USB · ${cs.hw_events_30d} alertas de hardware (30d)` : 'SHA-256 ativa'],
       ],
       styles: { fontSize: 8, cellPadding: 3 },
-      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [245, 247, 250] },
+      headStyles: { fillColor: [0, 9, 40], textColor: 255, fontStyle: 'bold' },
+      alternateRowStyles: { fillColor: [242, 245, 255] },
     });
+
+    // Tabela 3: Top Máquinas com Riscos de Segurança (quando houver)
+    const riskyMachines = (compliance?.machines ?? [])
+      .filter((m: any) => m.audited && (m.score ?? 100) < 90)
+      .slice(0, 8);
+    if (riskyMachines.length > 0) {
+      autoTable(doc, {
+        startY: (doc as any).lastAutoTable.finalY + 10,
+        head: [['Estação', 'Score', 'Antivírus', 'BitLocker', 'Principais Alertas de Risco']],
+        body: riskyMachines.map((m: any) => [
+          m.hostname,
+          `${m.score}/100`,
+          m.antivirus_enabled ? (m.antivirus_name || 'Ativo') : 'INATIVO',
+          m.bitlocker_enabled ? 'Protegido' : 'Desativado',
+          (m.risk_flags || []).slice(0, 2).join('; ') || 'Revisar postura',
+        ]),
+        styles: { fontSize: 7.5, cellPadding: 2.5 },
+        headStyles: { fillColor: [0, 150, 94], textColor: 255, fontStyle: 'bold' },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+      });
+    }
 
     // Assinaturas
     const sigY = (doc as any).lastAutoTable.finalY + 28;
@@ -278,9 +313,43 @@ export default function ReportsPage() {
     doc.save(`relatorio_executivo_${execClientName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.pdf`);
   };
 
+  const triggerComplianceScan = async () => {
+    setScanningCompliance(true);
+    setComplianceMsg('');
+    try {
+      const r = await authFetch(`${API}/api/reports/compliance/scan`, { method: 'POST', body: '{}' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setComplianceMsg(`Auditoria disparada para ${d.triggered ?? 0} máquina(s) online. Atualizando resultados...`);
+        setTimeout(() => { loadTab(); }, 3500);
+      } else {
+        setComplianceMsg('Não foi possível disparar a auditoria agora.');
+      }
+    } finally {
+      setScanningCompliance(false);
+    }
+  };
+
   const exportPDF = () => {
     if (tab === 'executive') {
       generateExecutivePDF();
+      return;
+    }
+    if (tab === 'compliance' && compliance) {
+      generatePDF(
+        'Auditoria de Segurança & Compliance (LGPD)',
+        ['Máquina', 'Score', 'Antivírus', 'BitLocker', 'Firewall', 'UAC', 'Portas', 'Alertas'],
+        (compliance.machines || []).map((m: any) => [
+          m.hostname,
+          m.audited ? `${m.score}/100` : 'Pendente',
+          m.audited ? `${m.antivirus_name} (${m.antivirus_enabled ? 'ON' : 'OFF'})` : '—',
+          m.audited ? (m.bitlocker_enabled ? 'ON' : 'OFF') : '—',
+          m.audited ? (m.firewall_ok ? '3/3 ON' : 'Parcial/OFF') : '—',
+          m.audited ? (m.uac_enabled ? 'ON' : 'OFF') : '—',
+          (m.open_ports || []).slice(0, 6).join(', ') || '—',
+          (m.risk_flags || []).join('; ') || 'Conforme',
+        ])
+      );
       return;
     }
     if (tab === 'overview' && overview) {
@@ -362,6 +431,7 @@ export default function ReportsPage() {
 
   const tabs: [ReportTab, string][] = [
     ['executive', '👔 Relatório Executivo (ROI)'],
+    ['compliance', '🛡️ Segurança & Compliance'],
     ['overview', t('reports.overview', 'Visão Geral')],
     ['telemetry', t('reports.telemetry', 'Telemetria')],
     ['inventory', t('reports.inventory', 'Inventário')],
@@ -480,6 +550,154 @@ export default function ReportsPage() {
       </div>
 
       {loading && <div className="flex items-center justify-center h-40 text-gray-500"><RefreshCw size={20} className="animate-spin mr-2"/> Carregando dados...</div>}
+
+      {/* ── SEGURANÇA & COMPLIANCE (POSTURA DE ENDPOINTS) ── */}
+      {!loading && tab === 'compliance' && (
+        <div className="space-y-5">
+          <div className="bg-white dark:bg-[#000928]/90 border border-slate-200 dark:border-gray-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Shield size={18} className="text-[#00965E]" />
+                Postura de Segurança & Compliance LGPD do Parque
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
+                Auditoria nativa de BitLocker, Antivírus (SecurityCenter2), Firewall (3 perfis), UAC e portas TCP expostas.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                onClick={triggerComplianceScan}
+                disabled={scanningCompliance}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-800 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                <RefreshCw size={13} className={scanningCompliance ? 'animate-spin' : ''} />
+                {scanningCompliance ? 'Auditando...' : 'Auditar Parque Agora'}
+              </button>
+              <button
+                onClick={generateExecutivePDF}
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white text-xs font-semibold"
+              >
+                <Download size={13} /> PDF Executivo Completo
+              </button>
+            </div>
+          </div>
+
+          {complianceMsg && (
+            <div className="px-4 py-2.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-300">
+              {complianceMsg}
+            </div>
+          )}
+
+          {compliance?.summary && (
+            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
+              {[
+                { label: 'Score Médio', value: `${compliance.summary.avg_score}/100`, color: compliance.summary.avg_score >= 80 ? 'text-[#00965E]' : compliance.summary.avg_score >= 55 ? 'text-amber-400' : 'text-red-400' },
+                { label: 'BitLocker', value: `${compliance.summary.bitlocker_pct}%`, color: compliance.summary.bitlocker_pct >= 80 ? 'text-[#00965E]' : 'text-amber-400' },
+                { label: 'Antivírus OK', value: `${compliance.summary.antivirus_pct}%`, color: compliance.summary.antivirus_pct >= 90 ? 'text-[#00965E]' : 'text-red-400' },
+                { label: 'Firewall 3/3', value: `${compliance.summary.firewall_pct}%`, color: compliance.summary.firewall_pct >= 90 ? 'text-[#00965E]' : 'text-amber-400' },
+                { label: 'UAC Ativo', value: `${compliance.summary.uac_pct}%`, color: 'text-blue-400' },
+                { label: 'Patches Pend.', value: `${compliance.summary.pending_windows_kbs + compliance.summary.pending_third_party}`, color: 'text-amber-400' },
+              ].map((k, idx) => (
+                <div key={idx} className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-3.5">
+                  <p className="text-[11px] text-gray-500 uppercase font-medium">{k.label}</p>
+                  <p className={`text-2xl font-bold mt-1 ${k.color}`}>{k.value}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-800 text-gray-500 uppercase">
+                  <th className="text-left px-4 py-3">Máquina</th>
+                  <th className="text-center px-3 py-3">Score</th>
+                  <th className="text-left px-3 py-3">Antivírus</th>
+                  <th className="text-center px-3 py-3">BitLocker</th>
+                  <th className="text-center px-3 py-3">Firewall</th>
+                  <th className="text-center px-3 py-3">UAC</th>
+                  <th className="text-left px-3 py-3">Portas TCP</th>
+                  <th className="text-left px-4 py-3">Alertas de Risco</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(compliance?.machines || []).map((m: any) => (
+                  <tr key={m.id} className="border-b border-gray-800/50 hover:bg-white/5">
+                    <td className="px-4 py-3 font-medium text-white">
+                      <div className="flex items-center gap-2">
+                        <span className={`w-2 h-2 rounded-full ${m.status === 'online' ? 'bg-[#00965E]' : 'bg-gray-600'}`} />
+                        <span>{m.hostname}</span>
+                      </div>
+                      <span className="text-[10px] text-gray-500">{m.agent_version ? `v${m.agent_version}` : '—'}</span>
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      {!m.audited ? (
+                        <span className="px-2 py-0.5 rounded bg-gray-800 text-gray-400">Aguardando</span>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded-full font-bold ${
+                          m.score >= 80 ? 'bg-[#00965E]/20 text-emerald-300' :
+                          m.score >= 55 ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/20 text-red-300'
+                        }`}>
+                          {m.score}/100
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3">
+                      {m.audited ? (
+                        <span className={m.antivirus_enabled ? 'text-emerald-300' : 'text-red-400 font-semibold'}>
+                          {m.antivirus_name} {!m.antivirus_enabled ? '(OFF)' : !m.antivirus_up_to_date ? '(Desat.)' : ''}
+                        </span>
+                      ) : <span className="text-gray-500">—</span>}
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      {m.audited ? (
+                        <span className={m.bitlocker_enabled ? 'text-emerald-400 font-semibold' : 'text-amber-400'}>
+                          {m.bitlocker_enabled ? 'Protegido' : 'Desativado'}
+                        </span>
+                      ) : <span className="text-gray-500">—</span>}
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      {m.audited ? (
+                        <span className={m.firewall_ok ? 'text-emerald-400 font-semibold' : 'text-red-400'}>
+                          {m.firewall_ok ? '3/3 ON' : `${[m.firewall_domain, m.firewall_private, m.firewall_public].filter(Boolean).length}/3`}
+                        </span>
+                      ) : <span className="text-gray-500">—</span>}
+                    </td>
+                    <td className="px-3 py-3 text-center">
+                      {m.audited ? (
+                        <span className={m.uac_enabled ? 'text-emerald-400' : 'text-red-400'}>
+                          {m.uac_enabled ? 'ON' : 'OFF'}
+                        </span>
+                      ) : <span className="text-gray-500">—</span>}
+                    </td>
+                    <td className="px-3 py-3 font-mono text-[11px] text-gray-400">
+                      {(m.open_ports || []).length > 0 ? (m.open_ports || []).slice(0, 6).join(', ') : '—'}
+                    </td>
+                    <td className="px-4 py-3 text-gray-300">
+                      {!m.audited ? (
+                        <span className="text-gray-500">Atualize agente para v2.50.58+</span>
+                      ) : (m.risk_flags || []).length === 0 ? (
+                        <span className="text-emerald-400 flex items-center gap-1"><CheckCircle size={12} /> 100% Conforme</span>
+                      ) : (
+                        <div className="space-y-0.5">
+                          {(m.risk_flags || []).slice(0, 3).map((rf: string, i: number) => (
+                            <div key={i} className="text-amber-300 flex items-center gap-1">
+                              <AlertTriangle size={11} className="shrink-0" /> {rf}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {(!compliance?.machines || compliance.machines.length === 0) && (
+                  <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">Nenhuma máquina ativa encontrada.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
       {/* ── RELATÓRIO EXECUTIVO (ROI & DECISORES) ── */}
       {!loading && tab === 'executive' && (

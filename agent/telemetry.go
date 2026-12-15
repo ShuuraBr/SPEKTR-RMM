@@ -1637,6 +1637,7 @@ func (a *Agent) inventoryLoop(ctx context.Context) {
 		a.send(map[string]interface{}{"type": "inventory", "payload": inv})
 		go a.scanPatches()
 		go a.scanThirdPartyPatches()
+		go a.sendSecurityPosture()
 		ramType := ""
 		if len(inv.RAM) > 0 {
 			ramType = inv.RAM[0].Type

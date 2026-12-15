@@ -368,6 +368,26 @@ async function ensureSchema() {
       INDEX idx_mw_schedule (is_active, start_hour, start_minute)
     )
   `).catch(() => {});
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS machine_security_posture (
+      machine_id VARCHAR(100) PRIMARY KEY,
+      score INT NOT NULL DEFAULT 0,
+      bitlocker_enabled TINYINT(1) NOT NULL DEFAULT 0,
+      bitlocker_status VARCHAR(80) NULL,
+      antivirus_name VARCHAR(160) NULL,
+      antivirus_enabled TINYINT(1) NOT NULL DEFAULT 0,
+      antivirus_up_to_date TINYINT(1) NOT NULL DEFAULT 0,
+      firewall_domain TINYINT(1) NOT NULL DEFAULT 0,
+      firewall_private TINYINT(1) NOT NULL DEFAULT 0,
+      firewall_public TINYINT(1) NOT NULL DEFAULT 0,
+      uac_enabled TINYINT(1) NOT NULL DEFAULT 0,
+      rdp_nla_enabled TINYINT(1) NOT NULL DEFAULT 1,
+      open_ports_json TEXT NULL,
+      risk_flags_json TEXT NULL,
+      collected_at DATETIME NULL,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+    )
+  `).catch(() => {});
 
   // 4. Seeds não-destrutivos iniciais
   await db.execute(`
@@ -605,6 +625,38 @@ async function main() {
           case 'debug_heartbeat':
             await db.execute('UPDATE machines SET debug_heartbeat=? WHERE id=?', [JSON.stringify(msg.payload), machineId]);
             break;
+          case 'security_posture': {
+            const sp = msg.payload ?? {};
+            await db.execute(
+              `INSERT INTO machine_security_posture
+               (machine_id, score, bitlocker_enabled, bitlocker_status, antivirus_name, antivirus_enabled, antivirus_up_to_date,
+                firewall_domain, firewall_private, firewall_public, uac_enabled, rdp_nla_enabled, open_ports_json, risk_flags_json, collected_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())
+               ON DUPLICATE KEY UPDATE
+                 score=VALUES(score), bitlocker_enabled=VALUES(bitlocker_enabled), bitlocker_status=VALUES(bitlocker_status),
+                 antivirus_name=VALUES(antivirus_name), antivirus_enabled=VALUES(antivirus_enabled), antivirus_up_to_date=VALUES(antivirus_up_to_date),
+                 firewall_domain=VALUES(firewall_domain), firewall_private=VALUES(firewall_private), firewall_public=VALUES(firewall_public),
+                 uac_enabled=VALUES(uac_enabled), rdp_nla_enabled=VALUES(rdp_nla_enabled),
+                 open_ports_json=VALUES(open_ports_json), risk_flags_json=VALUES(risk_flags_json), collected_at=NOW()`,
+              [
+                machineId,
+                Number(sp.score ?? 0),
+                sp.bitlocker_enabled ? 1 : 0,
+                String(sp.bitlocker_status ?? '').slice(0, 80),
+                String(sp.antivirus_name ?? '').slice(0, 160),
+                sp.antivirus_enabled ? 1 : 0,
+                sp.antivirus_up_to_date ? 1 : 0,
+                sp.firewall_domain ? 1 : 0,
+                sp.firewall_private ? 1 : 0,
+                sp.firewall_public ? 1 : 0,
+                sp.uac_enabled ? 1 : 0,
+                sp.rdp_nla_enabled === false ? 0 : 1,
+                JSON.stringify(Array.isArray(sp.open_ports) ? sp.open_ports : []),
+                JSON.stringify(Array.isArray(sp.risk_flags) ? sp.risk_flags : []),
+              ]
+            ).catch((err) => app.log.error(`[SECURITY_POSTURE] Erro ao persistir ${machineId}: ${err}`));
+            break;
+          }
           case 'remote_shell_ready':
           case 'remote_shell_auth_result':
           case 'remote_command_output': {
