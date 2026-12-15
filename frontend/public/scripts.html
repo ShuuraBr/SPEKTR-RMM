@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Biblioteca de Scripts PowerShell para TI e MSPs — Spektr RMM</title>
+<meta name="description" content="12 scripts PowerShell prontos e gratuitos para TI: bloquear USB (LGPD), saúde SMART SSD, limpeza de disco, Winget --all, auditoria de logins e Spooler.">
+<link rel="canonical" href="https://institucional.spektr.objetivaatacadista.com.br/scripts.html">
+
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://institucional.spektr.objetivaatacadista.com.br/scripts.html">
+<meta property="og:site_name" content="Spektr RMM">
+<meta property="og:title" content="Biblioteca de Scripts PowerShell para TI e MSPs — Spektr RMM">
+<meta property="og:description" content="12 scripts PowerShell prontos e gratuitos para TI: bloquear USB (LGPD), saúde SMART SSD, limpeza de disco, Winget --all, auditoria de logins e Spooler.">
+<meta property="og:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+<meta property="og:locale" content="pt_BR">
+
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:url" content="https://institucional.spektr.objetivaatacadista.com.br/scripts.html">
+<meta name="twitter:title" content="Biblioteca de Scripts PowerShell para TI e MSPs — Spektr RMM">
+<meta name="twitter:description" content="12 scripts PowerShell prontos e gratuitos para TI: bloquear USB (LGPD), saúde SMART SSD, limpeza de disco, Winget --all, auditoria de logins e Spooler.">
+<meta name="twitter:image" content="https://institucional.spektr.objetivaatacadista.com.br/icon-180.png">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#webpage",
+      "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html",
+      "name": "Biblioteca de Scripts PowerShell para TI e MSPs — Spektr RMM",
+      "description": "12 scripts PowerShell prontos e gratuitos para TI: bloquear USB (LGPD), saúde SMART SSD, limpeza de disco, Winget --all, auditoria de logins e Spooler.",
+      "dateModified": "2026-12-15",
+      "inLanguage": "pt-BR",
+      "breadcrumb": {
+        "@id": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#breadcrumb"
+      }
+    },
+    {
+      "@type": "BreadcrumbList",
+      "@id": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#breadcrumb",
+      "itemListElement": [
+        {
+          "@type": "ListItem",
+          "position": 1,
+          "name": "Início",
+          "item": "https://institucional.spektr.objetivaatacadista.com.br/"
+        },
+        {
+          "@type": "ListItem",
+          "position": 2,
+          "name": "Scripts PowerShell",
+          "item": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html"
+        }
+      ]
+    },
+    {
+      "@type": "ItemList",
+      "name": "Biblioteca Gratuita de Scripts PowerShell para TI e MSPs — Spektr RMM",
+      "numberOfItems": 12,
+      "itemListElement": [
+        {
+          "@type": "HowTo",
+          "position": 1,
+          "name": "Bloquear Portas USB de Armazenamento (DLP / LGPD)",
+          "description": "Impede montagem de pendrives e HDs externos via Registro do Windows (USBSTOR) mantendo teclado e mouse funcionando normalmente.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#bloquear-usb-dlp"
+        },
+        {
+          "@type": "HowTo",
+          "position": 2,
+          "name": "Desbloquear Portas USB de Armazenamento no Windows",
+          "description": "Reativa imediatamente o driver USBSTOR para liberar dispositivos de armazenamento removível autorizados.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#desbloquear-usb"
+        },
+        {
+          "@type": "HowTo",
+          "position": 3,
+          "name": "Auditar Saúde SMART, Temperatura e Desgaste de SSD/NVMe",
+          "description": "Coleta temperatura, percentual de desgaste (Wear), erros de leitura/escrita e status operacional de todos os discos físicos.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#saude-smart-ssd-nvme"
+        },
+        {
+          "@type": "HowTo",
+          "position": 4,
+          "name": "Limpeza Profunda de Disco C: (%TEMP% + Windows Update)",
+          "description": "Remove arquivos temporários com mais de 2 dias em %TEMP%, C:\\Windows\\Temp e cache de downloads do Windows Update, informando quantos MB foram liberados.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#limpeza-disco-temp-windows-update"
+        },
+        {
+          "@type": "HowTo",
+          "position": 5,
+          "name": "Atualizar Todos os Aplicativos de Terceiros via Winget",
+          "description": "Atualiza silenciosamente Chrome, Adobe Reader, 7-Zip, Teams, Zoom, Office e demais pacotes instalados usando o Winget oficial da Microsoft.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#atualizar-todos-apps-winget"
+        },
+        {
+          "@type": "HowTo",
+          "position": 6,
+          "name": "Desinstalar AnyDesk e TeamViewer Silenciosamente",
+          "description": "Ideal para padronizar o acesso remoto corporativo e remover agentes legados sem intervenção do usuário nem reinicialização.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#desinstalar-anydesk-teamviewer"
+        },
+        {
+          "@type": "HowTo",
+          "position": 7,
+          "name": "Inventário Completo de Hardware (CPU, RAM, BIOS, Serial) em CSV",
+          "description": "Extrai hostname, número de série da placa-mãe/BIOS, modelo de CPU, memória RAM total e versão do Windows pronto para auditoria de ativos.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#inventario-hardware-csv"
+        },
+        {
+          "@type": "HowTo",
+          "position": 8,
+          "name": "Listar Todos os Softwares Instalados e Versões (64-bit e 32-bit)",
+          "description": "Lê as chaves oficiais Uninstall do Registro sem usar Win32_Product (que dispara reparos lentos de MSI).",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#auditar-softwares-instalados"
+        },
+        {
+          "@type": "HowTo",
+          "position": 9,
+          "name": "Auditar Status do BitLocker e Windows Defender em Tempo Real",
+          "description": "Verifica criptografia de volumes (LGPD/ISO 27001), proteção em tempo real do Defender e idade das assinaturas de antivírus.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#status-bitlocker-defender"
+        },
+        {
+          "@type": "HowTo",
+          "position": 10,
+          "name": "Limpar Fila de Impressão Travada e Reiniciar Spooler",
+          "description": "Resolve em segundos o chamado mais comum de Help Desk: para o Spooler, limpa arquivos corrompidos em PRINTERS e sobe o serviço novamente.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#reiniciar-spooler-impressao"
+        },
+        {
+          "@type": "HowTo",
+          "position": 11,
+          "name": "Auditar Últimos Logins Interativos e Acessos RDP (Event ID 4624)",
+          "description": "Consulta o Security Event Log para rastrear quem acessou o servidor ou estação via console (Tipo 2) ou Área de Trabalho Remota (Tipo 10).",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#auditoria-logins-rdp"
+        },
+        {
+          "@type": "HowTo",
+          "position": 12,
+          "name": "Watchdog de Serviços Críticos (Auto-Reinício Instantâneo)",
+          "description": "Verifica se serviços essenciais (ex.: SQL Server, Spooler, ERP) estão parados e reinicia automaticamente registrando o evento.",
+          "url": "https://institucional.spektr.objetivaatacadista.com.br/scripts.html#watchdog-servicos-criticos"
+        }
+      ]
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "Os scripts PowerShell da biblioteca Spektr são gratuitos?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Sim, todos os scripts são 100% gratuitos para copiar, baixar (.ps1) e usar no seu parque Windows. Se quiser executá-los em dezenas ou centenas de máquinas com 1 clique, assinatura criptográfica SHA-256 e fila offline automática, você pode usar o Spektr RMM."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Como executar scripts PowerShell em máquinas que estão desligadas?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "No Spektr RMM, todos os disparos de scripts, patches e instalações Winget usam fila persistente de comandos offline com TTL de 7 dias e assinatura HMAC fresca: assim que o notebook ou servidor ligar, o agente executa automaticamente e registra o output completo no painel."
+          }
+        }
+      ]
+    }
+  ]
+}
+</script>
+
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/x-icon" href="favicon.ico">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="seo-hub.css">
+</head>
+<body>
+<nav class="site-nav" aria-label="Navegação principal">
+  <div class="nav-inner">
+    <a href="index.html" class="brand">
+      SPEKTR <span class="brand-badge">RMM PLATFORM</span>
+    </a>
+    <div class="nav-links">
+      <a href="index.html#features">Funcionalidades</a>
+      <a href="comparativos.html" class="">Comparativos</a>
+      <a href="scripts.html" class="active">Scripts PowerShell</a>
+      <a href="seguranca.html">Segurança &amp; LGPD</a>
+      <a href="index.html#plans">Planos</a>
+    </div>
+    <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta">Acessar Plataforma</a>
+  </div>
+</nav>
+
+<main class="container">
+  <div class="breadcrumb">
+    <a href="index.html">Início</a>
+    <span>/</span>
+    
+    <span>Scripts PowerShell</span>
+  </div>
+
+  
+  <section class="hero">
+    <div class="eyebrow">BIBLIOTECA ABERTA DE AUTOMAÇÃO • POWERSHELL</div>
+    <h1>Scripts PowerShell Prontos para <span class="accent">TI Corporativa &amp; MSPs</span></h1>
+    <p class="hero-lead">Coleção gratuita e testada em produção pela engenharia do Spektr RMM: bloqueio USB (LGPD), saúde SMART de SSD/NVMe, limpeza de disco, atualização em massa via Winget, auditoria de logins e remoção silenciosa de agentes legados.</p>
+  </section>
+
+  <section class="section" style="padding-top:10px;">
+    <div class="filter-bar">
+      <input id="scriptSearch" type="search" class="search-input" placeholder="Buscar script (ex: USB, Winget, SMART, disco, Spooler, AnyDesk, BitLocker...)" aria-label="Buscar scripts PowerShell">
+      <button type="button" class="cat-btn active" data-cat="Todos">Todos</button><button type="button" class="cat-btn " data-cat="Segurança &amp; LGPD">Segurança &amp; LGPD</button><button type="button" class="cat-btn " data-cat="Hardware &amp; Diagnóstico">Hardware &amp; Diagnóstico</button><button type="button" class="cat-btn " data-cat="Performance &amp; Manutenção">Performance &amp; Manutenção</button><button type="button" class="cat-btn " data-cat="Patches &amp; Software">Patches &amp; Software</button><button type="button" class="cat-btn " data-cat="Migração RMM">Migração RMM</button>
+    </div>
+
+    <div id="scriptsList">
+      
+        <article class="script-card" id="bloquear-usb-dlp" data-cat="Segurança &amp; LGPD" data-search="bloquear portas usb de armazenamento (dlp / lgpd) impede montagem de pendrives e hds externos via registro do windows (usbstor) mantendo teclado e mouse funcionando normalmente. segurança &amp; lgpd # bloqueia armazenamento usb (pendrives/hds externos) sem afetar mouse/teclado
+set-itemproperty -path &quot;hklm:\system\currentcontrolset\services\usbstor&quot; -name &quot;start&quot; -value 4
+write-output &quot;armazenamento usb bloqueado com sucesso (usbstor start=4).&quot;">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Segurança &amp; LGPD</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Bloquear Portas USB de Armazenamento (DLP / LGPD)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Impede montagem de pendrives e HDs externos via Registro do Windows (USBSTOR) mantendo teclado e mouse funcionando normalmente.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="bloquear-usb-dlp">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="bloquear-usb-dlp" data-file="spektr-bloquear-usb.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-bloquear-usb-dlp"><code># Bloqueia armazenamento USB (pendrives/HDs externos) sem afetar mouse/teclado
+Set-ItemProperty -Path &quot;HKLM:\SYSTEM\CurrentControlSet\Services\USBSTOR&quot; -Name &quot;Start&quot; -Value 4
+Write-Output &quot;Armazenamento USB bloqueado com sucesso (USBSTOR Start=4).&quot;</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="desbloquear-usb" data-cat="Segurança &amp; LGPD" data-search="desbloquear portas usb de armazenamento no windows reativa imediatamente o driver usbstor para liberar dispositivos de armazenamento removível autorizados. segurança &amp; lgpd # reativa armazenamento usb no windows
+set-itemproperty -path &quot;hklm:\system\currentcontrolset\services\usbstor&quot; -name &quot;start&quot; -value 3
+write-output &quot;armazenamento usb liberado com sucesso (usbstor start=3).&quot;">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Segurança &amp; LGPD</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Desbloquear Portas USB de Armazenamento no Windows</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Reativa imediatamente o driver USBSTOR para liberar dispositivos de armazenamento removível autorizados.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="desbloquear-usb">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="desbloquear-usb" data-file="spektr-desbloquear-usb.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-desbloquear-usb"><code># Reativa armazenamento USB no Windows
+Set-ItemProperty -Path &quot;HKLM:\SYSTEM\CurrentControlSet\Services\USBSTOR&quot; -Name &quot;Start&quot; -Value 3
+Write-Output &quot;Armazenamento USB liberado com sucesso (USBSTOR Start=3).&quot;</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="saude-smart-ssd-nvme" data-cat="Hardware &amp; Diagnóstico" data-search="auditar saúde smart, temperatura e desgaste de ssd/nvme coleta temperatura, percentual de desgaste (wear), erros de leitura/escrita e status operacional de todos os discos físicos. hardware &amp; diagnóstico # auditoria de saúde smart e desgaste de ssds/hdds/nvme
+get-physicaldisk | foreach-object {
+  $rel = $_ | get-storagereliabilitycounter -erroraction silentlycontinue
+  [pscustomobject]@{
+    disco       = $_.friendlyname
+    tipo        = $_.mediatype
+    saude       = $_.healthstatus
+    tempc       = $rel.temperature
+    desgastepct = $rel.wear
+    horasuso    = $rel.poweronhours
+    errosleit   = $rel.readerrorstotal
+  }
+} | format-table -autosize">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Hardware &amp; Diagnóstico</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Auditar Saúde SMART, Temperatura e Desgaste de SSD/NVMe</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Coleta temperatura, percentual de desgaste (Wear), erros de leitura/escrita e status operacional de todos os discos físicos.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="saude-smart-ssd-nvme">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="saude-smart-ssd-nvme" data-file="spektr-saude-smart-discos.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-saude-smart-ssd-nvme"><code># Auditoria de saúde SMART e desgaste de SSDs/HDDs/NVMe
+Get-PhysicalDisk | ForEach-Object {
+  $rel = $_ | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+  [PSCustomObject]@{
+    Disco       = $_.FriendlyName
+    Tipo        = $_.MediaType
+    Saude       = $_.HealthStatus
+    TempC       = $rel.Temperature
+    DesgastePct = $rel.Wear
+    HorasUso    = $rel.PowerOnHours
+    ErrosLeit   = $rel.ReadErrorsTotal
+  }
+} | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="limpeza-disco-temp-windows-update" data-cat="Performance &amp; Manutenção" data-search="limpeza profunda de disco c: (%temp% + windows update) remove arquivos temporários com mais de 2 dias em %temp%, c:\windows\temp e cache de downloads do windows update, informando quantos mb foram liberados. performance &amp; manutenção # limpeza segura de arquivos temporários (&gt;2 dias) com cálculo de espaço liberado
+$antes = (get-psdrive c).free
+$pastas = @(&quot;$env:temp&quot;, &quot;c:\windows\temp&quot;, &quot;c:\windows\softwaredistribution\download&quot;)
+foreach ($dir in $pastas) {
+  if (test-path $dir) {
+    get-childitem -path $dir -recurse -force -erroraction silentlycontinue |
+      where-object { -not $_.psiscontainer -and $_.lastwritetime -lt (get-date).adddays(-2) } |
+      remove-item -force -erroraction silentlycontinue
+  }
+}
+$depois = (get-psdrive c).free
+$mb = [math]::round(($depois - $antes) / 1mb, 1)
+write-output &quot;limpeza concluída! espaço liberado em c:: $mb mb&quot;">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Performance &amp; Manutenção</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Limpeza Profunda de Disco C: (%TEMP% + Windows Update)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Remove arquivos temporários com mais de 2 dias em %TEMP%, C:\Windows\Temp e cache de downloads do Windows Update, informando quantos MB foram liberados.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="limpeza-disco-temp-windows-update">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="limpeza-disco-temp-windows-update" data-file="spektr-limpeza-disco.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-limpeza-disco-temp-windows-update"><code># Limpeza segura de arquivos temporários (&gt;2 dias) com cálculo de espaço liberado
+$antes = (Get-PSDrive C).Free
+$pastas = @(&quot;$env:TEMP&quot;, &quot;C:\Windows\Temp&quot;, &quot;C:\Windows\SoftwareDistribution\Download&quot;)
+foreach ($dir in $pastas) {
+  if (Test-Path $dir) {
+    Get-ChildItem -Path $dir -Recurse -Force -ErrorAction SilentlyContinue |
+      Where-Object { -not $_.PSIsContainer -and $_.LastWriteTime -lt (Get-Date).AddDays(-2) } |
+      Remove-Item -Force -ErrorAction SilentlyContinue
+  }
+}
+$depois = (Get-PSDrive C).Free
+$mb = [math]::Round(($depois - $antes) / 1MB, 1)
+Write-Output &quot;Limpeza concluída! Espaço liberado em C:: $mb MB&quot;</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="atualizar-todos-apps-winget" data-cat="Patches &amp; Software" data-search="atualizar todos os aplicativos de terceiros via winget atualiza silenciosamente chrome, adobe reader, 7-zip, teams, zoom, office e demais pacotes instalados usando o winget oficial da microsoft. patches &amp; software # atualiza todos os apps suportados silenciosamente via winget (inclui suporte system)
+$winget = (get-command winget.exe -erroraction silentlycontinue).source
+if (-not $winget) {
+  $winget = (get-childitem &quot;c:\program files\windowsapps\microsoft.desktopappinstaller_*_x64__8wekyb3d8bbwe\winget.exe&quot; -erroraction silentlycontinue | select-object -last 1).fullname
+}
+if (-not $winget) { write-error &quot;winget não encontrado.&quot;; exit 1 }
+&amp; $winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Patches &amp; Software</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Atualizar Todos os Aplicativos de Terceiros via Winget</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Atualiza silenciosamente Chrome, Adobe Reader, 7-Zip, Teams, Zoom, Office e demais pacotes instalados usando o Winget oficial da Microsoft.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="atualizar-todos-apps-winget">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="atualizar-todos-apps-winget" data-file="spektr-winget-upgrade-all.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-atualizar-todos-apps-winget"><code># Atualiza todos os apps suportados silenciosamente via Winget (inclui suporte SYSTEM)
+$winget = (Get-Command winget.exe -ErrorAction SilentlyContinue).Source
+if (-not $winget) {
+  $winget = (Get-ChildItem &quot;C:\Program Files\WindowsApps\Microsoft.DesktopAppInstaller_*_x64__8wekyb3d8bbwe\winget.exe&quot; -ErrorAction SilentlyContinue | Select-Object -Last 1).FullName
+}
+if (-not $winget) { Write-Error &quot;Winget não encontrado.&quot;; exit 1 }
+&amp; $winget upgrade --all --silent --accept-package-agreements --accept-source-agreements --disable-interactivity</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="desinstalar-anydesk-teamviewer" data-cat="Migração RMM" data-search="desinstalar anydesk e teamviewer silenciosamente ideal para padronizar o acesso remoto corporativo e remover agentes legados sem intervenção do usuário nem reinicialização. migração rmm # remoção silenciosa de anydesk e teamviewer (zero-reboot)
+get-process -name anydesk,teamviewer* -erroraction silentlycontinue | stop-process -force
+$paths = @(
+  &quot;c:\program files (x86)\anydesk\anydesk.exe&quot;,
+  &quot;c:\program files\anydesk\anydesk.exe&quot;
+)
+foreach ($p in $paths) {
+  if (test-path $p) { start-process $p -argumentlist &quot;--silent --remove&quot; -wait }
+}
+$tv = &quot;c:\program files\teamviewer\uninstall.exe&quot;
+if (test-path $tv) { start-process $tv -argumentlist &quot;/s&quot; -wait }
+write-output &quot;remoção silenciosa concluída.&quot;">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Migração RMM</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Desinstalar AnyDesk e TeamViewer Silenciosamente</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Ideal para padronizar o acesso remoto corporativo e remover agentes legados sem intervenção do usuário nem reinicialização.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="desinstalar-anydesk-teamviewer">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="desinstalar-anydesk-teamviewer" data-file="spektr-remover-anydesk-teamviewer.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-desinstalar-anydesk-teamviewer"><code># Remoção silenciosa de AnyDesk e TeamViewer (Zero-Reboot)
+Get-Process -Name AnyDesk,TeamViewer* -ErrorAction SilentlyContinue | Stop-Process -Force
+$paths = @(
+  &quot;C:\Program Files (x86)\AnyDesk\AnyDesk.exe&quot;,
+  &quot;C:\Program Files\AnyDesk\AnyDesk.exe&quot;
+)
+foreach ($p in $paths) {
+  if (Test-Path $p) { Start-Process $p -ArgumentList &quot;--silent --remove&quot; -Wait }
+}
+$tv = &quot;C:\Program Files\TeamViewer\uninstall.exe&quot;
+if (Test-Path $tv) { Start-Process $tv -ArgumentList &quot;/S&quot; -Wait }
+Write-Output &quot;Remoção silenciosa concluída.&quot;</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="inventario-hardware-csv" data-cat="Hardware &amp; Diagnóstico" data-search="inventário completo de hardware (cpu, ram, bios, serial) em csv extrai hostname, número de série da placa-mãe/bios, modelo de cpu, memória ram total e versão do windows pronto para auditoria de ativos. hardware &amp; diagnóstico # coleta rápida de inventário corporativo para csv
+$cs = get-ciminstance win32_computersystem
+$bios = get-ciminstance win32_bios
+$cpu = get-ciminstance win32_processor | select-object -first 1
+$os = get-ciminstance win32_operatingsystem
+$info = [pscustomobject]@{
+  hostname  = $cs.name
+  fabricante = $cs.manufacturer
+  modelo    = $cs.model
+  serial    = $bios.serialnumber
+  cpu       = $cpu.name
+  ram_gb    = [math]::round($cs.totalphysicalmemory / 1gb, 1)
+  sistema   = $os.caption
+  build     = $os.buildnumber
+}
+$info | export-csv -path &quot;$env:temp\inventario_$($cs.name).csv&quot; -notypeinformation -encoding utf8
+$info | format-list">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Hardware &amp; Diagnóstico</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Inventário Completo de Hardware (CPU, RAM, BIOS, Serial) em CSV</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Extrai hostname, número de série da placa-mãe/BIOS, modelo de CPU, memória RAM total e versão do Windows pronto para auditoria de ativos.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="inventario-hardware-csv">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="inventario-hardware-csv" data-file="spektr-inventario-hardware.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-inventario-hardware-csv"><code># Coleta rápida de inventário corporativo para CSV
+$cs = Get-CimInstance Win32_ComputerSystem
+$bios = Get-CimInstance Win32_BIOS
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$os = Get-CimInstance Win32_OperatingSystem
+$info = [PSCustomObject]@{
+  Hostname  = $cs.Name
+  Fabricante = $cs.Manufacturer
+  Modelo    = $cs.Model
+  Serial    = $bios.SerialNumber
+  CPU       = $cpu.Name
+  RAM_GB    = [math]::Round($cs.TotalPhysicalMemory / 1GB, 1)
+  Sistema   = $os.Caption
+  Build     = $os.BuildNumber
+}
+$info | Export-Csv -Path &quot;$env:TEMP\inventario_$($cs.Name).csv&quot; -NoTypeInformation -Encoding UTF8
+$info | Format-List</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="auditar-softwares-instalados" data-cat="Patches &amp; Software" data-search="listar todos os softwares instalados e versões (64-bit e 32-bit) lê as chaves oficiais uninstall do registro sem usar win32_product (que dispara reparos lentos de msi). patches &amp; software # lista rápida e segura de softwares instalados (sem win32_product)
+$keys = @(
+  &quot;hklm:\software\microsoft\windows\currentversion\uninstall\*&quot;,
+  &quot;hklm:\software\wow6432node\microsoft\windows\currentversion\uninstall\*&quot;
+)
+get-itemproperty $keys -erroraction silentlycontinue |
+  where-object { $_.displayname } |
+  select-object displayname, displayversion, publisher, installdate |
+  sort-object displayname | format-table -autosize">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Patches &amp; Software</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Listar Todos os Softwares Instalados e Versões (64-bit e 32-bit)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Lê as chaves oficiais Uninstall do Registro sem usar Win32_Product (que dispara reparos lentos de MSI).</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditar-softwares-instalados">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditar-softwares-instalados" data-file="spektr-listar-softwares.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditar-softwares-instalados"><code># Lista rápida e segura de softwares instalados (sem Win32_Product)
+$keys = @(
+  &quot;HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*&quot;,
+  &quot;HKLM:\Software\Wow6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*&quot;
+)
+Get-ItemProperty $keys -ErrorAction SilentlyContinue |
+  Where-Object { $_.DisplayName } |
+  Select-Object DisplayName, DisplayVersion, Publisher, InstallDate |
+  Sort-Object DisplayName | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="status-bitlocker-defender" data-cat="Segurança &amp; LGPD" data-search="auditar status do bitlocker e windows defender em tempo real verifica criptografia de volumes (lgpd/iso 27001), proteção em tempo real do defender e idade das assinaturas de antivírus. segurança &amp; lgpd # verifica conformidade de criptografia bitlocker e proteção defender
+write-output &quot;=== bitlocker ===&quot;
+get-bitlockervolume -erroraction silentlycontinue | select-object mountpoint, protectionstatus, encryptionpercentage | format-table -autosize
+write-output &quot;=== windows defender ===&quot;
+get-mpcomputerstatus -erroraction silentlycontinue | select-object antivirusenabled, realtimeprotectionenabled, antivirussignatureage, quickscanage | format-list">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Segurança &amp; LGPD</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Auditar Status do BitLocker e Windows Defender em Tempo Real</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Verifica criptografia de volumes (LGPD/ISO 27001), proteção em tempo real do Defender e idade das assinaturas de antivírus.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="status-bitlocker-defender">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="status-bitlocker-defender" data-file="spektr-auditoria-bitlocker-defender.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-status-bitlocker-defender"><code># Verifica conformidade de criptografia BitLocker e proteção Defender
+Write-Output &quot;=== BITLOCKER ===&quot;
+Get-BitLockerVolume -ErrorAction SilentlyContinue | Select-Object MountPoint, ProtectionStatus, EncryptionPercentage | Format-Table -AutoSize
+Write-Output &quot;=== WINDOWS DEFENDER ===&quot;
+Get-MpComputerStatus -ErrorAction SilentlyContinue | Select-Object AntivirusEnabled, RealTimeProtectionEnabled, AntivirusSignatureAge, QuickScanAge | Format-List</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="reiniciar-spooler-impressao" data-cat="Performance &amp; Manutenção" data-search="limpar fila de impressão travada e reiniciar spooler resolve em segundos o chamado mais comum de help desk: para o spooler, limpa arquivos corrompidos em printers e sobe o serviço novamente. performance &amp; manutenção # limpa fila travada e reinicia o serviço spooler de impressão
+stop-service -name spooler -force
+remove-item -path &quot;c:\windows\system32\spool\printers\*&quot; -force -erroraction silentlycontinue
+start-service -name spooler
+write-output &quot;fila de impressão limpa e spooler reiniciado com sucesso.&quot;">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Performance &amp; Manutenção</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Limpar Fila de Impressão Travada e Reiniciar Spooler</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Resolve em segundos o chamado mais comum de Help Desk: para o Spooler, limpa arquivos corrompidos em PRINTERS e sobe o serviço novamente.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="reiniciar-spooler-impressao">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="reiniciar-spooler-impressao" data-file="spektr-limpar-spooler.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-reiniciar-spooler-impressao"><code># Limpa fila travada e reinicia o serviço Spooler de Impressão
+Stop-Service -Name Spooler -Force
+Remove-Item -Path &quot;C:\Windows\System32\spool\PRINTERS\*&quot; -Force -ErrorAction SilentlyContinue
+Start-Service -Name Spooler
+Write-Output &quot;Fila de impressão limpa e Spooler reiniciado com sucesso.&quot;</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="auditoria-logins-rdp" data-cat="Segurança &amp; LGPD" data-search="auditar últimos logins interativos e acessos rdp (event id 4624) consulta o security event log para rastrear quem acessou o servidor ou estação via console (tipo 2) ou área de trabalho remota (tipo 10). segurança &amp; lgpd # últimos 20 logins interativos (tipo 2) e rdp (tipo 10)
+get-winevent -filterhashtable @{logname='security'; id=4624} -maxevents 200 -erroraction silentlycontinue |
+  foreach-object {
+    $xml = [xml]$_.toxml()
+    $d = @{}; $xml.event.eventdata.data | foreach-object { $d[$_.name] = $_.'#text' }
+    if ($d['logontype'] -in @('2','10')) {
+      [pscustomobject]@{ data = $_.timecreated; usuario = $d['targetusername']; tipo = $d['logontype']; ip = $d['ipaddress'] }
+    }
+  } | select-object -first 20 | format-table -autosize">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Segurança &amp; LGPD</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Auditar Últimos Logins Interativos e Acessos RDP (Event ID 4624)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Consulta o Security Event Log para rastrear quem acessou o servidor ou estação via console (Tipo 2) ou Área de Trabalho Remota (Tipo 10).</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="auditoria-logins-rdp">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="auditoria-logins-rdp" data-file="spektr-auditoria-logins.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-auditoria-logins-rdp"><code># Últimos 20 logins interativos (Tipo 2) e RDP (Tipo 10)
+Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4624} -MaxEvents 200 -ErrorAction SilentlyContinue |
+  ForEach-Object {
+    $xml = [xml]$_.ToXml()
+    $d = @{}; $xml.Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }
+    if ($d['LogonType'] -in @('2','10')) {
+      [PSCustomObject]@{ Data = $_.TimeCreated; Usuario = $d['TargetUserName']; Tipo = $d['LogonType']; IP = $d['IpAddress'] }
+    }
+  } | Select-Object -First 20 | Format-Table -AutoSize</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+        <article class="script-card" id="watchdog-servicos-criticos" data-cat="Performance &amp; Manutenção" data-search="watchdog de serviços críticos (auto-reinício instantâneo) verifica se serviços essenciais (ex.: sql server, spooler, erp) estão parados e reinicia automaticamente registrando o evento. performance &amp; manutenção # watchdog simples para monitorar e subir serviços críticos parados
+$servicos = @(&quot;spooler&quot;, &quot;w32time&quot;) # adicione seus serviços (ex: mssqlserver)
+foreach ($s in $servicos) {
+  $svc = get-service -name $s -erroraction silentlycontinue
+  if ($svc -and $svc.status -ne &quot;running&quot;) {
+    start-service -name $s -erroraction silentlycontinue
+    write-output &quot;[watchdog] serviço $s estava parado e foi reiniciado.&quot;
+  }
+}">
+          <div class="script-head">
+            <div>
+              <div class="script-meta">
+                <span class="pill">Performance &amp; Manutenção</span>
+                <span class="pill pill-green">PowerShell 5.1+ / Windows</span>
+              </div>
+              <h3>Watchdog de Serviços Críticos (Auto-Reinício Instantâneo)</h3>
+              <p style="color:var(--muted);font-size:13.8px;">Verifica se serviços essenciais (ex.: SQL Server, Spooler, ERP) estão parados e reinicia automaticamente registrando o evento.</p>
+            </div>
+            <div class="script-actions">
+              <button type="button" class="btn-copy" data-copy="watchdog-servicos-criticos">Copiar script</button>
+              <button type="button" class="btn-dl" data-dl="watchdog-servicos-criticos" data-file="spektr-watchdog-servicos.ps1">Baixar .ps1</button>
+            </div>
+          </div>
+          <pre class="code-box" id="code-watchdog-servicos-criticos"><code># Watchdog simples para monitorar e subir serviços críticos parados
+$servicos = @(&quot;Spooler&quot;, &quot;W32Time&quot;) # Adicione seus serviços (ex: MSSQLSERVER)
+foreach ($s in $servicos) {
+  $svc = Get-Service -Name $s -ErrorAction SilentlyContinue
+  if ($svc -and $svc.Status -ne &quot;Running&quot;) {
+    Start-Service -Name $s -ErrorAction SilentlyContinue
+    Write-Output &quot;[WATCHDOG] Serviço $s estava parado e foi reiniciado.&quot;
+  }
+}</code></pre>
+          <div class="script-cta-note">
+            <span>⚡ Execute este script em 100+ máquinas (inclusive offline na fila) com 1 clique e trilha SHA-256.</span>
+            <a href="index.html#plans">Automatizar com Spektr RMM →</a>
+          </div>
+        </article>
+      
+    </div>
+  </section>
+
+  <section class="section">
+    <h2 class="section-title">Dúvidas Frequentes sobre Automação PowerShell</h2>
+    <div class="faq-item">
+      <h3>Os scripts PowerShell da biblioteca Spektr são gratuitos?</h3>
+      <p>Sim, todos os scripts são 100% gratuitos para copiar, baixar (.ps1) e utilizar na sua operação de TI. Para disparar em massa com auditoria LGPD e fila offline, utilize o console do Spektr RMM.</p>
+    </div>
+    <div class="faq-item">
+      <h3>Como executar scripts PowerShell em máquinas que estão desligadas?</h3>
+      <p>No Spektr RMM, todo disparo de script entra automaticamente na Fila Persistente Offline (TTL de 7 dias). Assim que o computador religar e conectar via WebSocket, o agente executa o script assinado com SHA-256 e devolve o log completo ao painel.</p>
+    </div>
+  </section>
+
+  <section class="cta-banner">
+    <div>
+      <h2>Troque de RMM em 1 linha de PowerShell — sem reiniciar</h2>
+      <p>Teste o Spektr RMM com agente nativo em Go (12 MB), App Store Winget 1-clique, fila offline, Webhooks WhatsApp/Teams e faturamento 100% em Reais com NF-e.</p>
+    </div>
+    <div class="cta-row">
+      <a href="index.html#plans" class="btn-primary">Iniciar Piloto Grátis (14 dias)</a>
+      <a href="index.html#switch" class="btn-secondary">Ver Spektr Switch (.ps1)</a>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="container footer-inner">
+    <div><strong>SPEKTR RMM</strong> — Objetiva Atacadista da Construção</div>
+    <div class="footer-links">
+      <a href="index.html">Início</a>
+      <a href="comparativos.html">Comparativos</a>
+      <a href="scripts.html">Scripts PowerShell</a>
+      <a href="seguranca.html">Segurança &amp; LGPD</a>
+      <a href="termos.html">Termos</a>
+      <a href="privacidade.html">Privacidade</a>
+    </div>
+  </div>
+</footer>
+<script>
+(function(){
+  var activeCat = 'Todos';
+  var searchEl = document.getElementById('scriptSearch');
+  var cards = Array.prototype.slice.call(document.querySelectorAll('.script-card'));
+  var btns = Array.prototype.slice.call(document.querySelectorAll('.cat-btn'));
+
+  function filterCards(){
+    var q = (searchEl && searchEl.value || '').trim().toLowerCase();
+    cards.forEach(function(c){
+      var okCat = activeCat === 'Todos' || c.getAttribute('data-cat') === activeCat;
+      var okQ = !q || (c.getAttribute('data-search') || '').indexOf(q) !== -1;
+      c.style.display = (okCat && okQ) ? '' : 'none';
+    });
+  }
+
+  btns.forEach(function(b){
+    b.addEventListener('click', function(){
+      btns.forEach(function(x){ x.classList.remove('active'); });
+      b.classList.add('active');
+      activeCat = b.getAttribute('data-cat');
+      filterCards();
+    });
+  });
+  if (searchEl) searchEl.addEventListener('input', filterCards);
+
+  document.querySelectorAll('[data-copy]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var id = btn.getAttribute('data-copy');
+      var codeEl = document.getElementById('code-' + id);
+      if (!codeEl) return;
+      var text = codeEl.textContent || '';
+      if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function(){});
+      var old = btn.textContent;
+      btn.textContent = '✓ Copiado!';
+      setTimeout(function(){ btn.textContent = old; }, 1600);
+    });
+  });
+
+  document.querySelectorAll('[data-dl]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var id = btn.getAttribute('data-dl');
+      var fname = btn.getAttribute('data-file') || (id + '.ps1');
+      var codeEl = document.getElementById('code-' + id);
+      if (!codeEl) return;
+      var blob = new Blob([codeEl.textContent || ''], { type: 'text/plain;charset=utf-8' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url; a.download = fname; a.click();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+    });
+  });
+})();
+</script>
+</body>
+</html>
