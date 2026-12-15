@@ -27,13 +27,54 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      - name: Prepare Release Keystore
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          KS_PATH="/tmp/spektr-release.p12"
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            echo "$ANDROID_KEYSTORE_B64" | base64 --decode > "$KS_PATH"
+            KS_PASS="$ANDROID_KEYSTORE_PASS"
+            KS_ALIAS="${ANDROID_KEY_ALIAS:-spektr-release}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$KS_PASS}"
+            echo "Using persistent Release Keystore from GitHub Secrets."
+          else
+            KS_PASS="$(openssl rand -hex 24)"
+            echo "::add-mask::$KS_PASS"
+            KS_ALIAS="spektr-release"
+            KEY_PASS="$KS_PASS"
+            keytool -genkeypair -noprompt -storetype PKCS12 \
+              -keystore "$KS_PATH" \
+              -storepass "$KS_PASS" \
+              -keypass "$KEY_PASS" \
+              -alias "$KS_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Spektr Mobile RMM, OU=TI, O=Objetiva Atacadista da Construcao, L=Goiania, ST=GO, C=BR"
+            echo "Generated non-debug Objetiva Release Keystore for CI signing."
+          fi
+          echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$KS_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASS=$KEY_PASS" >> "$GITHUB_ENV"
+
       - name: Build Spektr-Mobile.apk
         working-directory: mobile-android
         run: |
           gradle assembleRelease --no-daemon --stacktrace
+          APKSIGNER="$(ls -1 "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          fi
           mkdir -p ../backend/agent-binary
           cp app/build/outputs/apk/release/app-release.apk ../backend/agent-binary/spektr-mobile.apk
           ls -lh ../backend/agent-binary/spektr-mobile.apk
+
+      - name: Cleanup Keystore
+        if: always()
+        run: rm -f /tmp/spektr-release.p12
 
       - name: Commit APK if changed
         run: |

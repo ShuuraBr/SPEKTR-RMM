@@ -149,6 +149,9 @@ export default function NetworkPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [renaming, setRenaming] = useState(false);
+  const [editingSnmpId, setEditingSnmpId] = useState<string | null>(null);
+  const [editingSnmpVal, setEditingSnmpVal] = useState('');
+  const [savingSnmp, setSavingSnmp] = useState(false);
 
   const flash = (ok: boolean, text: string) => {
     setNotice({ ok, text });
@@ -247,6 +250,45 @@ export default function NetworkPage() {
       }
     } finally {
       setRenaming(false);
+    }
+  };
+
+  const startEditSnmp = (dev: NetworkDevice) => {
+    setEditingSnmpId(dev.id);
+    setEditingSnmpVal(dev.snmp_community || 'public');
+  };
+
+  const saveSnmp = async (dev: NetworkDevice) => {
+    const trimmed = editingSnmpVal.trim();
+    if (!trimmed) {
+      setEditingSnmpId(null);
+      return;
+    }
+    setSavingSnmp(true);
+    try {
+      const r = await authFetch(`${API}/api/network/devices/${dev.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          snmp_community: trimmed,
+          reprobe: true,
+          proxy_machine_id: proxyId || undefined,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) {
+        setEditingSnmpId(null);
+        await loadAll();
+        if (d.probe_error) {
+          flash(false, `Community "${trimmed}" salva, mas SNMP falhou: ${d.probe_error}`);
+        } else {
+          flash(true, `Community SNMP atualizada para "${trimmed}" e dispositivo reconsultado.`);
+        }
+      } else {
+        flash(false, d.error || 'Erro ao atualizar community SNMP');
+      }
+    } finally {
+      setSavingSnmp(false);
     }
   };
 
@@ -594,19 +636,35 @@ export default function NetworkPage() {
                 ) : null}
 
                 {(dev.device_type === 'switch' || dev.device_type === 'router' || dev.device_type === 'firewall') && (
-                  <div className="grid grid-cols-3 gap-2 text-[11px] bg-gray-950/70 p-2.5 rounded-lg border border-gray-800/80">
-                    <div>
-                      <div className="text-[10px] text-gray-500 flex items-center gap-0.5"><ArrowDown size={10} className="text-emerald-400" /> Download</div>
-                      <div className="font-mono font-bold text-emerald-300 mt-0.5">{dev.rx_mbps != null ? `${Number(dev.rx_mbps).toFixed(2)} Mbps` : '—'}</div>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-2 text-[11px] bg-gray-950/70 p-2.5 rounded-lg border border-gray-800/80">
+                      <div>
+                        <div className="text-[10px] text-gray-500 flex items-center gap-0.5"><ArrowDown size={10} className="text-emerald-400" /> Download</div>
+                        <div className="font-mono font-bold text-emerald-300 mt-0.5">{dev.rx_mbps != null ? `${Number(dev.rx_mbps).toFixed(2)} Mbps` : '—'}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-gray-500 flex items-center gap-0.5"><ArrowUp size={10} className="text-blue-400" /> Upload</div>
+                        <div className="font-mono font-bold text-blue-300 mt-0.5">{dev.tx_mbps != null ? `${Number(dev.tx_mbps).toFixed(2)} Mbps` : '—'}</div>
+                      </div>
+                      <div>
+                        <div className="text-[10px] text-gray-500">Portas UP</div>
+                        <div className="font-mono font-bold text-white mt-0.5">{dev.active_ports != null ? dev.active_ports : '—'}</div>
+                      </div>
                     </div>
-                    <div>
-                      <div className="text-[10px] text-gray-500 flex items-center gap-0.5"><ArrowUp size={10} className="text-blue-400" /> Upload</div>
-                      <div className="font-mono font-bold text-blue-300 mt-0.5">{dev.tx_mbps != null ? `${Number(dev.tx_mbps).toFixed(2)} Mbps` : '—'}</div>
-                    </div>
-                    <div>
-                      <div className="text-[10px] text-gray-500">Portas UP</div>
-                      <div className="font-mono font-bold text-white mt-0.5">{dev.active_ports != null ? dev.active_ports : '—'}</div>
-                    </div>
+                    {dev.rx_mbps == null && dev.tx_mbps == null && dev.active_ports == null && (
+                      <div className="flex items-start justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200/90">
+                        <div className="flex items-start gap-1.5 leading-snug">
+                          <AlertTriangle size={12} className="text-amber-400 shrink-0 mt-0.5" />
+                          <span>SNMP (UDP 161) sem resposta — ative SNMPv2c no equipamento ou ajuste a community.</span>
+                        </div>
+                        <button
+                          onClick={() => startEditSnmp(dev)}
+                          className="shrink-0 px-1.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 font-semibold whitespace-nowrap transition-colors"
+                        >
+                          Community
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
 
@@ -631,7 +689,47 @@ export default function NetworkPage() {
                 )}
 
                 <div className="pt-1.5 border-t border-gray-800/70 flex items-center justify-between text-[10px] text-gray-500 gap-2">
-                  <span>{meta.label} · SNMP ({dev.snmp_community})</span>
+                  {editingSnmpId === dev.id ? (
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="text-gray-400 shrink-0">SNMP:</span>
+                      <input
+                        autoFocus
+                        value={editingSnmpVal}
+                        onChange={e => setEditingSnmpVal(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') saveSnmp(dev);
+                          if (e.key === 'Escape') setEditingSnmpId(null);
+                        }}
+                        maxLength={64}
+                        placeholder="community"
+                        className="w-24 bg-gray-950 border border-blue-500/60 rounded px-1.5 py-0.5 text-[10px] font-mono text-white focus:outline-none"
+                      />
+                      <button
+                        onClick={() => saveSnmp(dev)}
+                        disabled={savingSnmp}
+                        className="p-0.5 text-emerald-400 hover:bg-emerald-500/15 rounded disabled:opacity-50"
+                        title="Salvar community e testar SNMP"
+                      >
+                        {savingSnmp ? <Loader size={11} className="animate-spin" /> : <Check size={11} />}
+                      </button>
+                      <button
+                        onClick={() => setEditingSnmpId(null)}
+                        className="p-0.5 text-gray-400 hover:text-white rounded"
+                        title="Cancelar"
+                      >
+                        <X size={11} />
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => startEditSnmp(dev)}
+                      className="inline-flex items-center gap-1 hover:text-blue-300 transition-colors text-left truncate"
+                      title="Clique para editar a community SNMP e reconsultar"
+                    >
+                      <span className="truncate">{meta.label} · SNMP ({dev.snmp_community})</span>
+                      <Pencil size={10} className="shrink-0 opacity-60" />
+                    </button>
+                  )}
                   <div className="flex items-center gap-2">
                     {dev.device_type === 'printer' && (
                       <button

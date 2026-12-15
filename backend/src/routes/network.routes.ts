@@ -438,26 +438,108 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
 
   app.patch('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
     const isSuper = req.user?.role === 'superadmin';
-    const newName = String(req.body?.name ?? '').trim().slice(0, 120);
-    if (!newName) {
+    const hasName = req.body?.name !== undefined;
+    const hasCommunity = req.body?.snmp_community !== undefined;
+    const hasPort = req.body?.check_port !== undefined;
+
+    if (!hasName && !hasCommunity && !hasPort) {
+      return reply.status(400).send({ error: 'Nenhum campo para atualizar.' });
+    }
+
+    const newName = hasName ? String(req.body.name ?? '').trim().slice(0, 120) : null;
+    if (hasName && !newName) {
       return reply.status(400).send({ error: 'Informe um nome válido.' });
     }
+
+    const newCommunity = hasCommunity ? String(req.body.snmp_community ?? '').trim().slice(0, 64) : null;
+    if (hasCommunity && !newCommunity) {
+      return reply.status(400).send({ error: 'Informe uma community SNMP válida.' });
+    }
+
+    const newPort = hasPort ? Number(req.body.check_port) : null;
+    if (hasPort && (!Number.isInteger(newPort) || (newPort as number) < 1 || (newPort as number) > 65535)) {
+      return reply.status(400).send({ error: 'Porta inválida (1-65535).' });
+    }
+
     const [rows]: any = isSuper
-      ? await db.execute(`SELECT id, client_id, name FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
-      : await db.execute(`SELECT id, client_id, name FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
+      ? await db.execute(`SELECT * FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
+      : await db.execute(`SELECT * FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
     const existing = rows?.[0];
     if (!existing) return reply.status(404).send({ error: 'Dispositivo não encontrado' });
 
-    await db.execute(`UPDATE network_devices SET name=? WHERE id=?`, [newName, req.params.id]);
+    const finalName = newName ?? existing.name;
+    const finalCommunity = newCommunity ?? existing.snmp_community ?? 'public';
+    const finalPort = newPort ?? Number(existing.check_port ?? 80);
+
+    await db.execute(
+      `UPDATE network_devices SET name=?, snmp_community=?, check_port=? WHERE id=?`,
+      [finalName, finalCommunity, finalPort, req.params.id]
+    );
+
     await insertAudit({
       userId: req.user?.id ?? 'system',
       clientId: existing.client_id ?? req.user?.client_id ?? 'default',
-      action: 'network_device_renamed',
+      action: hasCommunity || hasPort ? 'network_device_updated' : 'network_device_renamed',
       resource: req.params.id,
-      details: { old_name: existing.name, new_name: newName },
+      details: {
+        old_name: existing.name,
+        new_name: finalName,
+        old_snmp_community: existing.snmp_community,
+        new_snmp_community: finalCommunity,
+        old_check_port: existing.check_port,
+        new_check_port: finalPort,
+      },
       ip: req.ip,
     }).catch(() => {});
-    return reply.send({ ok: true, id: req.params.id, name: newName });
+
+    // Se alterou SNMP/porta (ou solicitou reprobe), reconsulta imediatamente via agente proxy
+    let probed = false;
+    let probeError = '';
+    if (hasCommunity || hasPort || req.body?.reprobe) {
+      const proxyId = await findOnlineProxyAgent(existing.client_id, req.body?.proxy_machine_id || existing.proxy_machine_id);
+      if (proxyId) {
+        try {
+          const res = await agentRequest(
+            proxyId,
+            'net_probe',
+            {
+              targets: [{
+                id: existing.id,
+                ip_address: existing.ip_address,
+                device_type: existing.device_type,
+                check_port: finalPort,
+                snmp_community: finalCommunity,
+              }],
+            },
+            15000
+          );
+          if (res?.ok && Array.isArray(res.results)) {
+            const upd = await applyProbeResults(
+              [{ ...existing, name: finalName, snmp_community: finalCommunity, check_port: finalPort }],
+              res.results,
+              app.log
+            );
+            probed = upd > 0;
+          } else {
+            probeError = 'Agente respondeu sem resultados SNMP/TCP.';
+          }
+        } catch (e: any) {
+          probeError = e?.message || 'Timeout ao consultar agente';
+        }
+      } else {
+        probeError = 'Nenhum agente online na LAN para testar SNMP.';
+      }
+    }
+
+    return reply.send({
+      ok: true,
+      id: req.params.id,
+      name: finalName,
+      snmp_community: finalCommunity,
+      check_port: finalPort,
+      probed,
+      probe_error: probeError || undefined,
+    });
   });
 
   app.delete('/api/network/devices/:id', { preHandler: requireAuth }, async (req: any, reply) => {
