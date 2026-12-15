@@ -106,29 +106,34 @@ nav {
   border-bottom: 1px solid var(--border);
 }
 .nav-inner {
-  max-width: 1200px; margin: 0 auto;
+  max-width: 1320px; margin: 0 auto;
   display: flex; align-items: center; justify-content: space-between;
-  padding: 16px 24px;
+  gap: 24px; padding: 14px 28px;
 }
 .logo {
-  font-size: 20px; font-weight: 800; letter-spacing: -0.5px;
-  color: #fff; text-decoration: none; display: flex; align-items: center; gap: 8px;
+  font-size: 20px; font-weight: 800; letter-spacing: 0.5px;
+  color: #fff; text-decoration: none; display: inline-flex; align-items: center; gap: 8px;
+  flex-shrink: 0; white-space: nowrap;
 }
 .logo span {
   background: var(--amber-metallic);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-.nav-links { display: flex; gap: 28px; }
-.nav-links a {
-  color: var(--muted); text-decoration: none; font-size: 13.5px; font-weight: 500;
-  transition: color 0.2s ease;
+.nav-links {
+  display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; min-width: 0;
 }
-.nav-links a:hover, .nav-links a.active { color: #fff; }
-.nav-actions { display: flex; align-items: center; gap: 12px; }
+.nav-links a {
+  color: var(--muted); text-decoration: none; font-size: 13px; font-weight: 500;
+  white-space: nowrap; transition: color 0.2s ease;
+}
+.nav-links a:hover, .nav-links a.active { color: #F59E0B; }
+.nav-actions {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0;
+}
 .nav-cta {
-  font-size: 13px; font-weight: 600; padding: 9px 18px; border-radius: 8px;
-  text-decoration: none; transition: all 0.2s ease;
+  font-size: 13px; font-weight: 600; padding: 9px 16px; border-radius: 8px;
+  text-decoration: none; white-space: nowrap; transition: all 0.2s ease;
 }
 .nav-cta.ghost {
   color: var(--text); background: transparent; border: 1px solid var(--border);
@@ -459,25 +464,49 @@ html.light p, html.light li, html.light .muted, html.light .subtitle { color: #3
 html.light .faq-q { color: #0A0F1E !important; }
 html.light .faq-a { color: #334155 !important; }
 
+
+/* ── UNIFIED NAV OVERRIDE (identidade oficial index.html) ── */
+nav.site-nav { position: fixed; top: 0; left: 0; right: 0; z-index: 100; background: rgba(1,4,15,0.92); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); border-bottom: 1px solid rgba(255,255,255,0.08); }
+nav.site-nav .nav-inner { max-width: 1480px; margin: 0 auto; padding: 0 28px; height: 74px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+nav.site-nav .logo { display: inline-flex; align-items: center; gap: 9px; flex-shrink: 0; white-space: nowrap; font-size: 21px; font-weight: 800; letter-spacing: 2px; color: #F0F6FF; text-decoration: none; }
+nav.site-nav .logo span { background: linear-gradient(135deg,#FFE8B8 0%,#F59E0B 35%,#D97706 75%,#B45309 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; font-size: 11px; font-weight: 700; letter-spacing: 1px; padding: 3px 8px; background-color: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3); border-radius: 6px; text-transform: uppercase; white-space: nowrap; }
+nav.site-nav .nav-links { display: flex; align-items: center; gap: 20px; flex-wrap: nowrap; min-width: 0; }
+nav.site-nav .nav-links a { color: #8E9DB8; text-decoration: none; font-size: 13.5px; font-weight: 500; white-space: nowrap; transition: color 0.18s; }
+nav.site-nav .nav-links a:hover, nav.site-nav .nav-links a.active { color: #F59E0B; }
+nav.site-nav .nav-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+nav.site-nav .theme-toggle-btn { width: 36px; height: 36px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.1); cursor: pointer; font-size: 15px; flex-shrink: 0; }
+nav.site-nav .nav-cta { font-size: 13px; font-weight: 600; padding: 9px 16px; border-radius: 8px; text-decoration: none; white-space: nowrap; flex-shrink: 0; }
+nav.site-nav .nav-cta.ghost { color: #F0F6FF; background: transparent; border: 1px solid rgba(255,255,255,0.12); }
+nav.site-nav .nav-cta.primary { background: #0E2E9B; color: #fff; border: 1px solid #0E2E9B; box-shadow: 0 4px 14px rgba(14,46,155,0.4); }
+@media (max-width: 1180px) { nav.site-nav .nav-cta.ghost { display: none; } nav.site-nav .nav-links { gap: 14px; } }
+@media (max-width: 900px) { nav.site-nav .nav-links { display: none; } }
+html.light nav.site-nav { background: rgba(255,255,255,0.94) !important; border-bottom-color: #DCE5F5 !important; }
+html.light nav.site-nav .logo { color: #0A0F1E !important; }
+html.light nav.site-nav .nav-links a { color: #334155 !important; }
+html.light nav.site-nav .nav-links a.active { color: #0E2E9B !important; }
+html.light nav.site-nav .nav-cta.ghost { color: #0A0F1E !important; border-color: #CBD5E1 !important; background: #fff !important; }
+
 </style>
 </head>
 <body>
 
 <!-- NAV -->
-<nav>
+<nav class="site-nav" aria-label="Navegação principal">
   <div class="nav-inner">
     <a href="index.html" class="logo"><svg class="spektr-mark-svg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="32" height="32" fill="none" aria-hidden="true"><rect width="512" height="512" rx="116" fill="#0A0F1E"/><rect x="6" y="6" width="500" height="500" rx="110" stroke="#24355B" stroke-width="8"/><rect x="44" y="106" width="22" height="44" rx="11" fill="#534AB7"/><rect x="44" y="157" width="22" height="44" rx="11" fill="#185FA5"/><rect x="44" y="208" width="22" height="44" rx="11" fill="#378ADD"/><rect x="44" y="259" width="22" height="44" rx="11" fill="#EF9F27"/><rect x="44" y="310" width="22" height="44" rx="11" fill="#1D9E75"/><rect x="44" y="361" width="22" height="44" rx="11" fill="#5DCAA5"/><path d="M294 86 L158 274 L254 274 L196 426 L372 198 L276 198 Z" fill="#EF9F27"/></svg><strong class="logo-word">SPEKTR</strong><span>RMM</span></a>
     <div class="nav-links">
-      <a href="index.html#features">Recursos</a>
-      <a href="index.html#speed">Performance</a>
-      <a href="index.html#switch">Spektr Switch</a>
+      <a href="index.html#features">Funcionalidades</a>
       <a href="index.html#plans">Planos</a>
-      <a href="seguranca.html">Segurança & LGPD</a>
-      <a href="termos.html" class="active" style="color:var(--amber-solid)">Termos de Serviço</a>
+      <a href="comparativos.html">Comparativos</a>
+      <a href="calculadora-roi.html">Calculadora ROI</a>
+      <a href="scripts.html">Scripts</a>
+      <a href="seguranca.html">Segurança &amp; LGPD</a>
+      <a href="termos.html" class="active">Termos</a>
+      <a href="privacidade.html">Privacidade</a>
     </div>
     <div class="nav-actions">
       <button type="button" id="themeToggle" class="theme-toggle-btn" aria-label="Alternar modo claro e escuro" title="Alternar modo claro / escuro"><span class="theme-icon" aria-hidden="true">☀️</span></button>
-      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta ghost">Falar com Suporte</a>
+      <a href="mailto:contato@objetivaatacadista.com.br" class="nav-cta ghost">Falar com especialista</a>
       <a href="https://spektr.objetivaatacadista.com.br/login" class="nav-cta primary">Acessar Plataforma</a>
     </div>
   </div>
@@ -503,8 +532,8 @@ html.light .faq-a { color: #334155 !important; }
       <h2><span class="num">01.</span> Definições Contratuais</h2>
       <p>Para os fins deste Contrato de Licença de Uso de Software como Serviço (SaaS):</p>
       <ul>
-        <li><strong>Plataforma / Spektr RMM:</strong> Conjunto integrado de sistemas web, APIs, serviços de telemetria em tempo real, inteligência preditiva e console de administração, desenvolvido pela Objetiva Atacadista da Construção.</li>
-        <li><strong>Licenciante / Contratada:</strong> Spektr RMM Tecnologia da Informação / Objetiva Atacadista da Construção, titular exclusiva dos direitos de propriedade intelectual da plataforma.</li>
+        <li><strong>Plataforma / Spektr RMM:</strong> Conjunto integrado de sistemas web, APIs, serviços de telemetria em tempo real, inteligência preditiva e console de administração.</li>
+        <li><strong>Licenciante / Contratada:</strong> Spektr RMM Tecnologia da Informação, titular exclusiva dos direitos de propriedade intelectual da plataforma.</li>
         <li><strong>Contratante / Cliente:</strong> A pessoa jurídica (Provedor de Serviços Gerenciados — MSP ou departamento interno de TI) que contrata os serviços de monitoramento e gestão.</li>
         <li><strong>Agente de Software:</strong> O binário nativo executável instalado nos computadores e servidores (endpoints) sob responsabilidade do Contratante.</li>
         <li><strong>Endpoints:</strong> Máquinas físicas ou virtuais que executam o Agente Spektr e transmitem telemetria para o painel de operações.</li>
@@ -587,7 +616,7 @@ html.light .faq-a { color: #334155 !important; }
 <!-- FOOTER -->
 <footer>
   <div class="container">
-    <p>© 2026 Spektr RMM — Desenvolvido por Objetiva Atacadista da Construção. Todos os direitos reservados.</p>
+    <p>© 2026 Spektr RMM — Todos os direitos reservados.</p>
     <p style="margin-top:8px;font-size:12px;color:#556581">
       CNPJ: 00.000.000/0001-00 • Brasília, DF — Brasil • Faturamento 100% em Reais • Suporte Especializado em Português
     </p>

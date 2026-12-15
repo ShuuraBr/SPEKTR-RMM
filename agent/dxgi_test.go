@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/binary"
 	"image"
+	"os"
 	"testing"
+	"time"
 )
 
 func TestCopyBGRAToRGBAIdentityAndDownscale(t *testing.T) {
@@ -101,5 +103,28 @@ func TestEncodeBinaryRDPFrameKeyframeAndDelta(t *testing.T) {
 	}
 	if !bytes.Equal(dpkt[t0Off+12:t0Off+15], []byte{0xAA, 0xBB, 0xCC}) {
 		t.Fatalf("tile 0 payload mismatch")
+	}
+}
+
+func TestDXGILiveMultiFrame(t *testing.T) {
+	if os.Getenv("SPEKTR_TEST_LIVE_DXGI") != "1" {
+		t.Skip("set SPEKTR_TEST_LIVE_DXGI=1 to run live DXGI GPU test")
+	}
+	sc := initSecondCursor("TestOp")
+	if sc != nil {
+		defer sc.Destroy()
+	}
+	for i := 0; i < 8; i++ {
+		if sc != nil {
+			sc.Move(100+i*120, 100+i*60)
+		}
+		time.Sleep(40 * time.Millisecond)
+		start := time.Now()
+		cf, unchanged, err := captureDeltaDXGI(0, 100, 78, i == 0, 33)
+		t.Logf("frame %d: dur=%v unchanged=%v err=%v isDelta=%v w=%d h=%d bytes=%d tiles=%d",
+			i, time.Since(start), unchanged, err, cf.isDelta, cf.w, cf.h, len(cf.data), len(cf.tiles))
+		if err != nil {
+			t.Fatalf("frame %d failed: %v", i, err)
+		}
 	}
 }

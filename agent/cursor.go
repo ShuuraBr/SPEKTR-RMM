@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"runtime"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -15,6 +17,10 @@ var (
 	procSetLayeredWindowAttributes = modUser32.NewProc("SetLayeredWindowAttributes")
 	procGetLastInputInfo           = modUser32.NewProc("GetLastInputInfo")
 	procSendMessageW               = modUser32.NewProc("SendMessageW")
+	procPostMessageCursor          = modUser32.NewProc("PostMessageW")
+	procGetMessageW                = modUser32.NewProc("GetMessageW")
+	procTranslateMessage           = modUser32.NewProc("TranslateMessage")
+	procDispatchMessageW           = modUser32.NewProc("DispatchMessageW")
 	procFillRect                   = modUser32.NewProc("FillRect")
 	procCreateSolidBrush           = modGdi32.NewProc("CreateSolidBrush")
 	procCreatePen                  = modGdi32.NewProc("CreatePen")
@@ -45,11 +51,22 @@ const (
 	TRANSPARENT_MODE  = 1
 	PS_SOLID          = 0
 	COLOR_MAGENTA     = 0x00FF00FF // Transparência via ColorKey
+	wmAppCursorMove   = 0x8001     // WM_APP + 1: move HWND na própria thread dona (zero deadlock!)
+	wmAppCursorQuit   = 0x8002     // WM_APP + 2: destrói HWND e encerra message pump
 )
 
 type LASTINPUTINFO struct {
 	CbSize uint32
 	DwTime uint32
+}
+
+type winMSG struct {
+	Hwnd    uintptr
+	Message uint32
+	WParam  uintptr
+	LParam  uintptr
+	Time    uint32
+	Pt      POINT_COORD
 }
 
 // getLocalInputIdleMs retorna quanto tempo (em ms) passou desde o último input físico (mouse/teclado) na máquina
@@ -68,7 +85,9 @@ func getLocalInputIdleMs() uint32 {
 	return 0
 }
 
-// SecondCursor representa o Segundo Cursor do operador remoto exibido no desktop do cliente (AnyDesk Style)
+// SecondCursor representa o Segundo Cursor do operador remoto exibido no desktop do cliente (AnyDesk Style).
+// A janela HWND vive em uma thread OS dedicada com message loop Win32 (GetMessageW), eliminando
+// o deadlock cross-thread de SetWindowPos que travava 100% do input após o primeiro mousemove.
 type SecondCursor struct {
 	hwnd         uintptr
 	hBitmap      uintptr
@@ -76,137 +95,173 @@ type SecondCursor struct {
 	hdcMem       uintptr
 	operatorName string
 	lastMove     time.Time
+	targetX      int64
+	targetY      int64
+	closed       int32
 }
 
 var globalSecondCursor *SecondCursor
 
-// initSecondCursor cria a janela flutuante ultra-leve do cursor do operador
+// initSecondCursor cria a janela flutuante ultra-leve do cursor do operador em thread Win32 dedicada.
 func initSecondCursor(operatorName string) *SecondCursor {
 	if operatorName == "" {
 		operatorName = "Operador"
 	}
 
-	w := 200
-	h := 36
-
-	// Criar DC compatível com a tela
-	hdcScreen, _, _ := procGetDC.Call(0)
-	hdcMem, _, _ := procCreateCompatibleDC.Call(hdcScreen)
-	hBitmap, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
-	hOldBmp, _, _ := procSelectObject.Call(hdcMem, hBitmap)
-	procReleaseDC.Call(0, hdcScreen)
-
-	// Preencher com a cor transparente (Magenta 0x00FF00FF)
-	hBrushMagenta, _, _ := procCreateSolidBrush.Call(uintptr(COLOR_MAGENTA))
-	rect := struct{ left, top, right, bottom int32 }{0, 0, int32(w), int32(h)}
-	procFillRect.Call(hdcMem, uintptr(unsafe.Pointer(&rect)), hBrushMagenta)
-	procDeleteObject.Call(hBrushMagenta)
-
-	// Desenhar etiqueta arredondada escura do operador (BGR)
-	hBrushBadge, _, _ := procCreateSolidBrush.Call(0x001D0F0A)       // #0A0F1D em BGR
-	hPenBadge, _, _ := procCreatePen.Call(PS_SOLID, 1, 0x00EB823B)  // #3B82EB borda azul em BGR
-	oldBrush, _, _ := procSelectObject.Call(hdcMem, hBrushBadge)
-	oldPen, _, _ := procSelectObject.Call(hdcMem, hPenBadge)
-	procRoundRect.Call(hdcMem, 16, 11, uintptr(w-2), uintptr(h-2), 12, 12)
-
-	// Escrever nome do operador
-	procSetBkMode.Call(hdcMem, TRANSPARENT_MODE)
-	procSetTextColor.Call(hdcMem, 0x00FFFFFF) // Branco
-	fontName, _ := syscall.UTF16PtrFromString("Segoe UI")
-	hFont, _, _ := procCreateFontW.Call(
-		13, 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(fontName)),
-	)
-	oldFont, _, _ := procSelectObject.Call(hdcMem, hFont)
-	labelText := fmt.Sprintf("⚡ %s", operatorName)
-	if len(labelText) > 22 {
-		labelText = labelText[:21] + "…"
-	}
-	labelPtr, _ := syscall.UTF16PtrFromString(labelText)
-	procTextOutW.Call(hdcMem, 22, 15, uintptr(unsafe.Pointer(labelPtr)), uintptr(len(labelText)))
-
-	// Desenhar seta do cursor
-	hBrushArrow, _, _ := procCreateSolidBrush.Call(0x00EB6325)      // #2563EB azul vivo em BGR
-	hPenArrow, _, _ := procCreatePen.Call(PS_SOLID, 1, 0x00FFFFFF)  // Contorno branco
-	procSelectObject.Call(hdcMem, hBrushArrow)
-	procSelectObject.Call(hdcMem, hPenArrow)
-	type POINT struct{ X, Y int32 }
-	pts := []POINT{
-		{0, 0}, {0, 18}, {5, 14}, {8, 21}, {11, 20}, {8, 13}, {14, 13},
-	}
-	procPolygon.Call(hdcMem, uintptr(unsafe.Pointer(&pts[0])), uintptr(len(pts)))
-
-	// Limpar recursos temporários
-	procSelectObject.Call(hdcMem, oldFont)
-	procSelectObject.Call(hdcMem, oldBrush)
-	procSelectObject.Call(hdcMem, oldPen)
-	procDeleteObject.Call(hFont)
-	procDeleteObject.Call(hBrushBadge)
-	procDeleteObject.Call(hPenBadge)
-	procDeleteObject.Call(hBrushArrow)
-	procDeleteObject.Call(hPenArrow)
-
-	// Criar janela STATIC layered sem borda, no topo, transparente a cliques
-	className, _ := syscall.UTF16PtrFromString("STATIC")
-	windowName, _ := syscall.UTF16PtrFromString("SpektrRemoteCursor")
-	hwnd, _, _ := procCreateWindowExW.Call(
-		WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,
-		uintptr(unsafe.Pointer(className)),
-		uintptr(unsafe.Pointer(windowName)),
-		WS_POPUP|WS_VISIBLE|SS_BITMAP,
-		uintptr(0x7FFF), uintptr(0x7FFF), // fora da tela inicialmente
-		uintptr(w), uintptr(h),
-		0, 0, 0, 0,
-	)
-
-	if hwnd != 0 {
-		// Definir Magenta como chave de transparência
-		procSetLayeredWindowAttributes.Call(hwnd, uintptr(COLOR_MAGENTA), 255, LWA_COLORKEY)
-		// Atribuir o bitmap à janela STATIC
-		procSendMessageW.Call(hwnd, STM_SETIMAGE, IMAGE_BITMAP, hBitmap)
-	}
-
 	sc := &SecondCursor{
-		hwnd:         hwnd,
-		hBitmap:      hBitmap,
-		hOldBmp:      hOldBmp,
-		hdcMem:       hdcMem,
 		operatorName: operatorName,
 		lastMove:     time.Now(),
 	}
-	globalSecondCursor = sc
+	ready := make(chan struct{})
+
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+
+		w := 200
+		h := 36
+
+		hdcScreen, _, _ := procGetDC.Call(0)
+		hdcMem, _, _ := procCreateCompatibleDC.Call(hdcScreen)
+		hBitmap, _, _ := procCreateCompatibleBitmap.Call(hdcScreen, uintptr(w), uintptr(h))
+		hOldBmp, _, _ := procSelectObject.Call(hdcMem, hBitmap)
+		procReleaseDC.Call(0, hdcScreen)
+
+		hBrushMagenta, _, _ := procCreateSolidBrush.Call(uintptr(COLOR_MAGENTA))
+		rect := struct{ left, top, right, bottom int32 }{0, 0, int32(w), int32(h)}
+		procFillRect.Call(hdcMem, uintptr(unsafe.Pointer(&rect)), hBrushMagenta)
+		procDeleteObject.Call(hBrushMagenta)
+
+		hBrushBadge, _, _ := procCreateSolidBrush.Call(0x001D0F0A)      // #0A0F1D em BGR
+		hPenBadge, _, _ := procCreatePen.Call(PS_SOLID, 1, 0x00EB823B) // #3B82EB borda azul em BGR
+		oldBrush, _, _ := procSelectObject.Call(hdcMem, hBrushBadge)
+		oldPen, _, _ := procSelectObject.Call(hdcMem, hPenBadge)
+		procRoundRect.Call(hdcMem, 16, 11, uintptr(w-2), uintptr(h-2), 12, 12)
+
+		procSetBkMode.Call(hdcMem, TRANSPARENT_MODE)
+		procSetTextColor.Call(hdcMem, 0x00FFFFFF)
+		fontName, _ := syscall.UTF16PtrFromString("Segoe UI")
+		hFont, _, _ := procCreateFontW.Call(
+			13, 0, 0, 0, 600, 0, 0, 0, 0, 0, 0, 0, 0, uintptr(unsafe.Pointer(fontName)),
+		)
+		oldFont, _, _ := procSelectObject.Call(hdcMem, hFont)
+		labelText := fmt.Sprintf("⚡ %s", operatorName)
+		if len(labelText) > 22 {
+			labelText = labelText[:21] + "…"
+		}
+		labelUTF16, _ := syscall.UTF16FromString(labelText)
+		procTextOutW.Call(hdcMem, 22, 15, uintptr(unsafe.Pointer(&labelUTF16[0])), uintptr(len(labelUTF16)-1))
+
+		hBrushArrow, _, _ := procCreateSolidBrush.Call(0x00EB6325)     // #2563EB azul vivo em BGR
+		hPenArrow, _, _ := procCreatePen.Call(PS_SOLID, 1, 0x00FFFFFF) // Contorno branco
+		procSelectObject.Call(hdcMem, hBrushArrow)
+		procSelectObject.Call(hdcMem, hPenArrow)
+		type POINT struct{ X, Y int32 }
+		pts := []POINT{
+			{0, 0}, {0, 18}, {5, 14}, {8, 21}, {11, 20}, {8, 13}, {14, 13},
+		}
+		procPolygon.Call(hdcMem, uintptr(unsafe.Pointer(&pts[0])), uintptr(len(pts)))
+
+		procSelectObject.Call(hdcMem, oldFont)
+		procSelectObject.Call(hdcMem, oldBrush)
+		procSelectObject.Call(hdcMem, oldPen)
+		procDeleteObject.Call(hFont)
+		procDeleteObject.Call(hBrushBadge)
+		procDeleteObject.Call(hPenBadge)
+		procDeleteObject.Call(hBrushArrow)
+		procDeleteObject.Call(hPenArrow)
+
+		className, _ := syscall.UTF16PtrFromString("STATIC")
+		windowName, _ := syscall.UTF16PtrFromString("SpektrRemoteCursor")
+		hwnd, _, _ := procCreateWindowExW.Call(
+			WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_TOPMOST|WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,
+			uintptr(unsafe.Pointer(className)),
+			uintptr(unsafe.Pointer(windowName)),
+			WS_POPUP|WS_VISIBLE|SS_BITMAP,
+			uintptr(0x7FFF), uintptr(0x7FFF),
+			uintptr(w), uintptr(h),
+			0, 0, 0, 0,
+		)
+
+		if hwnd != 0 {
+			procSetLayeredWindowAttributes.Call(hwnd, uintptr(COLOR_MAGENTA), 255, LWA_COLORKEY)
+			procSendMessageW.Call(hwnd, STM_SETIMAGE, IMAGE_BITMAP, hBitmap)
+		}
+
+		sc.hwnd = hwnd
+		sc.hBitmap = hBitmap
+		sc.hOldBmp = hOldBmp
+		sc.hdcMem = hdcMem
+		globalSecondCursor = sc
+		close(ready)
+
+		if hwnd == 0 {
+			return
+		}
+
+		var msg winMSG
+		for {
+			r, _, _ := procGetMessageW.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0)
+			if int32(r) <= 0 {
+				break
+			}
+			switch msg.Message {
+			case wmAppCursorMove:
+				x := atomic.LoadInt64(&sc.targetX)
+				y := atomic.LoadInt64(&sc.targetY)
+				procSetWindowPos.Call(
+					hwnd,
+					^uintptr(0), // HWND_TOPMOST
+					uintptr(int32(x)), uintptr(int32(y)),
+					0, 0,
+					SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW,
+				)
+			case wmAppCursorQuit:
+				procDestroyWindow.Call(hwnd)
+				sc.hwnd = 0
+				if hdcMem != 0 && hOldBmp != 0 {
+					procSelectObject.Call(hdcMem, hOldBmp)
+					procDeleteObject.Call(hBitmap)
+					procDeleteDC.Call(hdcMem)
+				}
+				return
+			default:
+				procTranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+				procDispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+			}
+		}
+	}()
+
+	select {
+	case <-ready:
+	case <-time.After(1 * time.Second):
+	}
 	return sc
 }
 
-// Move posiciona o cursor do operador na tela do cliente sem roubar foco
+// Move posiciona o cursor do operador de forma 100% assíncrona via PostMessageW (zero deadlock cross-thread).
 func (sc *SecondCursor) Move(x, y int) {
-	if sc == nil || sc.hwnd == 0 {
+	if sc == nil || atomic.LoadInt32(&sc.closed) != 0 {
+		return
+	}
+	hwnd := sc.hwnd
+	if hwnd == 0 {
 		return
 	}
 	sc.lastMove = time.Now()
-	procSetWindowPos.Call(
-		sc.hwnd,
-		^uintptr(0), // HWND_TOPMOST
-		uintptr(x), uintptr(y),
-		0, 0,
-		SWP_NOSIZE|SWP_NOACTIVATE|SWP_SHOWWINDOW,
-	)
+	atomic.StoreInt64(&sc.targetX, int64(x))
+	atomic.StoreInt64(&sc.targetY, int64(y))
+	procPostMessageCursor.Call(hwnd, wmAppCursorMove, 0, 0)
 }
 
-// Destroy libera todos os recursos e fecha a janela do cursor
+// Destroy solicita o encerramento limpo da janela na thread dona.
 func (sc *SecondCursor) Destroy() {
-	if sc == nil {
+	if sc == nil || !atomic.CompareAndSwapInt32(&sc.closed, 0, 1) {
 		return
 	}
-	if sc.hwnd != 0 {
-		procDestroyWindow.Call(sc.hwnd)
-		sc.hwnd = 0
-	}
-	if sc.hdcMem != 0 && sc.hOldBmp != 0 {
-		procSelectObject.Call(sc.hdcMem, sc.hOldBmp)
-		procDeleteObject.Call(sc.hBitmap)
-		procDeleteDC.Call(sc.hdcMem)
-		sc.hdcMem = 0
-		sc.hBitmap = 0
+	hwnd := sc.hwnd
+	if hwnd != 0 {
+		procPostMessageCursor.Call(hwnd, wmAppCursorQuit, 0, 0)
 	}
 	if globalSecondCursor == sc {
 		globalSecondCursor = nil
