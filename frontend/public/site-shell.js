@@ -36,6 +36,14 @@
       canvas.id = 'antigravity-canvas';
       document.body.insertBefore(canvas, document.body.firstChild);
     }
+    // Estilo fixo inline garantido (nunca empurra o conteúdo para baixo mesmo se CSS atrasar)
+    canvas.style.position = 'fixed';
+    canvas.style.top = '0';
+    canvas.style.left = '0';
+    canvas.style.width = '100vw';
+    canvas.style.height = '100vh';
+    canvas.style.pointerEvents = 'none';
+    canvas.style.zIndex = '0';
     if (canvas.dataset.shellRunning) return;
     canvas.dataset.shellRunning = '1';
 

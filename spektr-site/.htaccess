@@ -14,6 +14,8 @@ DirectoryIndex index.html index.php
     RewriteRule ^comparativo/spektr-vs-atera/?$ comparativo-spektr-vs-atera.html [L,QSA]
     RewriteRule ^comparativo/spektr-vs-milvus/?$ comparativo-spektr-vs-milvus.html [L,QSA]
     RewriteRule ^comparativo/spektr-vs-datto-kaseya/?$ comparativo-spektr-vs-datto-kaseya.html [L,QSA]
+    RewriteRule ^alternativa-teamviewer-anydesk-corporativo/?$ alternativa-teamviewer-anydesk-corporativo.html [L,QSA]
+    RewriteRule ^calculadora-roi/?$ calculadora-roi.html [L,QSA]
     RewriteRule ^scripts-powershell/?$ scripts.html [L,QSA]
 </IfModule>
 
@@ -25,8 +27,8 @@ DirectoryIndex index.html index.php
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
 
-    # Cache eficiente com ETag para HTML
-    <FilesMatch "\.(html|htm)$">
+    # Cache eficiente com ETag para HTML, CSS e JS versionados
+    <FilesMatch "\.(html|htm|css|js)$">
         Header set Cache-Control "public, max-age=0, must-revalidate"
     </FilesMatch>
 

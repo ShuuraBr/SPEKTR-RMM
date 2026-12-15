@@ -1,0 +1,39 @@
+# Spektr RMM - Subdomain Configuration for Hostinger LiteSpeed/Apache
+DirectoryIndex index.html index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Clean URLs for core pages
+    RewriteRule ^termos/?$ termos.html [L,QSA]
+    RewriteRule ^privacidade/?$ privacidade.html [L,QSA]
+    RewriteRule ^seguranca/?$ seguranca.html [L,QSA]
+    RewriteRule ^comparativos/?$ comparativos.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-ninjaone/?$ comparativo-spektr-vs-ninjaone.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-atera/?$ comparativo-spektr-vs-atera.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-milvus/?$ comparativo-spektr-vs-milvus.html [L,QSA]
+    RewriteRule ^comparativo/spektr-vs-datto-kaseya/?$ comparativo-spektr-vs-datto-kaseya.html [L,QSA]
+    RewriteRule ^alternativa-teamviewer-anydesk-corporativo/?$ alternativa-teamviewer-anydesk-corporativo.html [L,QSA]
+    RewriteRule ^calculadora-roi/?$ calculadora-roi.html [L,QSA]
+    RewriteRule ^scripts-powershell/?$ scripts.html [L,QSA]
+</IfModule>
+
+<IfModule mod_headers.c>
+    # Security Headers
+    Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+
+    # Cache eficiente com ETag para HTML, CSS e JS versionados
+    <FilesMatch "\.(html|htm|css|js)$">
+        Header set Cache-Control "public, max-age=0, must-revalidate"
+    </FilesMatch>
+
+    # Cache estático de longa duração para assets (imagens, fontes, ícones)
+    <FilesMatch "\.(ico|png|svg|jpg|jpeg|gif|webp|woff|woff2)$">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </FilesMatch>
+</IfModule>
