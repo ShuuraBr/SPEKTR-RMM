@@ -4,7 +4,7 @@ import { useParams } from 'next/navigation';
 import {
   Cpu, HardDrive, Monitor, Wifi, ChevronLeft, Shield, Package, Activity,
   Terminal, RotateCcw, User, Key, RefreshCw, CheckCircle2, AlertTriangle,
-  ShieldCheck, FileCheck, Search, Clock, Power, AlertOctagon, Info
+  ShieldCheck, FileCheck, Search, Clock, Power, PowerOff, AlertOctagon, Info
 } from 'lucide-react';
 import Link from 'next/link';
 import ConfirmDialog from '@/components/ConfirmDialog';
@@ -232,8 +232,10 @@ export default function InventoryPage() {
   const [data, setData] = useState<any>(null);
   const [restarting, setRestarting] = useState(false);
   const [rebootingMachine, setRebootingMachine] = useState(false);
+  const [shuttingDownMachine, setShuttingDownMachine] = useState(false);
   const [showRestartConfirm, setShowRestartConfirm] = useState(false);
   const [showRebootMachineConfirm, setShowRebootMachineConfirm] = useState(false);
+  const [showShutdownMachineConfirm, setShowShutdownMachineConfirm] = useState(false);
   const [actionMessage, setActionMessage] = useState<string | null>(null);
 
   const [tab, setTab] = useState<'overview' | 'hardware' | 'network' | 'software' | 'license' | 'logins'>('overview');
@@ -268,6 +270,25 @@ export default function InventoryPage() {
     } finally {
       setTimeout(() => {
         setRebootingMachine(false);
+        setActionMessage(null);
+      }, 7000);
+    }
+  };
+
+  const shutdownMachine = async () => {
+    setShowShutdownMachineConfirm(false);
+    setShuttingDownMachine(true);
+    try {
+      const res = await authFetch(`/api/machines/${id}/shutdown-system`, { method: 'POST', body: '{}' });
+      if (res.ok) {
+        setActionMessage(t('inv.shutdown_sent_success', 'Comando de desligamento da máquina enviado com sucesso (grace period de 10s).'));
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setActionMessage(err.error || t('inv.shutdown_sent_error', 'Falha ao enviar comando de desligamento.'));
+      }
+    } finally {
+      setTimeout(() => {
+        setShuttingDownMachine(false);
         setActionMessage(null);
       }, 7000);
     }
@@ -378,6 +399,15 @@ export default function InventoryPage() {
             >
               <Power size={12} className={rebootingMachine ? 'animate-pulse' : ''}/>
               {rebootingMachine ? 'Enviando reboot...' : t('inv.restart_machine', 'Reiniciar Máquina (Windows)')}
+            </button>
+            <button
+              onClick={() => setShowShutdownMachineConfirm(true)}
+              disabled={shuttingDownMachine}
+              className="flex items-center gap-1.5 px-3 py-1 bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 rounded-lg text-xs font-medium transition-colors disabled:opacity-50"
+              title={t('inv.shutdown_machine_tooltip', 'Desligar completamente a máquina')}
+            >
+              <PowerOff size={12} className={shuttingDownMachine ? 'animate-pulse' : ''}/>
+              {shuttingDownMachine ? t('inv.shutting_down', 'Desligando...') : t('inv.shutdown_machine', 'Desligar Máquina')}
             </button>
             <span className={`px-2.5 py-0.5 rounded-full text-xs font-medium shrink-0 ${
               machine.status === 'online'
@@ -1220,6 +1250,20 @@ export default function InventoryPage() {
         cancelLabel={t('ui.cancel', 'Cancelar')}
         onConfirm={rebootMachine}
         onCancel={() => setShowRebootMachineConfirm(false)}
+      />
+
+      {/* Diálogo de Confirmação: Desligar Máquina */}
+      <ConfirmDialog
+        open={showShutdownMachineConfirm}
+        title={t('inv.shutdown_dialog_title', 'Desligar Máquina')}
+        message={t('inv.shutdown_machine_confirm_msg', 'ATENÇÃO: Você está prestes a DESLIGAR completamente a máquina {hostname}. O sistema iniciará uma contagem regressiva de 10 segundos notificando o usuário logado ({user}). Ela ficará offline até ser ligada fisicamente ou via Wake-on-LAN. Deseja prosseguir?')
+          .replace('{hostname}', machine.hostname)
+          .replace('{user}', machine.current_user || t('inv.nobody_logged', 'ninguém logado'))}
+        danger={true}
+        confirmLabel={t('inv.shutdown_machine_now', 'Desligar Máquina Agora')}
+        cancelLabel={t('ui.cancel', 'Cancelar')}
+        onConfirm={shutdownMachine}
+        onCancel={() => setShowShutdownMachineConfirm(false)}
       />
     </div>
   );

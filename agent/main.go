@@ -227,7 +227,7 @@ func isPrivilegedCommand(t string) bool {
 		"remote_shell_end", "deploy", "run_script", "install_patches",
 		"winget_upgrade", "scan_third_party_patches",
 		"rdp_file_upload", "rdp_curtain",
-		"kill_process", "restart_service", "reboot_machine", "set_resilience_rules", "apply_policy":
+		"kill_process", "restart_service", "reboot_machine", "shutdown_machine", "set_resilience_rules", "apply_policy":
 		return true
 	default:
 		return false
@@ -659,6 +659,12 @@ func (a *Agent) readLoop(ctx context.Context, conn *websocket.Conn) {
 			go func() {
 				log.Printf("[REBOOT] Reinicialização forçada do sistema solicitada pelo administrador via Spektr RMM")
 				execTimeout(15*time.Second, "shutdown.exe", "/r", "/f", "/t", "10", "/c", "Reinicializacao preventiva solicitada pelo administrador via Spektr RMM")
+			}()
+
+		case "shutdown_machine":
+			go func() {
+				log.Printf("[SHUTDOWN] Desligamento forçado do sistema solicitado pelo administrador via Spektr RMM")
+				execTimeout(15*time.Second, "shutdown.exe", "/s", "/f", "/t", "10", "/c", "Desligamento solicitado pelo administrador via Spektr RMM")
 			}()
 
 		case "apply_policy":

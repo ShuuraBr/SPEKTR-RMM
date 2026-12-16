@@ -290,6 +290,8 @@ func (a *UnixAgent) handleCommand(cmdType string, rawPayload json.RawMessage) {
 		}
 	case "reboot_machine":
 		go func() { _, _ = execBounded(10*time.Second, "reboot") }()
+	case "shutdown_machine":
+		go func() { _, _ = execBounded(10*time.Second, "shutdown", "-h", "now") }()
 	}
 }
 

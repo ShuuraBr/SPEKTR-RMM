@@ -408,6 +408,24 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     return { ok: true, message: 'Comando de reinicialização do Windows enviado com sucesso' };
   });
 
+  // Desligamento seguro da máquina com assinatura Zero Trust HMAC
+  app.post('/api/machines/:id/shutdown-system', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!await assertMachineOwnership(req.params.id, req.user, reply)) return;
+    const socket = agentSockets.get(req.params.id);
+    if (!socket) return reply.code(404).send({ error: 'Agente offline' });
+    const signed = signCommand('shutdown_machine', { reason: 'Desligamento solicitado pelo administrador via Spektr RMM' });
+    socket.send(JSON.stringify(signed));
+    await insertAudit({
+      userId: req.user?.id ?? 'system',
+      clientId: req.user?.client_id ?? 'system',
+      action: 'machine_shutdown',
+      resource: req.params.id,
+      details: { operator: req.user?.name ?? 'Administrador' },
+      ip: req.ip,
+    });
+    return { ok: true, message: 'Comando de desligamento enviado com sucesso' };
+  });
+
   // ══════════════════════════════════════════════════════════════
   // TERMINAL REMOTO
   // ══════════════════════════════════════════════════════════════
