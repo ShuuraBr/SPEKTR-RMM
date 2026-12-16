@@ -409,21 +409,57 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // Desligamento seguro da máquina com assinatura Zero Trust HMAC
+  // Compatível com agentes >= v2.50.64 (shutdown_machine nativo) e anteriores (fallback run_script assinado)
   app.post('/api/machines/:id/shutdown-system', { preHandler: requireAuth }, async (req: any, reply) => {
     if (!await assertMachineOwnership(req.params.id, req.user, reply)) return;
     const socket = agentSockets.get(req.params.id);
     if (!socket) return reply.code(404).send({ error: 'Agente offline' });
-    const signed = signCommand('shutdown_machine', { reason: 'Desligamento solicitado pelo administrador via Spektr RMM' });
-    socket.send(JSON.stringify(signed));
+
+    const [rows]: any = await db.execute(
+      'SELECT os_name, agent_version FROM machines WHERE id = ? LIMIT 1',
+      [req.params.id]
+    ).catch(() => [[]]);
+    const row = rows?.[0];
+    const verParts = String(row?.agent_version ?? '').replace(/^v/i, '').split('.').map((n: string) => parseInt(n, 10) || 0);
+    const hasNativeShutdown =
+      verParts[0] > 2 ||
+      (verParts[0] === 2 && verParts[1] > 50) ||
+      (verParts[0] === 2 && verParts[1] === 50 && (verParts[2] ?? 0) >= 64);
+
+    let mode: 'native' | 'script_fallback' = 'native';
+    if (hasNativeShutdown) {
+      const signed = signCommand('shutdown_machine', { reason: 'Desligamento solicitado pelo administrador via Spektr RMM' });
+      socket.send(JSON.stringify(signed));
+    } else {
+      mode = 'script_fallback';
+      const isUnix = /linux|darwin|mac|ubuntu|debian|centos|fedora|rhel|alpine/i.test(String(row?.os_name ?? ''));
+      const shell = isUnix ? 'bash' : 'cmd';
+      const content = isUnix
+        ? 'shutdown -h now'
+        : 'shutdown.exe /s /f /t 10 /c "Desligamento solicitado pelo administrador via Spektr RMM"';
+      const contentHash = createHash('sha256').update(content).digest('hex');
+      const signed = signCommand('run_script', {
+        exec_id: `shutdown-${randomUUID()}`,
+        shell,
+        content,
+        content_hash: contentHash,
+      });
+      socket.send(JSON.stringify(signed));
+    }
+
     await insertAudit({
       userId: req.user?.id ?? 'system',
       clientId: req.user?.client_id ?? 'system',
       action: 'machine_shutdown',
       resource: req.params.id,
-      details: { operator: req.user?.name ?? 'Administrador' },
+      details: {
+        operator: req.user?.name ?? 'Administrador',
+        agent_version: row?.agent_version ?? null,
+        dispatch_mode: mode,
+      },
       ip: req.ip,
     });
-    return { ok: true, message: 'Comando de desligamento enviado com sucesso' };
+    return { ok: true, mode, message: 'Comando de desligamento enviado com sucesso' };
   });
 
   // ══════════════════════════════════════════════════════════════
