@@ -366,8 +366,8 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     const dev = rows?.[0];
     if (!dev) return reply.status(404).send({ error: 'Dispositivo não encontrado' });
 
-    const matchWhere = `(printer_ip = ? OR LOWER(printer_name) = LOWER(?)) AND printed_at >= NOW() - INTERVAL 30 DAY ${isSuper ? '' : 'AND client_id=?'}`;
-    const matchParams = isSuper ? [dev.ip_address, dev.name] : [dev.ip_address, dev.name, dev.client_id];
+    const matchWhere = `(printer_ip = ? OR LOWER(printer_name) = LOWER(?) OR LOWER(SUBSTRING_INDEX(printer_name, '\\\\', -1)) = LOWER(?)) AND printed_at >= NOW() - INTERVAL 30 DAY ${isSuper ? '' : 'AND client_id=?'}`;
+    const matchParams = isSuper ? [dev.ip_address, dev.name, dev.name] : [dev.ip_address, dev.name, dev.name, dev.client_id];
 
     const [[topUsers], [topMachines], [recentJobs], [totals]]: any = await Promise.all([
       db.execute(

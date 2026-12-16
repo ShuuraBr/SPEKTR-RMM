@@ -313,10 +313,11 @@ export default function NetworkPage() {
       const r = await authFetch(`${API}/api/network/collect-print-jobs`, { method: 'POST' });
       const d = await r.json().catch(() => ({}));
       if (r.ok) {
-        flash(true, `Auditoria de impressão (Event ID 307) solicitada em ${d.triggered ?? 0} agente(s). Atualizando em 4s...`);
+        flash(true, `Auditoria de impressão (Event ID 307) solicitada em ${d.triggered ?? 0} agente(s). Atualizando em 5s...`);
         if (detailModal?.device) {
           const target = detailModal.device;
-          setTimeout(() => openDetails(target), 4000);
+          setTimeout(() => openDetails(target), 5000);
+          setTimeout(() => openDetails(target), 11000);
         }
       }
     } finally {
@@ -803,7 +804,7 @@ export default function NetworkPage() {
                 </h3>
                 {detailModal.top_users.length === 0 ? (
                   <p className="text-xs text-gray-500 py-4 text-center">
-                    Nenhum job auditado ainda. Instale/atualize o agente v2.50.63 no Print Server ou estações e clique em &quot;Atualizar Auditoria&quot;.
+                    Nenhum job auditado ainda. Instale/atualize o agente v2.50.65 no Print Server ou estações e clique em &quot;Atualizar Auditoria&quot;.
                   </p>
                 ) : (
                   detailModal.top_users.map((u, i) => {

@@ -826,9 +826,12 @@ async function main() {
                 const recId = Number(j?.event_record_id ?? 0);
                 if (!recId) continue;
                 await db.execute(
-                  `INSERT IGNORE INTO printer_print_jobs
+                  `INSERT INTO printer_print_jobs
                    (id, client_id, reporter_machine_id, event_record_id, printer_ip, printer_name, user_name, source_machine, document_name, pages, printed_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   ON DUPLICATE KEY UPDATE
+                     printer_ip = COALESCE(NULLIF(VALUES(printer_ip), ''), printer_ip),
+                     printer_name = IF(printer_name LIKE '{%}' OR printer_name = 'Impressora' OR printer_name LIKE '\\\\%', VALUES(printer_name), printer_name)`,
                   [
                     randomUUID(),
                     cid,
