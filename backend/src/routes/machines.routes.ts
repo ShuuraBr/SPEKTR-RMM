@@ -44,6 +44,34 @@ async function assertMachineOwnership(machineId: string, user: any, reply: any):
   return true;
 }
 
+function hasLiveAgentSocket(machineId: string): boolean {
+  const s = agentSockets.get(machineId);
+  return !!s && s.readyState === 1;
+}
+
+function reconcileMachineRows(rows: any[]): any[] {
+  const staleOnlineIds: string[] = [];
+  const result = rows.map((row) => {
+    const live = hasLiveAgentSocket(row.id);
+    if (row.status === 'online' && !live) {
+      staleOnlineIds.push(row.id);
+      return { ...row, status: 'offline' };
+    }
+    if (row.status === 'offline' && live) {
+      return { ...row, status: 'online' };
+    }
+    return row;
+  });
+  if (staleOnlineIds.length > 0) {
+    const placeholders = staleOnlineIds.map(() => '?').join(',');
+    db.execute(
+      `UPDATE machines SET status='offline' WHERE status='online' AND id IN (${placeholders})`,
+      staleOnlineIds,
+    ).catch(() => {});
+  }
+  return result;
+}
+
 export const machinesRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   // MÁQUINAS (tenant-aware)
@@ -55,16 +83,16 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
         SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
         FROM machines WHERE deleted_at IS NULL AND status!='inactive' ${cid ? 'AND client_id=?' : ''}
         ORDER BY last_seen DESC
-      `, cid ? [cid] : []);
-      return rows;
+      `, cid ? [cid] : []) as any;
+      return reconcileMachineRows(Array.isArray(rows) ? rows : []);
     } catch (_) {
       try {
         const [rows] = await db.execute(`
           SELECT id,hostname,os_name,os_version,cpu_model,ram_total_mb,hardware_hash,status,last_seen,created_at
           FROM machines WHERE status!='inactive' ${cid ? 'AND client_id=?' : ''}
           ORDER BY last_seen DESC
-        `, cid ? [cid] : []);
-        return rows;
+        `, cid ? [cid] : []) as any;
+        return reconcileMachineRows(Array.isArray(rows) ? rows : []);
       } catch {
         return [];
       }
@@ -472,7 +500,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { shell, mode, operator_name } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const sessionId = randomUUID();
     const hash = createHash('sha256').update(`${sessionId}|${id}|${operator_name}|${new Date().toISOString()}`).digest('hex');
@@ -506,7 +534,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, command, sequence } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const signed = signCommand('remote_command', { session_id, command, sequence });
     socket.send(JSON.stringify(signed));
@@ -580,7 +608,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { mode, operator_name, monitor_idx, scale } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const sessionId = randomUUID();
     await db.execute(
@@ -624,7 +652,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, input_type, data } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const signed = signCommand('rdp_input', { session_id, input_type, data });
     socket.send(JSON.stringify(signed));
@@ -638,7 +666,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const signed = signCommand('rdp_clipboard_get', { session_id });
     socket.send(JSON.stringify(signed));
@@ -652,7 +680,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, text } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const signed = signCommand('rdp_clipboard_set', { session_id, text: text ?? '' });
     socket.send(JSON.stringify(signed));
@@ -697,7 +725,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, monitor_idx } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const signed = signCommand('rdp_monitor', { session_id, monitor_idx });
     socket.send(JSON.stringify(signed));
@@ -737,7 +765,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, enabled } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
 
     const signed = signCommand('rdp_curtain', { session_id: session_id ?? '', enabled });
     socket.send(JSON.stringify(signed));
@@ -759,7 +787,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, scale, quality } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
     const signed = signCommand('rdp_quality', { session_id: session_id ?? '', scale, quality });
     socket.send(JSON.stringify(signed));
     return { ok: true, scale, quality };
@@ -772,7 +800,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, text } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
     const sender = req.user?.name || (req.user?.email ? req.user.email.split('@')[0] : 'Suporte TI');
     const signed = signCommand('rdp_chat', { session_id, sender, text });
     socket.send(JSON.stringify(signed));
@@ -786,7 +814,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { session_id, locked } = v.data;
     const socket = agentSockets.get(id);
-    if (!socket) return reply.status(404).send({ error: 'Agente offline' });
+    if (!socket || socket.readyState !== 1) return reply.status(404).send({ error: 'Agente offline' });
     const signed = signCommand('rdp_input_lock', { session_id: session_id ?? '', locked });
     socket.send(JSON.stringify(signed));
     await insertAudit({

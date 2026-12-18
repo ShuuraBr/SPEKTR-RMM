@@ -135,7 +135,7 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
   };
 
   const [showAddUser, setShowAddUser] = useState(false);
-  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'admin' });
+  const [newUser, setNewUser] = useState({ email: '', name: '', password: '', role: 'owner' });
   const [addingUser, setAddingUser] = useState(false);
   const [createdCreds, setCreatedCreds] = useState<{email:string;password:string;emailSent:boolean}|null>(null);
 
@@ -148,7 +148,7 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
         body: JSON.stringify(newUser),
       });
       setCreatedCreds({ email: newUser.email, password: d.initial_password, emailSent: !!d.email_sent });
-      setNewUser({ email: '', name: '', password: '', role: 'admin' });
+      setNewUser({ email: '', name: '', password: '', role: 'owner' });
       setShowAddUser(false);
       load();
     } catch (e: any) { setMsg(e.message); }
@@ -446,9 +446,9 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                     <div>
                       <p className={labelCls}>Papel</p>
                       <select className={inputCls} value={newUser.role} onChange={e => setNewUser(u => ({...u, role: e.target.value}))}>
-                        <option value="owner">Owner</option>
-                        <option value="admin">Admin</option>
-                        <option value="technician">Técnico</option>
+                        <option value="owner">Master da Empresa (Owner)</option>
+                        <option value="admin">Admin de Apoio</option>
+                        <option value="technician">Técnico / Controle</option>
                         <option value="viewer">Visualizador</option>
                       </select>
                     </div>
@@ -479,7 +479,9 @@ function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
                       <p className="text-xs text-gray-500">{u?.email ?? ''}</p>
                     </div>
                   </div>
-                  <span className="text-xs text-gray-500 capitalize">{u.role}</span>
+                  <span className={`text-xs px-2 py-0.5 rounded-full border ${u.role === 'owner' ? 'bg-amber-500/15 text-amber-300 border-amber-500/30 font-medium' : 'text-gray-400 border-gray-800'}`}>
+                    {u.role === 'owner' ? 'Master da Empresa' : u.role === 'admin' ? 'Admin de Apoio' : u.role === 'technician' ? 'Técnico' : u.role === 'viewer' ? 'Visualizador' : u.role}
+                  </span>
                 </div>
               ))}
               {(data.users ?? []).length === 0 && <p className="text-sm text-gray-600 text-center py-4">Nenhum usuário vinculado.</p>}

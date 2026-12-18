@@ -2,8 +2,11 @@ import Link from 'next/link';
 import { FileText, ArrowLeft, Shield, Scale } from 'lucide-react';
 
 export const metadata = {
-  title: 'Termos de Serviço e Contrato de Licença de Software — Spektr RMM',
+  title: 'Termos de Serviço e Contrato de Licença de Software',
   description: 'Termos de Serviço oficiais e condições gerais de contratação do Spektr RMM para Provedores de Serviços Gerenciados (MSPs) e departamentos de TI.',
+  alternates: {
+    canonical: '/termos',
+  },
 };
 
 export default function TermosPage() {

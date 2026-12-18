@@ -1,0 +1,33 @@
+# Robots.txt — Spektr RMM
+# https://spektr.objetivaatacadista.com.br
+
+User-agent: *
+Content-Signal: search=yes, ai-input=yes, ai-train=no
+Allow: /
+Allow: /login
+Allow: /register
+Allow: /sobre
+Allow: /contato
+Allow: /termos
+Allow: /privacidade
+Allow: /llms.txt
+Allow: /sitemap.xml
+Allow: /.well-known/mcp/server-card.json
+Disallow: /admin
+Disallow: /api/auth
+Disallow: /backstage
+Disallow: /terminal
+Disallow: /rdp
+
+# Motores de Busca por IA
+User-agent: OAI-SearchBot
+Allow: /
+
+User-agent: Claude-SearchBot
+Allow: /
+
+User-agent: PerplexityBot
+Allow: /
+
+# Sitemap
+Sitemap: https://spektr.objetivaatacadista.com.br/sitemap.xml

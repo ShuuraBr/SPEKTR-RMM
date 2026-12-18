@@ -7,7 +7,7 @@ import { SpektrLogo, SpektrMark } from './SpektrLogo';
 import {
   Monitor, Cpu, Activity, Shield, Settings, Zap, Package, Code,
   BarChart2, Globe, MonitorPlay, LogOut, ShieldCheck, FileText,
-  Menu, X, Sun, Moon, ChevronLeft, ChevronRight, RefreshCw,
+  Menu, X, Sun, Moon, ChevronLeft, ChevronRight, ChevronDown, RefreshCw,
   HeartPulse, Sliders, Layers, Printer, LifeBuoy, Smartphone
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -16,27 +16,86 @@ import { useI18n, Language } from '@/lib/i18n';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? '';
 
-const links = [
-  { href: '/',          labelKey: 'nav.dashboard',  defaultLabel: 'Máquinas',      icon: Monitor,     feature: 'machines'   },
-  { href: '/inventory', labelKey: 'nav.inventory',  defaultLabel: 'Inventário',    icon: Cpu,         feature: 'inventory'  },
-  { href: '/telemetry', labelKey: 'nav.telemetry',  defaultLabel: 'Telemetria',    icon: Activity,    feature: 'telemetry'  },
-  { href: '/ai',        labelKey: 'nav.ai',         defaultLabel: 'IA Preditiva',  icon: Zap,         feature: 'ai'         },
-  { href: '/policies',  labelKey: 'nav.policies',   defaultLabel: 'Políticas',     icon: Shield,      feature: 'usb'        },
-  { href: '/deploy',    labelKey: 'nav.deploys',    defaultLabel: 'Deploy',        icon: Package,     feature: 'deploy'     },
-  { href: '/reports',   labelKey: 'nav.reports',    defaultLabel: 'Relatórios',    icon: BarChart2,   feature: 'reports'    },
-  { href: '/audit',     labelKey: 'nav.audit',      defaultLabel: 'Auditoria',     icon: FileText,    feature: 'audit'      },
-  { href: '/scripts',   labelKey: 'nav.scripts',    defaultLabel: 'Scripts',       icon: Code,        feature: 'scripts'    },
-  { href: '/patches',   labelKey: 'nav.patches',    defaultLabel: 'Patches',       icon: RefreshCw,   feature: 'patches'    },
-  { href: '/map',       labelKey: 'nav.map',        defaultLabel: 'Mapa',          icon: Globe,       feature: 'map'        },
-  { href: '/processes',  labelKey: 'nav.processes',  defaultLabel: 'Processos',     icon: Sliders,     feature: 'processes'  },
-  { href: '/backstage',  labelKey: 'nav.backstage',  defaultLabel: 'Backstage',     icon: Layers,      feature: 'processes'  },
-  { href: '/network',    labelKey: 'nav.network',    defaultLabel: 'Rede & Impr.',  icon: Printer,     feature: 'machines'   },
-  { href: '/mobile',     labelKey: 'nav.mobile',     defaultLabel: 'Celulares',     icon: Smartphone,  feature: 'machines'   },
-  { href: '/tickets',    labelKey: 'nav.tickets',    defaultLabel: 'Chamados TI',   icon: LifeBuoy,    feature: 'machines'   },
-  { href: '/resilience', labelKey: 'nav.resilience', defaultLabel: 'Resiliência',   icon: HeartPulse,  feature: 'resilience' },
-  { href: '/rdp',        labelKey: 'nav.rdp',        defaultLabel: 'Acesso Remoto', icon: MonitorPlay, feature: 'rdp'        },
-  { href: '/settings',  labelKey: 'nav.settings',   defaultLabel: 'Configurações', icon: Settings,    feature: 'machines'   },
+interface NavItem {
+  href: string;
+  labelKey: string;
+  defaultLabel: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  feature: string;
+  highlight?: boolean;
+}
+
+interface NavGroup {
+  id: string;
+  label: string;
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+  defaultOpen: boolean;
+  items: NavItem[];
+}
+
+const primaryLinks: NavItem[] = [
+  { href: '/',    labelKey: 'nav.dashboard', defaultLabel: 'Máquinas',      icon: Monitor,     feature: 'machines' },
+  { href: '/rdp', labelKey: 'nav.rdp',       defaultLabel: 'Acesso Remoto', icon: MonitorPlay, feature: 'rdp', highlight: true },
 ];
+
+const navGroups: NavGroup[] = [
+  {
+    id: 'monitoring',
+    label: 'Monitoramento',
+    icon: Activity,
+    defaultOpen: true,
+    items: [
+      { href: '/inventory', labelKey: 'nav.inventory', defaultLabel: 'Inventário',   icon: Cpu,        feature: 'inventory' },
+      { href: '/telemetry', labelKey: 'nav.telemetry', defaultLabel: 'Telemetria',   icon: Activity,   feature: 'telemetry' },
+      { href: '/ai',        labelKey: 'nav.ai',        defaultLabel: 'IA Preditiva', icon: Zap,        feature: 'ai'        },
+      { href: '/map',       labelKey: 'nav.map',       defaultLabel: 'Mapa',         icon: Globe,      feature: 'map'       },
+      { href: '/network',   labelKey: 'nav.network',   defaultLabel: 'Rede & Impr.', icon: Printer,    feature: 'machines'  },
+      { href: '/mobile',    labelKey: 'nav.mobile',    defaultLabel: 'Celulares',    icon: Smartphone, feature: 'machines'  },
+    ],
+  },
+  {
+    id: 'operations',
+    label: 'Operações',
+    icon: Layers,
+    defaultOpen: true,
+    items: [
+      { href: '/deploy',    labelKey: 'nav.deploys',   defaultLabel: 'Deploy',    icon: Package,   feature: 'deploy'    },
+      { href: '/scripts',   labelKey: 'nav.scripts',   defaultLabel: 'Scripts',   icon: Code,      feature: 'scripts'   },
+      { href: '/patches',   labelKey: 'nav.patches',   defaultLabel: 'Patches',   icon: RefreshCw, feature: 'patches'   },
+      { href: '/processes', labelKey: 'nav.processes', defaultLabel: 'Processos', icon: Sliders,   feature: 'processes' },
+      { href: '/backstage', labelKey: 'nav.backstage', defaultLabel: 'Backstage', icon: Layers,    feature: 'processes' },
+    ],
+  },
+  {
+    id: 'support',
+    label: 'Suporte & Saúde',
+    icon: HeartPulse,
+    defaultOpen: false,
+    items: [
+      { href: '/tickets',    labelKey: 'nav.tickets',    defaultLabel: 'Chamados TI', icon: LifeBuoy,   feature: 'machines'   },
+      { href: '/resilience', labelKey: 'nav.resilience', defaultLabel: 'Resiliência', icon: HeartPulse, feature: 'resilience' },
+    ],
+  },
+  {
+    id: 'governance',
+    label: 'Governança',
+    icon: Shield,
+    defaultOpen: false,
+    items: [
+      { href: '/policies', labelKey: 'nav.policies', defaultLabel: 'Políticas',  icon: Shield,    feature: 'usb'     },
+      { href: '/reports',  labelKey: 'nav.reports',  defaultLabel: 'Relatórios', icon: BarChart2, feature: 'reports' },
+      { href: '/audit',    labelKey: 'nav.audit',    defaultLabel: 'Auditoria',  icon: FileText,  feature: 'audit'   },
+    ],
+  },
+];
+
+const systemLinks: NavItem[] = [
+  { href: '/settings', labelKey: 'nav.settings', defaultLabel: 'Configurações', icon: Settings, feature: 'machines' },
+];
+
+const DEFAULT_OPEN_GROUPS: Record<string, boolean> = Object.fromEntries(
+  navGroups.map((g) => [g.id, g.defaultOpen]),
+);
 
 export default function Sidebar() {
   const path   = usePathname();
@@ -48,10 +107,12 @@ export default function Sidebar() {
   const [upgradeFeature, setUpgradeFeature] = useState('');
   const [showPlanModal, setShowPlanModal] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [appVersion, setAppVersion] = useState('v2.50.45');
+  const [appVersion, setAppVersion] = useState('v2.50.65');
 
   // Sidebar compact / expand mode
   const [collapsed, setCollapsed] = useState(false);
+  // Collapsible nav groups
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(DEFAULT_OPEN_GROUPS);
   // Dark / Light theme
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   // Desktop app detection
@@ -59,10 +120,23 @@ export default function Sidebar() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState('');
 
+  const isActive = (href: string) => {
+    if (href === '/') return path === '/';
+    return path === href || path.startsWith(href + '/');
+  };
+
   useEffect(() => {
     try {
       const savedCollapsed = localStorage.getItem('spektr_sidebar_collapsed') === 'true';
       setCollapsed(savedCollapsed);
+
+      const savedGroupsRaw = localStorage.getItem('spektr_sidebar_groups');
+      if (savedGroupsRaw) {
+        const parsed = JSON.parse(savedGroupsRaw);
+        if (parsed && typeof parsed === 'object') {
+          setOpenGroups((prev) => ({ ...prev, ...parsed }));
+        }
+      }
 
       const savedTheme = (localStorage.getItem('spektr_theme') as 'dark'|'light') || 'dark';
       setTheme(savedTheme);
@@ -80,6 +154,24 @@ export default function Sidebar() {
       }
     } catch {}
   }, []);
+
+  // Auto-expand the group containing the active route
+  useEffect(() => {
+    const activeGroup = navGroups.find((g) => g.items.some((item) => isActive(item.href)));
+    if (activeGroup) {
+      setOpenGroups((prev) => (prev[activeGroup.id] ? prev : { ...prev, [activeGroup.id]: true }));
+    }
+  }, [path]);
+
+  const toggleGroup = (id: string) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [id]: !prev[id] };
+      try {
+        localStorage.setItem('spektr_sidebar_groups', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
 
   const toggleTheme = () => {
     const nextTheme = theme === 'dark' ? 'light' : 'dark';
@@ -164,9 +256,52 @@ export default function Sidebar() {
     router.push('/login');
   };
 
-  const isActive = (href: string) => {
-    if (href === '/') return path === '/';
-    return path === href || path.startsWith(href + '/');
+  const renderNavItem = (item: NavItem, nested = false) => {
+    const { href, labelKey, defaultLabel, icon: Icon, feature, highlight } = item;
+    const hasAccess = isSuperAdmin || features.includes(feature);
+    const active = isActive(href);
+    const label = t(labelKey, defaultLabel);
+
+    if (!hasAccess) {
+      return (
+        <button
+          key={href}
+          onClick={() => setUpgradeFeature(label)}
+          title={collapsed ? `${label} (Requer Upgrade)` : undefined}
+          className={`w-full flex items-center rounded-lg text-[13px] text-gray-600 hover:text-gray-500 transition-colors ${
+            collapsed ? 'justify-center p-2' : nested ? 'gap-2.5 px-2.5 py-1.5' : 'gap-2.5 px-3 py-2'
+          }`}
+        >
+          <Icon size={nested ? 14 : 16} className="opacity-40 flex-shrink-0"/>
+          {!collapsed && <span className="flex-1 text-left truncate">{label}</span>}
+          {!collapsed && <Zap size={11} className="text-amber-600 opacity-60"/>}
+        </button>
+      );
+    }
+
+    const activeCls = highlight
+      ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 font-semibold shadow-sm'
+      : 'bg-amber-500/15 text-amber-400 font-medium';
+    const idleCls = highlight
+      ? 'bg-amber-500/10 text-amber-400/90 border border-amber-500/20 hover:bg-amber-500/20 hover:text-amber-300 font-medium'
+      : 'text-gray-400 hover:bg-gray-800/80 hover:text-gray-100';
+
+    return (
+      <Link
+        key={href}
+        href={href}
+        onClick={() => setMobileOpen(false)}
+        title={collapsed ? label : undefined}
+        className={`flex items-center rounded-lg transition-colors ${
+          nested ? 'text-[13px]' : 'text-sm'
+        } ${
+          collapsed ? 'justify-center p-2' : nested ? 'gap-2.5 px-2.5 py-1.5' : 'gap-2.5 px-3 py-2'
+        } ${active ? activeCls : idleCls}`}
+      >
+        <Icon size={nested ? 14 : 16} className={`${active || highlight ? 'text-amber-400' : ''} flex-shrink-0`}/>
+        {!collapsed && <span className="truncate">{label}</span>}
+      </Link>
+    );
   };
 
   return (
@@ -185,7 +320,7 @@ export default function Sidebar() {
         <div className="md:hidden fixed inset-0 z-40 bg-black/60" onClick={() => setMobileOpen(false)}/>
       )}
 
-      <aside className={`${collapsed ? 'w-16' : 'w-64 md:w-56'} bg-[#0A0F1E] border-r border-gray-800/90 flex-col
+      <aside className={`${collapsed ? 'w-16' : 'w-64 md:w-60'} bg-[#0A0F1E] border-r border-gray-800/90 flex-col
         fixed md:static inset-y-0 left-0 z-50 flex transition-all duration-200 relative
         ${!mobileOpen ? 'max-md:hidden' : ''}`}>
       <div className="spektr-spectrum-bar h-[2px] w-full shrink-0" />
@@ -202,7 +337,7 @@ export default function Sidebar() {
         <div className="flex items-center gap-1">
           <button
             onClick={toggleCollapsed}
-            title={collapsed ? "Expandir menu" : "Recolher menu"}
+            title={collapsed ? 'Expandir menu' : 'Recolher menu'}
             className="hidden md:flex p-1 text-gray-500 hover:text-amber-400 rounded hover:bg-gray-800 transition-colors"
           >
             {collapsed ? <ChevronRight size={15}/> : <ChevronLeft size={15}/>}
@@ -214,8 +349,8 @@ export default function Sidebar() {
         </div>
       </div>
 
-      {/* Nav */}
-      <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
+      {/* Hierarchical Nav */}
+      <nav aria-label="Navegação principal" className="flex-1 p-2 space-y-2 overflow-y-auto [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-gray-800 [&::-webkit-scrollbar-thumb]:rounded-full">
         {upgradeFeature && (
           <UpgradeModal
             currentPlan={user?.plan ?? 'Básico'}
@@ -223,62 +358,85 @@ export default function Sidebar() {
             onClose={() => setUpgradeFeature('')}
           />
         )}
-        {links.map(({ href, labelKey, defaultLabel, icon: Icon, feature }: any) => {
-          const hasAccess = isSuperAdmin || features.includes(feature);
-          const active = isActive(href);
-          const label = t(labelKey, defaultLabel);
-          if (!hasAccess) {
+
+        {/* Acesso Rápido (topo) */}
+        <div className="space-y-1">
+          {primaryLinks.map((item) => renderNavItem(item, false))}
+        </div>
+
+        {/* Grupos Hierárquicos */}
+        {navGroups.map((group) => {
+          const GroupIcon = group.icon;
+          const isOpen = !!openGroups[group.id];
+          const hasActiveChild = group.items.some((i) => isActive(i.href));
+
+          if (collapsed) {
             return (
-              <button
-                key={href}
-                onClick={() => setUpgradeFeature(label)}
-                title={collapsed ? `${label} (Requer Upgrade)` : undefined}
-                className={`w-full flex items-center rounded-lg text-sm text-gray-600 hover:text-gray-500 transition-colors ${
-                  collapsed ? 'justify-center p-2.5' : 'gap-2.5 px-3 py-2'
-                }`}
-              >
-                <Icon size={16} className="opacity-40 flex-shrink-0"/>
-                {!collapsed && <span className="flex-1 text-left truncate">{label}</span>}
-                {!collapsed && <Zap size={11} className="text-amber-600 opacity-60"/>}
-              </button>
+              <div key={group.id} className="pt-2 border-t border-gray-800/80 space-y-1">
+                {group.items.map((item) => renderNavItem(item, true))}
+              </div>
             );
           }
+
           return (
-            <Link
-              key={href}
-              href={href}
-              onClick={() => setMobileOpen(false)}
-              title={collapsed ? label : undefined}
-              className={`flex items-center rounded-lg text-sm transition-colors ${
-                collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2'
-              } ${
-                active
-                  ? 'bg-amber-500/20 text-amber-400 font-medium'
-                  : 'text-gray-400 hover:bg-gray-800 hover:text-gray-100'
-              }`}
-            >
-              <Icon size={16} className={`${active ? 'text-amber-400' : ''} flex-shrink-0`}/>
-              {!collapsed && <span className="truncate">{label}</span>}
-            </Link>
+            <div key={group.id} className="pt-1.5 border-t border-gray-800/60">
+              <button
+                type="button"
+                onClick={() => toggleGroup(group.id)}
+                aria-expanded={isOpen}
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+                  hasActiveChild
+                    ? 'text-amber-400/90 hover:bg-gray-800/50'
+                    : 'text-gray-500 hover:text-gray-300 hover:bg-gray-800/40'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0">
+                  <GroupIcon size={12} className="flex-shrink-0" />
+                  <span className="truncate">{group.label}</span>
+                  {hasActiveChild && !isOpen && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" />
+                  )}
+                </span>
+                <ChevronDown
+                  size={13}
+                  className={`flex-shrink-0 transition-transform duration-150 ${isOpen ? 'rotate-0' : '-rotate-90'}`}
+                />
+              </button>
+
+              {isOpen && (
+                <div className="mt-1 ml-3 pl-2.5 border-l border-gray-800/80 space-y-0.5">
+                  {group.items.map((item) => renderNavItem(item, true))}
+                </div>
+              )}
+            </div>
           );
         })}
 
-        {/* SuperAdmin link */}
-        {isSuperAdmin && (
-          <div className="pt-2 mt-2 border-t border-gray-800">
+        {/* Sistema & Admin */}
+        <div className="pt-2 border-t border-gray-800/80 space-y-1">
+          {!collapsed && (
+            <p className="px-2.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-600">
+              Sistema
+            </p>
+          )}
+          {systemLinks.map((item) => renderNavItem(item, false))}
+
+          {isSuperAdmin && (
             <Link
               href="/admin"
               onClick={() => setMobileOpen(false)}
               title={collapsed ? t('nav.admin_settings', 'Painel Admin') : undefined}
-              className={`flex items-center rounded-lg text-sm transition-colors text-amber-500/70 hover:bg-amber-500/10 hover:text-amber-400 ${
-                collapsed ? 'justify-center p-2.5' : 'gap-3 px-3 py-2'
-              }`}
+              className={`flex items-center rounded-lg text-sm transition-colors ${
+                isActive('/admin')
+                  ? 'bg-amber-500/20 text-amber-300 font-medium'
+                  : 'text-amber-500/80 hover:bg-amber-500/10 hover:text-amber-400'
+              } ${collapsed ? 'justify-center p-2' : 'gap-2.5 px-3 py-2'}`}
             >
               <ShieldCheck size={16} className="flex-shrink-0"/>
               {!collapsed && <span className="truncate">{t('nav.admin_settings', 'Painel Admin')}</span>}
             </Link>
-          </div>
-        )}
+          )}
+        </div>
       </nav>
 
       {/* Footer */}
@@ -316,14 +474,14 @@ export default function Sidebar() {
         {/* Alternador de Tema: Claro / Escuro */}
         <button
           onClick={toggleTheme}
-          className={`w-full flex items-center justify-center gap-2 p-1.5 bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 rounded-lg text-xs text-gray-300 transition-colors`}
+          className="w-full flex items-center justify-center gap-2 p-1.5 bg-gray-800/60 hover:bg-gray-800 border border-gray-700/60 rounded-lg text-xs text-gray-300 transition-colors"
           title={theme === 'dark' ? 'Mudar para Modo Claro' : 'Mudar para Modo Escuro'}
         >
           {theme === 'dark' ? <Sun size={13} className="text-amber-400"/> : <Moon size={13} className="text-blue-400"/>}
           {!collapsed && <span>{theme === 'dark' ? t('ui.theme_light', 'Modo Claro') : t('ui.theme_dark', 'Modo Escuro')}</span>}
         </button>
 
-        {/* Modo App Desktop vs Web: Se estiver no app desktop, oculta o download e exibe verificar atualizações */}
+        {/* Modo App Desktop vs Web */}
         {isDesktop ? (
           <button
             onClick={handleCheckUpdate}

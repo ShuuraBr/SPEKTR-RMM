@@ -57,10 +57,12 @@ export function SpektrMark({ size = 34, className = '' }: SpektrMarkProps) {
 interface SpektrLogoProps {
   variant?: 'sidebar' | 'mobile' | 'hero';
   subtitle?: string;
+  asHeading?: boolean;
 }
 
-export function SpektrLogo({ variant = 'sidebar', subtitle }: SpektrLogoProps) {
+export function SpektrLogo({ variant = 'sidebar', subtitle, asHeading = false }: SpektrLogoProps) {
   if (variant === 'hero') {
+    const TitleTag = asHeading ? 'h1' : 'div';
     return (
       <div className="flex flex-col items-center text-center">
         <div className="relative mb-4">
@@ -70,14 +72,14 @@ export function SpektrLogo({ variant = 'sidebar', subtitle }: SpektrLogoProps) {
           />
           <SpektrMark size={60} className="relative drop-shadow-[0_0_18px_rgba(239,159,39,0.28)]" />
         </div>
-        <div className="flex items-center gap-2">
+        <TitleTag className="flex items-center gap-2">
           <span className="font-display text-3xl font-bold tracking-[0.22em] text-white">
             SPEKTR
           </span>
           <span className="font-mono text-[11px] font-bold tracking-[0.2em] uppercase px-2 py-0.5 rounded-md bg-[#EF9F27] text-[#050810] spektr-pill-rmm">
             RMM
           </span>
-        </div>
+        </TitleTag>
         <p className="font-mono text-[11px] tracking-[0.22em] uppercase text-gray-400 mt-2">
           {subtitle ?? 'Full Spectrum Control'}
         </p>

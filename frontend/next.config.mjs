@@ -34,9 +34,54 @@ const securityHeaders = [
   { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
 ];
 
+const agentLinkHeader = [
+  '</llms.txt>; rel="describedby"; type="text/markdown"',
+  '</>; rel="alternate"; type="text/markdown"',
+  '</.well-known/mcp/server-card.json>; rel="service-desc"; type="application/json"',
+  '</sitemap.xml>; rel="sitemap"; type="application/xml"',
+].join(', ');
+
 const nextConfig = {
   async headers() {
-    return [{ source: '/:path*', headers: securityHeaders }];
+    return [
+      { source: '/:path*', headers: securityHeaders },
+      {
+        source: '/',
+        headers: [
+          { key: 'Link', value: agentLinkHeader },
+          { key: 'Vary', value: 'Accept' },
+        ],
+      },
+      {
+        source: '/login',
+        headers: [
+          { key: 'Link', value: agentLinkHeader },
+          { key: 'Vary', value: 'Accept' },
+        ],
+      },
+      {
+        source: '/llms.txt',
+        headers: [
+          { key: 'Content-Type', value: 'text/plain; charset=utf-8' },
+          { key: 'Cache-Control', value: 'public, max-age=3600' },
+        ],
+      },
+      {
+        source: '/robots.txt',
+        headers: [
+          { key: 'Content-Type', value: 'text/plain; charset=utf-8' },
+          { key: 'Cache-Control', value: 'public, max-age=3600' },
+        ],
+      },
+    ];
+  },
+  async rewrites() {
+    return [
+      {
+        source: '/.well-known/mcp/server-card.json',
+        destination: '/api/mcp/server-card',
+      },
+    ];
   },
   async redirects() {
     return [

@@ -2,9 +2,11 @@
 import { useState, useEffect, useRef } from 'react';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { Eye, EyeOff } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { SpektrLogo } from '@/components/SpektrLogo';
+import { APP_VERSION, CONTACT_EMAIL } from '@/lib/agent-content';
 
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
 
@@ -188,7 +190,7 @@ export default function LoginPage() {
         </div>
 
         <div className="mb-8">
-          <SpektrLogo variant="hero" subtitle={t('login.title', 'Full Spectrum Control')} />
+          <SpektrLogo variant="hero" asHeading subtitle={t('login.title', 'Full Spectrum Control')} />
         </div>
         <div className="bg-[#0A0F1E] border border-gray-800/90 rounded-2xl p-6 shadow-2xl overflow-hidden relative">
           <div className="spektr-spectrum-bar absolute top-0 inset-x-0 h-[2px]" />
@@ -299,7 +301,34 @@ export default function LoginPage() {
             </>
           )}
         </div>
-        <p className="text-center text-gray-700 text-xs mt-6">{'Spektr RMM v2.50.62'}</p>
+        <footer className="mt-6 text-center space-y-2.5 text-xs text-gray-400">
+          <nav aria-label="Links institucionais e legais" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+            <Link href="/sobre" className="hover:text-amber-400 transition-colors">
+              Sobre
+            </Link>
+            <span aria-hidden="true" className="text-gray-700">·</span>
+            <Link href="/contato" className="hover:text-amber-400 transition-colors">
+              Contato
+            </Link>
+            <span aria-hidden="true" className="text-gray-700">·</span>
+            <Link href="/termos" className="hover:text-amber-400 transition-colors">
+              Termos de Uso
+            </Link>
+            <span aria-hidden="true" className="text-gray-700">·</span>
+            <Link href="/privacidade" className="hover:text-amber-400 transition-colors">
+              Privacidade
+            </Link>
+          </nav>
+          <p className="text-gray-500">
+            Suporte e comercial:{' '}
+            <a href={`mailto:${CONTACT_EMAIL}`} className="text-gray-300 hover:text-amber-400 underline transition-colors">
+              {CONTACT_EMAIL}
+            </a>
+          </p>
+          <p className="text-gray-600">
+            {`Spektr RMM v${APP_VERSION} · Objetiva Atacadista da Construção`}
+          </p>
+        </footer>
       </div>
     </div>
   );

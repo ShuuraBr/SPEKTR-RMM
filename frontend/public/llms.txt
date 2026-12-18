@@ -1,39 +1,42 @@
 # Spektr RMM
 
-> Plataforma RMM (Remote Monitoring and Management) corporativa com inteligência preditiva para gestão de infraestrutura de TI, inventário em tempo real, patching Winget, auto-remediação e controle remoto.
+> Plataforma RMM (Remote Monitoring and Management) corporativa desenvolvida pela Objetiva Atacadista da Construção, com agente nativo em Go, telemetria em tempo real, patching Winget, acesso remoto integrado, IA preditiva de falhas e conformidade estrita com a LGPD.
 
-## Visão Geral
-Spektr RMM é uma plataforma brasileira desenvolvida pela Objetiva Atacadista da Construção, focada em alta performance, soberania nacional de dados, faturamento 100% em Reais (BRL com NF-e) e conformidade estrita com a LGPD.
+## Páginas Principais do Painel
+- [Página Inicial / Login](https://spektr.objetivaatacadista.com.br/login): Acesso ao painel corporativo Spektr RMM com suporte a 2FA.
+- [Sobre o Spektr RMM](https://spektr.objetivaatacadista.com.br/sobre): Visão geral da arquitetura, empresa responsável, recursos e conformidade LGPD.
+- [Contato e Suporte](https://spektr.objetivaatacadista.com.br/contato): Canais oficiais de contato comercial, suporte técnico e DPO.
+- [Criar Piloto Grátis](https://spektr.objetivaatacadista.com.br/register): Cadastro para avaliação gratuita por 14 dias (até 10 máquinas).
+- [Termos de Serviço](https://spektr.objetivaatacadista.com.br/termos): Contrato de licença SaaS B2B e SLA.
+- [Política de Privacidade & LGPD](https://spektr.objetivaatacadista.com.br/privacidade): Tratamento de dados, retenção e canal do DPO.
 
-## Características Técnicas Principais (v2.50.53)
-- **Agente Nativo em Go**: Binário único de ~12MB com consumo inferior a 16MB de RAM (vs 180MB+ em soluções legadas .NET/Java) e auto-update atômico zero-bat com verificação criptográfica SHA-256.
-- **Fila Persistente de Comandos Offline**: Disparos de deploy, patches e scripts para máquinas desligadas são enfileirados (TTL 7 dias) e executados automaticamente com assinatura HMAC fresca assim que o endpoint religar.
-- **App Store Corporativa 1-Clique & Patching 3rd-Party (Winget)**: Catálogo curado de 21+ softwares corporativos (Chrome, Adobe, 7-Zip, Teams, Zoom, VS Code) e atualização silenciosa em massa (`--all`).
-- **Auto-Remediação Condicional (Self-Healing)**: Regras automáticas baseadas em CPU/RAM/Disco (ex.: limpeza de Temp, reinício de serviços, scripts assinados) com cooldown anti-loop.
-- **Webhooks em Tempo Real**: Alertas nativos para WhatsApp (Evolution/Z-API/n8n), Microsoft Teams, Slack e JSON genérico (GLPI/Jira/Movidesk) com proteção anti-SSRF.
-- **IA Preditiva de Falhas**: Análise heurística e preditiva de telemetria e SMART de discos para prevenção proativa de indisponibilidade.
-- **Acesso Remoto Integrado**: Visualizador web canvas e cliente desktop nativo com controle multi-monitor, transferência de arquivos (10MB), modo cortina (bloqueio físico local) e gravação de sessão `.webm` para auditoria LGPD.
-- **Segurança & LGPD**: Arquitetura Zero Trust, TLS 1.3, assinatura HMAC-SHA256, bloqueio USB 1-clique (DLP), Hardware Fingerprint Hash e trilha de auditoria criptográfica encadeada.
-- **Spektr Switch & Smart Billing Guard**: Migração automática em 1 linha de PowerShell (NinjaOne, Datto, Atera, AnyDesk, TeamViewer) e arquivamento automático de máquinas inativas há >30 dias (zero cobrança fantasma).
+## Características Técnicas Principais (v2.50.65)
+- **Agente Nativo em Go**: Binário único (~12MB, <16MB RAM) com auto-update atômico e verificação SHA-256.
+- **Fila Persistente de Comandos Offline**: Deploys, patches e scripts enfileirados (TTL 7 dias) com assinatura HMAC.
+- **App Store Corporativa & Patching Winget**: Catálogo curado de softwares corporativos e atualização silenciosa em massa.
+- **Auto-Remediação Condicional (Self-Healing)**: Regras automáticas de CPU/RAM/Disco com cooldown anti-loop.
+- **Webhooks em Tempo Real**: Alertas para WhatsApp, Microsoft Teams, Slack e JSON genérico com proteção anti-SSRF.
+- **IA Preditiva de Falhas**: Análise preditiva de telemetria e SMART de discos.
+- **Acesso Remoto Integrado**: Controle multi-monitor, transferência de arquivos, modo cortina e gravação `.webm` para auditoria LGPD.
+- **Segurança & LGPD**: Zero Trust, TLS 1.3, HMAC-SHA256, bloqueio USB (DLP) e trilha de auditoria criptográfica.
 
-## Planos & Valores (100% em Reais com NF-e)
+## Planos & Valores (BRL com NF-e)
 - Básico: R$ 4,90 / máquina / mês
 - Intermediário: R$ 8,90 / máquina / mês
 - Premium: R$ 14,90 / máquina / mês
 - Enterprise: R$ 19,90 / máquina / mês
 
-## Comparativos Oficiais RMM
-- Hub de Comparativos: https://institucional.spektr.objetivaatacadista.com.br/comparativos.html
-- Spektr RMM vs NinjaOne: https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-ninjaone.html
-- Spektr RMM vs Atera: https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-atera.html
-- Spektr RMM vs Milvus: https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-milvus.html
-- Spektr RMM vs Datto RMM (Kaseya): https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-datto-kaseya.html
+## Descoberta & Interfaces para Agentes
+- [MCP Server Card (SEP-1649)](https://spektr.objetivaatacadista.com.br/.well-known/mcp/server-card.json): Descritor de capacidades e endpoint MCP público.
+- [Sitemap XML](https://spektr.objetivaatacadista.com.br/sitemap.xml): Mapa completo de URLs públicas indexáveis.
+- [Robots & Content Signals](https://spektr.objetivaatacadista.com.br/robots.txt): Diretivas de rastreamento e sinais de uso de conteúdo.
 
-## Recursos Técnicos & URLs Oficiais
-- Site Institucional: https://institucional.spektr.objetivaatacadista.com.br/
-- Biblioteca Gratuita de Scripts PowerShell: https://institucional.spektr.objetivaatacadista.com.br/scripts.html
-- Segurança e Compliance: https://institucional.spektr.objetivaatacadista.com.br/seguranca.html
-- Termos de Serviço: https://institucional.spektr.objetivaatacadista.com.br/termos.html
-- Política de Privacidade & DPO: https://institucional.spektr.objetivaatacadista.com.br/privacidade.html
-- Painel Operacional: https://spektr.objetivaatacadista.com.br/
-- API do Agente: https://api-spektr.objetivaatacadista.com.br/
+## Ecossistema & Recursos Institucionais
+- [Site Institucional Spektr RMM](https://institucional.spektr.objetivaatacadista.com.br/): Apresentação comercial, calculadora de ROI e visão completa da plataforma.
+- [Comparativos Oficiais RMM](https://institucional.spektr.objetivaatacadista.com.br/comparativos.html): Comparativos técnicos frente a NinjaOne, Atera, Milvus e Datto RMM.
+- [Biblioteca de Scripts PowerShell](https://institucional.spektr.objetivaatacadista.com.br/scripts.html): Scripts gratuitos para automação de TI.
+- [Segurança e Compliance](https://institucional.spektr.objetivaatacadista.com.br/seguranca.html): Detalhes de arquitetura Zero Trust e conformidade LGPD.
+
+## Contato Oficial
+- [Comercial e Suporte](mailto:contato@objetivaatacadista.com.br): contato@objetivaatacadista.com.br
+- [Encarregado de Dados (DPO)](mailto:privacidade@spektr.com.br): privacidade@spektr.com.br

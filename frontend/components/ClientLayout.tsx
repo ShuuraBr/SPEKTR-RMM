@@ -2,11 +2,41 @@
 import { usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 
+const APP_SHELL_PREFIXES = [
+  '/ai',
+  '/audit',
+  '/auth',
+  '/backstage',
+  '/deploy',
+  '/inventory',
+  '/map',
+  '/mobile',
+  '/network',
+  '/patches',
+  '/policies',
+  '/processes',
+  '/rdp',
+  '/reports',
+  '/resilience',
+  '/scripts',
+  '/settings',
+  '/telemetry',
+  '/terminal',
+  '/tickets',
+];
+
+function usesAppShell(path: string): boolean {
+  if (path === '/') return true;
+  if (path === '/mobile-agent') return false;
+  return APP_SHELL_PREFIXES.some(
+    (prefix) => path === prefix || path.startsWith(`${prefix}/`),
+  );
+}
+
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
   const path = usePathname();
-  const noLayout = path === '/login' || path === '/register' || path === '/mobile-agent' || path === '/termos' || path === '/privacidade' || path.startsWith('/admin');
 
-  if (noLayout) return <>{children}</>;
+  if (!usesAppShell(path)) return <>{children}</>;
 
   return (
     <div className="flex h-screen overflow-hidden">

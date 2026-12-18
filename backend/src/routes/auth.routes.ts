@@ -10,8 +10,9 @@ import {
   db, requireAuth, validate, insertAudit, getClientIp,
   LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema, RegisterPilotSchema,
   ChangePasswordSchema, TwoFaConfirmSchema, TwoFaConfirmEmailSchema, TwoFaDisableSchema,
+  CompanyUserCreateSchema, CompanyUserUpdateSchema,
   JWT_SECRET, signToken, verifyTurnstile, makeTotp, verifyTotpCode,
-  generateOtpCode, sendMail, welcomeEmailHtml, resolvePlanSlug, PLAN_FEATURES,
+  generateOtpCode, generatePassword, sendMail, welcomeEmailHtml, resolvePlanSlug, PLAN_FEATURES,
 } from '../lib/context';
 
 function otpEmailHtml(code: string) {
@@ -339,5 +340,294 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       client,
       audit_history: auditEntries,
     };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // GESTÃO DE EQUIPE & ACESSOS DA EMPRESA (RBAC Tenant-Scoped)
+  // Permite que o Master da Empresa (owner), Admin da Empresa (admin)
+  // ou SuperAdmin criem e gerenciem usuários de controle da empresa
+  // SEM conceder privilégios de SuperAdmin global.
+  // ══════════════════════════════════════════════════════════════
+  const MANAGER_ROLES = new Set(['superadmin', 'owner', 'admin']);
+
+  function resolveCompanyClientId(req: any, requestedClientId?: string | null): string | null {
+    if (req.user?.role === 'superadmin') {
+      const candidate = (requestedClientId || req.user?.client_id || 'default').trim();
+      return candidate || 'default';
+    }
+    return req.user?.client_id ?? null;
+  }
+
+  function requireCompanyManager(req: any, reply: any): boolean {
+    if (!MANAGER_ROLES.has(req.user?.role)) {
+      reply.status(403).send({ error: 'Apenas o Master ou Administrador da empresa pode gerenciar acessos.' });
+      return false;
+    }
+    return true;
+  }
+
+  // Listar usuários da empresa
+  app.get('/api/company/users', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!requireCompanyManager(req, reply)) return;
+    const isSuperAdmin = req.user.role === 'superadmin';
+    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+    if (!targetClientId) return reply.status(400).send({ error: 'Empresa não associada à conta.' });
+
+    const [clientRows] = await db.execute(
+      `SELECT id, name, plan, max_devices FROM clients WHERE id=? LIMIT 1`,
+      [targetClientId]
+    ) as any;
+    const company = clientRows[0] ?? { id: targetClientId, name: 'Empresa', plan: 'empresarial', max_devices: null };
+
+    // Não-superadmin não visualiza contas superadmin globais
+    const roleFilter = isSuperAdmin ? '' : `AND role != 'superadmin'`;
+    const [users] = await db.execute(
+      `SELECT id, name, email, role, is_active, mfa_method, must_change_password, last_login, created_at
+       FROM users
+       WHERE client_id=? AND deleted_at IS NULL ${roleFilter}
+       ORDER BY FIELD(role, 'superadmin', 'owner', 'admin', 'technician', 'viewer'), created_at ASC`,
+      [targetClientId]
+    ) as any;
+
+    let companies: any[] | undefined;
+    if (isSuperAdmin) {
+      const [cRows] = await db.execute(
+        `SELECT id, name, plan FROM clients WHERE is_active=1 ORDER BY CASE WHEN id='default' THEN 0 ELSE 1 END, name ASC`
+      ) as any;
+      companies = cRows;
+    }
+
+    return {
+      company: { ...company, plan: resolvePlanSlug(company.plan) },
+      users,
+      ...(companies ? { companies } : {}),
+    };
+  });
+
+  // Criar usuário da empresa (Master / Admin / Técnico / Visualizador)
+  app.post('/api/company/users', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!requireCompanyManager(req, reply)) return;
+    const v = validate(CompanyUserCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    const { email, name, role } = v.data;
+    const callerRole = req.user.role;
+    if (role === 'owner' && callerRole !== 'superadmin') {
+      return reply.status(403).send({ error: 'O usuário Master da empresa é criado exclusivamente pela equipe Spektr.' });
+    }
+    if (role === 'admin' && !['superadmin', 'owner'].includes(callerRole)) {
+      return reply.status(403).send({ error: 'Apenas o Master da empresa ou a Spektr pode criar Administradores de apoio.' });
+    }
+
+    const targetClientId = resolveCompanyClientId(req, v.data.client_id);
+    if (!targetClientId) return reply.status(400).send({ error: 'Empresa não associada à conta.' });
+
+    const [clientRows] = await db.execute(
+      `SELECT id, name FROM clients WHERE id=? AND is_active=1 LIMIT 1`,
+      [targetClientId]
+    ) as any;
+    if (!clientRows.length) return reply.status(404).send({ error: 'Empresa não encontrada ou inativa.' });
+
+    const customPwd = v.data.password && v.data.password.length >= 8 ? v.data.password : null;
+    const password = customPwd ?? generatePassword();
+    const hash = await bcrypt.hash(password, 10);
+    const userId = randomUUID();
+    const mustChange = customPwd ? 0 : 1;
+
+    try {
+      await db.execute(
+        `INSERT INTO users (id, client_id, email, name, pwd_hash, role, is_active, must_change_password)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+        [userId, targetClientId, email.toLowerCase(), name, hash, role, mustChange]
+      );
+    } catch (e: any) {
+      if (e.code === 'ER_DUP_ENTRY') {
+        return reply.status(409).send({ error: 'Este e-mail já está cadastrado na plataforma.' });
+      }
+      throw e;
+    }
+
+    const companyName = clientRows[0].name;
+    const emailSent = await sendMail(
+      email.toLowerCase(),
+      `Seu acesso à Spektr RMM — ${companyName}`,
+      welcomeEmailHtml(companyName, email.toLowerCase(), password)
+    ).catch(() => false);
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: targetClientId,
+      action: 'company_user_create',
+      resource: userId,
+      details: { email: email.toLowerCase(), name, role, company: companyName },
+      ip: getClientIp(req),
+    }).catch(() => {});
+
+    return reply.status(201).send({
+      id: userId,
+      name,
+      email: email.toLowerCase(),
+      role,
+      client_id: targetClientId,
+      initial_password: password,
+      must_change_password: !!mustChange,
+      email_sent: !!emailSent,
+    });
+  });
+
+  // Atualizar papel, nome ou status ativo/suspenso de usuário da empresa
+  app.patch('/api/company/users/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!requireCompanyManager(req, reply)) return;
+    const v = validate(CompanyUserUpdateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    const targetId = req.params.id;
+    const callerRole = req.user.role;
+    const isSuperAdmin = callerRole === 'superadmin';
+    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, email, name, role, is_active FROM users WHERE id=? AND deleted_at IS NULL LIMIT 1`,
+      [targetId]
+    ) as any;
+    const target = rows[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (!isSuperAdmin && target.client_id !== targetClientId) {
+      return reply.status(403).send({ error: 'Acesso negado a usuário de outra empresa.' });
+    }
+    if (target.role === 'superadmin') {
+      return reply.status(403).send({ error: 'Contas SuperAdmin não podem ser alteradas por esta tela.' });
+    }
+    if (targetId === req.user.id && (v.data.is_active === false || (v.data.role && v.data.role !== target.role))) {
+      return reply.status(400).send({ error: 'Você não pode desativar ou rebaixar a própria conta.' });
+    }
+    if (!isSuperAdmin && (target.role === 'owner' || v.data.role === 'owner')) {
+      return reply.status(403).send({ error: 'Contas Master da empresa são gerenciadas exclusivamente pela Spektr.' });
+    }
+    if (callerRole === 'admin' && (target.role === 'admin' || v.data.role === 'admin')) {
+      return reply.status(403).send({ error: 'Apenas o Master da empresa pode gerenciar Administradores de apoio.' });
+    }
+
+    const nextName = v.data.name ?? target.name;
+    const nextRole = v.data.role ?? target.role;
+    const nextActive = v.data.is_active !== undefined ? (v.data.is_active ? 1 : 0) : target.is_active;
+
+    await db.execute(
+      `UPDATE users SET name=?, role=?, is_active=? WHERE id=? AND client_id=?`,
+      [nextName, nextRole, nextActive, targetId, target.client_id]
+    );
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id,
+      action: 'company_user_update',
+      resource: targetId,
+      details: { email: target.email, from_role: target.role, to_role: nextRole, is_active: !!nextActive },
+      ip: getClientIp(req),
+    }).catch(() => {});
+
+    return { ok: true, id: targetId, name: nextName, role: nextRole, is_active: !!nextActive };
+  });
+
+  // Gerar nova senha temporária para usuário da empresa
+  app.post('/api/company/users/:id/reset-password', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!requireCompanyManager(req, reply)) return;
+    const targetId = req.params.id;
+    const callerRole = req.user.role;
+    const isSuperAdmin = callerRole === 'superadmin';
+    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+
+    const [rows] = await db.execute(
+      `SELECT u.id, u.client_id, u.email, u.name, u.role, c.name as company_name
+       FROM users u LEFT JOIN clients c ON c.id=u.client_id
+       WHERE u.id=? AND u.deleted_at IS NULL LIMIT 1`,
+      [targetId]
+    ) as any;
+    const target = rows[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (!isSuperAdmin && target.client_id !== targetClientId) {
+      return reply.status(403).send({ error: 'Acesso negado.' });
+    }
+    if (target.role === 'superadmin') {
+      return reply.status(403).send({ error: 'Não é permitido redefinir senha de SuperAdmin por esta rota.' });
+    }
+    if (!isSuperAdmin && target.role === 'owner') {
+      return reply.status(403).send({ error: 'A senha do Master da empresa é gerenciada exclusivamente pela Spektr.' });
+    }
+    if (callerRole === 'admin' && target.role === 'admin') {
+      return reply.status(403).send({ error: 'Apenas o Master da empresa pode redefinir a senha de Administradores de apoio.' });
+    }
+
+    const tempPassword = generatePassword();
+    const hash = await bcrypt.hash(tempPassword, 10);
+    await db.execute(
+      `UPDATE users SET pwd_hash=?, must_change_password=1 WHERE id=? AND client_id=?`,
+      [hash, targetId, target.client_id]
+    );
+
+    const emailSent = await sendMail(
+      target.email,
+      `Senha redefinida — Spektr RMM`,
+      welcomeEmailHtml(target.company_name ?? 'Spektr RMM', target.email, tempPassword)
+    ).catch(() => false);
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id,
+      action: 'company_user_reset_password',
+      resource: targetId,
+      details: { email: target.email },
+      ip: getClientIp(req),
+    }).catch(() => {});
+
+    return { ok: true, temporary_password: tempPassword, email_sent: !!emailSent };
+  });
+
+  // Remover acesso (soft-delete) de usuário da empresa
+  app.delete('/api/company/users/:id', { preHandler: requireAuth }, async (req: any, reply) => {
+    if (!requireCompanyManager(req, reply)) return;
+    const targetId = req.params.id;
+    const callerRole = req.user.role;
+    const isSuperAdmin = callerRole === 'superadmin';
+    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+
+    if (targetId === req.user.id) {
+      return reply.status(400).send({ error: 'Você não pode remover a própria conta.' });
+    }
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, email, role FROM users WHERE id=? AND deleted_at IS NULL LIMIT 1`,
+      [targetId]
+    ) as any;
+    const target = rows[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (!isSuperAdmin && target.client_id !== targetClientId) {
+      return reply.status(403).send({ error: 'Acesso negado.' });
+    }
+    if (target.role === 'superadmin') {
+      return reply.status(403).send({ error: 'Contas SuperAdmin não podem ser removidas por esta rota.' });
+    }
+    if (!isSuperAdmin && target.role === 'owner') {
+      return reply.status(403).send({ error: 'Contas Master da empresa só podem ser removidas pela Spektr.' });
+    }
+    if (callerRole === 'admin' && target.role === 'admin') {
+      return reply.status(403).send({ error: 'Apenas o Master da empresa pode remover Administradores de apoio.' });
+    }
+
+    await db.execute(
+      `UPDATE users SET is_active=0, deleted_at=NOW() WHERE id=? AND client_id=?`,
+      [targetId, target.client_id]
+    );
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id,
+      action: 'company_user_delete',
+      resource: targetId,
+      details: { email: target.email, role: target.role },
+      ip: getClientIp(req),
+    }).catch(() => {});
+
+    return { ok: true };
   });
 };

@@ -2,8 +2,11 @@ import Link from 'next/link';
 import { ShieldCheck, Mail, Lock, Server, FileText, ArrowLeft } from 'lucide-react';
 
 export const metadata = {
-  title: 'Política de Privacidade e Proteção de Dados — Spektr RMM',
+  title: 'Política de Privacidade e Proteção de Dados',
   description: 'Diretrizes oficiais de privacidade, tratamento de dados e conformidade sob a Lei Geral de Proteção de Dados (LGPD) e regulamentos internacionais.',
+  alternates: {
+    canonical: '/privacidade',
+  },
 };
 
 export default function PrivacidadePage() {

@@ -69,6 +69,18 @@ export const ClientUserCreateSchema = z.object({
   role: z.string().trim().optional(),
   password: z.string().min(8).optional(),
 });
+export const CompanyUserCreateSchema = z.object({
+  email: z.string().transform(cleanHiddenChars).pipe(z.string().email('Email inválido')),
+  name: z.string().transform(cleanHiddenChars).pipe(z.string().min(2, 'Nome muito curto').max(120)),
+  role: z.enum(['owner', 'admin', 'technician', 'viewer']).default('technician'),
+  password: z.string().min(8, 'A senha precisa ter ao menos 8 caracteres').max(128).optional().or(z.literal('')),
+  client_id: optStr,
+});
+export const CompanyUserUpdateSchema = z.object({
+  name: z.string().transform(cleanHiddenChars).pipe(z.string().min(2).max(120)).optional(),
+  role: z.enum(['owner', 'admin', 'technician', 'viewer']).optional(),
+  is_active: z.boolean().optional(),
+});
 export const ClientKeySchema = z.object({
   name: optStr,
 });

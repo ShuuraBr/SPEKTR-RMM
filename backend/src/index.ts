@@ -56,15 +56,21 @@ import { checkMaintenanceWindows } from './lib/maintenance';
 import { emitWebhookEvent } from './lib/webhooks';
 import { evaluateSelfHealing } from './lib/self-healing';
 
+function isAgentSocketOpen(machineId: string): boolean {
+  const s = agentSockets.get(machineId);
+  return !!s && s.readyState === 1;
+}
+
 // ── saveInventory ─────────────────────────────────────────────
 async function saveInventory(machineId: string, inv: any, clientId: string, log: any) {
   try {
     const now = new Date();
+    const effectiveStatus = isAgentSocketOpen(machineId) ? 'online' : 'offline';
     await db.execute(`
       INSERT INTO machines
         (id,client_id,hostname,os_name,os_version,os_arch,cpu_model,ram_total_mb,
          hardware_hash,previous_hash,hash_changed_at,agent_version,agent_key,last_seen,status)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'agent',NOW(),'online')
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'agent',NOW(),?)
       ON DUPLICATE KEY UPDATE
         hostname=IF(VALUES(hostname) IS NOT NULL AND VALUES(hostname)!='',VALUES(hostname),hostname),
         os_name=IF(VALUES(os_name) IS NOT NULL,VALUES(os_name),os_name),
@@ -73,7 +79,7 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
         previous_hash=hardware_hash,
         hardware_hash=IF(VALUES(hardware_hash) IS NOT NULL AND VALUES(hardware_hash)!='',VALUES(hardware_hash),hardware_hash),
         hash_changed_at=IF(hardware_hash != VALUES(hardware_hash),NOW(),hash_changed_at),
-        agent_version=VALUES(agent_version),last_seen=NOW(),status='online',
+        agent_version=VALUES(agent_version),last_seen=NOW(),status=VALUES(status),
         agent_update_target=CASE 
           WHEN agent_update_target = VALUES(agent_version) THEN NULL 
           WHEN agent_update_target < '2.50.50' THEN NULL 
@@ -81,7 +87,7 @@ async function saveInventory(machineId: string, inv: any, clientId: string, log:
     `, [
       machineId, clientId, n(inv.hostname) ?? machineId.split('-').slice(0, -1).join('-'), n(inv.os), n(inv.os_version), n(inv.os_arch),
       n(inv.cpu?.name), n(inv.total_ram_mb), n(inv.hardware_hash) ?? '',
-      n(inv.prev_hash) ?? '', inv.hash_changed ? now : null, n(inv.agent_version),
+      n(inv.prev_hash) ?? '', inv.hash_changed ? now : null, n(inv.agent_version), effectiveStatus,
     ]);
 
     await db.execute('DELETE FROM bios_inventory WHERE machine_id=?', [machineId]);
@@ -254,19 +260,22 @@ async function saveTelemetry(machineId: string, tel: any) {
     const ll = tel.last_logins?.length ? JSON.stringify(tel.last_logins) : null;
     const av = tel.agent_version ?? null;
 
+    const effectiveStatus = isAgentSocketOpen(machineId) ? 'online' : 'offline';
     await db.execute(
       `INSERT INTO machines (id, client_id, hostname, hardware_hash, previous_hash, agent_key, last_seen, status, agent_version)
-       VALUES (?, 'default', ?, '', '', 'agent', NOW(), 'online', ?)
-       ON DUPLICATE KEY UPDATE last_seen=NOW(), status='online',
+       VALUES (?, 'default', ?, '', '', 'agent', NOW(), ?, ?)
+       ON DUPLICATE KEY UPDATE last_seen=NOW(), status=VALUES(status),
          \`current_user\`=CASE WHEN ? IS NOT NULL THEN ? WHEN \`current_user\` LIKE '%AUTORIDADE NT%' OR \`current_user\` LIKE '%SISTEMA%' THEN NULL ELSE \`current_user\` END,
          last_logins=CASE WHEN ? IS NOT NULL THEN ? ELSE last_logins END,
          agent_version=COALESCE(?, agent_version),
          agent_update_target=CASE WHEN agent_update_target = ? THEN NULL WHEN agent_update_target < '2.50.50' THEN NULL ELSE agent_update_target END`,
-      [machineId, machineId, av, cu, cu, ll, ll, av, av]
+      [machineId, machineId, effectiveStatus, av, cu, cu, ll, ll, av, av]
     );
 
-    // Refresh Redis online TTL cache
-    await cache.setex(`machine:online:${machineId}`, 120, 'online');
+    // Refresh Redis online TTL cache only if agent socket is actually open
+    if (effectiveStatus === 'online') {
+      await cache.setex(`machine:online:${machineId}`, 120, 'online');
+    }
 
     // Avaliar regras condicionais de Auto-Remediação (assíncrono / latência zero)
     evaluateSelfHealing(machineId, tel).catch(() => {});
@@ -708,23 +717,41 @@ async function main() {
       return;
     }
 
+    if (socket.readyState !== socket.OPEN) {
+      app.log.info(`[WS] Agent socket closed before auth completed: ${machineId}`);
+      return;
+    }
+
     app.log.info(`[WS] Agent connected: ${machineId} (client: ${clientId})`);
     setTimeout(() => {
-      try { socket.send(JSON.stringify({ type: 'check_update' })); } catch {}
+      if (socket.readyState === socket.OPEN) {
+        try { socket.send(JSON.stringify({ type: 'check_update' })); } catch {}
+      }
     }, 3000);
 
+    const prevSocket = agentSockets.get(machineId);
     agentSockets.set(machineId, socket);
+    if (prevSocket && prevSocket !== socket) {
+      app.log.info(`[WS] Replacing previous socket for ${machineId}`);
+      try { prevSocket.terminate(); } catch {}
+    }
+    db.execute('UPDATE machines SET status=?, last_seen=NOW() WHERE id=?', ['online', machineId]).catch(() => {});
     await cache.setex(`machine:online:${machineId}`, 120, 'online');
     cancelOfflineAlert(machineId);
 
     // Descarregar comandos represados na fila offline (deploy, patches, scripts, winget)
     setTimeout(() => {
-      flushQueuedCommands(machineId, socket, app.log).catch(() => {});
+      if (agentSockets.get(machineId) === socket && socket.readyState === socket.OPEN) {
+        flushQueuedCommands(machineId, socket, app.log).catch(() => {});
+      }
     }, 2000);
 
     let lastSeen = Date.now();
     socket.on('message', async (raw: Buffer) => {
       lastSeen = Date.now();
+      if (socket.readyState === socket.OPEN && agentSockets.get(machineId) !== socket) {
+        agentSockets.set(machineId, socket);
+      }
       // Fast-path: WebSocket Binário RDP (zero JSON / zero Base64)
       // Agent -> Backend: [0x53 'S'][frameType(1)][flags(1)][sidLen(1)][sessionID...][width(2)][height(2)][payload...]
       if (Buffer.isBuffer(raw) && raw.length >= 10 && raw[0] === 0x53 && (raw[1] === 0x01 || raw[1] === 0x02)) {
@@ -1041,7 +1068,24 @@ async function main() {
       }
     });
 
+    const ping = setInterval(() => {
+      if (socket.readyState !== socket.OPEN) return;
+      if (Date.now() - lastSeen > 70_000) {
+        app.log.warn(`[WS] ${machineId} sem atividade há mais de 70s — encerrando conexão zumbi`);
+        socket.terminate();
+        return;
+      }
+      socket.send(JSON.stringify({ type: 'ping' }));
+    }, 30_000);
+
     socket.on('close', async () => {
+      clearInterval(ping);
+      // Guard against race condition: if a newer WS already replaced this socket,
+      // do NOT delete the active socket from agentSockets or mark the machine offline.
+      if (agentSockets.get(machineId) !== socket) {
+        app.log.info(`[WS] Stale socket closed for ${machineId} (newer connection active)`);
+        return;
+      }
       app.log.info(`[WS] Disconnected: ${machineId}`);
       agentSockets.delete(machineId);
       await cache.del(`machine:online:${machineId}`).catch(() => {});
@@ -1065,18 +1109,6 @@ async function main() {
         }
       } catch {}
     });
-
-    const ping = setInterval(() => {
-      if (socket.readyState !== socket.OPEN) return;
-      if (Date.now() - lastSeen > 70_000) {
-        app.log.warn(`[WS] ${machineId} sem atividade há mais de 70s — encerrando conexão zumbi`);
-        socket.terminate();
-        return;
-      }
-      socket.send(JSON.stringify({ type: 'ping' }));
-    }, 30_000);
-
-    socket.on('close', () => clearInterval(ping));
   });
 
   // Background Workers & Tasks (Autonomous AI & Predictive Health)

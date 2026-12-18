@@ -1,74 +1,44 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://spektr.objetivaatacadista.com.br/</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/comparativos.html</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://spektr.objetivaatacadista.com.br/login</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-ninjaone.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-atera.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-milvus.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/comparativo-spektr-vs-datto-kaseya.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/alternativa-teamviewer-anydesk-corporativo.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>monthly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/calculadora-roi.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/scripts.html</loc>
-    <lastmod>2026-12-15</lastmod>
-    <changefreq>weekly</changefreq>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/seguranca.html</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://spektr.objetivaatacadista.com.br/sobre</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/termos.html</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://spektr.objetivaatacadista.com.br/contato</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://spektr.objetivaatacadista.com.br/register</loc>
+    <lastmod>2026-12-16</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://spektr.objetivaatacadista.com.br/termos</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://institucional.spektr.objetivaatacadista.com.br/privacidade.html</loc>
-    <lastmod>2026-12-15</lastmod>
+    <loc>https://spektr.objetivaatacadista.com.br/privacidade</loc>
+    <lastmod>2026-12-16</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
