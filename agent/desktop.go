@@ -725,9 +725,11 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	endSigFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_end_rdp_%d.sig", port))
 	chatInFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_chat_in_%d.jsonl", port))
 	chatOutFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_chat_out_%d.jsonl", port))
+	bannerScriptFile := filepath.Join(os.TempDir(), fmt.Sprintf("spektr_banner_%d.ps1", port))
 	os.Remove(endSigFile)
 	os.Remove(chatInFile)
 	os.Remove(chatOutFile)
+	os.Remove(bannerScriptFile)
 
 	// Nome amigável do colaborador logado na sessão (evita "HOSTNAME$" quando helper roda elevado como SYSTEM)
 	localCollabName := strings.TrimSpace(wtsUserNameForSession(getTargetUserSession()))
@@ -757,6 +759,7 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 		_ = os.Remove(endSigFile)
 		_ = os.Remove(chatInFile)
 		_ = os.Remove(chatOutFile)
+		_ = os.Remove(bannerScriptFile)
 	}
 	defer cleanupUI()
 
@@ -776,6 +779,33 @@ func runCaptureHelperMode(portStr string, monitorIdx int, scalePercent int, mode
 	bannerScript := fmt.Sprintf(`$ProgressPreference = 'SilentlyContinue'
 $ErrorActionPreference = 'SilentlyContinue'
 Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+
+# Excluir banner e chat local da captura de tela RDP (visível apenas para o colaborador conectado)
+$script:hasAffinityApi = $false
+try {
+  Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class SpektrCaptureGuard {
+  [DllImport("user32.dll", SetLastError = true)]
+  public static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint dwAffinity);
+}
+"@ -ErrorAction Stop
+  $script:hasAffinityApi = $true
+} catch {}
+
+function Protect-LocalOverlay($win) {
+  if (-not $script:hasAffinityApi -or -not $win) { return }
+  $win.Add_SourceInitialized({
+    param($sender, $e)
+    try {
+      $hwnd = (New-Object System.Windows.Interop.WindowInteropHelper $sender).Handle
+      if ($hwnd -ne [IntPtr]::Zero) {
+        [SpektrCaptureGuard]::SetWindowDisplayAffinity($hwnd, 0x00000011) | Out-Null
+      }
+    } catch {}
+  })
+}
 
 # ── 1. Banner Flutuante da Sessão Remota ──
 [xml]$x = @"
@@ -827,6 +857,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 "@
 $r = New-Object System.Xml.XmlNodeReader $x
 $w = [System.Windows.Markup.XamlReader]::Load($r)
+Protect-LocalOverlay $w
 $statusPanel = $w.FindName('StatusPanel')
 $btnChat = $w.FindName('BtnChat')
 $btnEnd  = $w.FindName('BtnEnd')
@@ -922,6 +953,7 @@ $chatTop  = [Math]::Max(70, $wa.Bottom - 430)
 "@
 $cr = New-Object System.Xml.XmlNodeReader $cx
 $cw = [System.Windows.Markup.XamlReader]::Load($cr)
+Protect-LocalOverlay $cw
 $chatHeader  = $cw.FindName('ChatHeader')
 $chatScroll  = $cw.FindName('ChatScroll')
 $chatPanel   = $cw.FindName('ChatMessages')
@@ -962,6 +994,8 @@ function Show-ChatWindow {
     $cw.Show()
   }
   Set-ChatCollapsed $false
+  $cw.Topmost = $false
+  $cw.Topmost = $true
   $cw.Activate() | Out-Null
   $txtInput.Focus() | Out-Null
 }
@@ -1061,11 +1095,27 @@ $w.ShowDialog() | Out-Null
 try { $cw.Close() } catch {}
 `, safeOpXML, safeOpXML, safeLocalNamePS, safeChatInPS, safeChatOutPS, safeEndSigPS, os.Getpid())
 
-	bannerB64 := encodePowershellBase64(bannerScript)
-	bannerCmd = exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-STA", "-EncodedCommand", bannerB64)
-	bannerCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	if err := bannerCmd.Start(); err == nil {
-		log.Println("[CAP] Floating desktop session banner + persistent chat iniciados")
+	// Grava em arquivo .ps1 com UTF-8 BOM para evitar estouro do limite de 32.767 chars do CreateProcessW (-EncodedCommand)
+	// e garantir leitura correta de acentos e emojis no PowerShell 5.1.
+	psBytes := append([]byte{0xEF, 0xBB, 0xBF}, []byte(bannerScript)...)
+	if werr := os.WriteFile(bannerScriptFile, psBytes, 0600); werr != nil {
+		log.Printf("[CAP] Falha ao gravar script de banner/chat WPF: %v", werr)
+	} else {
+		bannerCmd = exec.Command(
+			"powershell.exe",
+			"-NoProfile",
+			"-NonInteractive",
+			"-ExecutionPolicy", "Bypass",
+			"-WindowStyle", "Hidden",
+			"-STA",
+			"-File", bannerScriptFile,
+		)
+		bannerCmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+		if err := bannerCmd.Start(); err == nil {
+			log.Printf("[CAP] Floating desktop session banner + persistent chat iniciados (pid=%d)", bannerCmd.Process.Pid)
+		} else {
+			log.Printf("[CAP] Falha ao iniciar banner/chat WPF: %v", err)
+		}
 	}
 
 	var chatInMu sync.Mutex
@@ -2592,6 +2642,7 @@ Add-Type -AssemblyName WindowsBase
 
 $r = New-Object System.Xml.XmlNodeReader $x
 $w = [System.Windows.Markup.XamlReader]::Load($r)
+Protect-LocalOverlay $w
 
 # Posicionar canto inferior direito
 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
@@ -2705,6 +2756,7 @@ Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
 "@
 $r = New-Object System.Xml.XmlNodeReader $x
 $w = [System.Windows.Markup.XamlReader]::Load($r)
+Protect-LocalOverlay $w
 $res = 7
 $w.FindName('BtnYes').Add_Click({ $script:res = 6; $w.Close() })
 $w.FindName('BtnNo').Add_Click({ $w.Close() })

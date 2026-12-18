@@ -14,6 +14,7 @@ var (
 	procSetWindowPos               = modUser32.NewProc("SetWindowPos")
 	procShowWindow                 = modUser32.NewProc("ShowWindow")
 	procSetLayeredWindowAttributes = modUser32.NewProc("SetLayeredWindowAttributes")
+	procSetWindowDisplayAffinity   = modUser32.NewProc("SetWindowDisplayAffinity")
 	procGetLastInputInfo           = modUser32.NewProc("GetLastInputInfo")
 	procSendMessageW               = modUser32.NewProc("SendMessageW")
 	procPostMessageCursor          = modUser32.NewProc("PostMessageW")
@@ -47,7 +48,8 @@ const (
 	SWP_NOACTIVATE    = 0x0010
 	SWP_SHOWWINDOW    = 0x0040
 	SWP_HIDEWINDOW    = 0x0080
-	LWA_COLORKEY      = 0x00000001
+	LWA_COLORKEY           = 0x00000001
+	WDA_EXCLUDEFROMCAPTURE = 0x00000011 // Visível no monitor físico do colaborador, invisível na captura enviada ao operador
 	TRANSPARENT_MODE  = 1
 	PS_SOLID          = 0
 	COLOR_MAGENTA     = 0x00FF00FF // Transparência via ColorKey
@@ -252,6 +254,8 @@ func initSecondCursor(operatorName string) *SecondCursor {
 
 		if hwnd != 0 {
 			procSetLayeredWindowAttributes.Call(hwnd, uintptr(COLOR_MAGENTA), 255, LWA_COLORKEY)
+			// Exclui o cursor/identificação da captura RDP: só a pessoa conectada vê a identificação do técnico.
+			procSetWindowDisplayAffinity.Call(hwnd, uintptr(WDA_EXCLUDEFROMCAPTURE))
 			procSendMessageW.Call(hwnd, STM_SETIMAGE, IMAGE_BITMAP, hBitmap)
 		}
 

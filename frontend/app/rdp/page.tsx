@@ -1383,8 +1383,8 @@ export default function RDPPage() {
           </div>
         )}
 
-        {/* Custom cursor — AnyDesk style: transform GPU direto (0 re-renders React no mousemove!) */}
-        {connected && inputEnabled && (
+        {/* Mira do Modo Laser (sem identificação do operador no conector — identificação aparece apenas na tela do colaborador) */}
+        {connected && inputEnabled && laserMode && (
           <div
             ref={cursorElRef}
             style={{
@@ -1395,24 +1395,11 @@ export default function RDPPage() {
             }}
             className="flex items-start select-none"
           >
-            {laserMode ? (
-              <svg width="28" height="28" viewBox="0 0 28 28" style={{ marginLeft: -14, marginTop: -14, filter: 'drop-shadow(0 0 6px rgba(239,68,68,0.85))' }}>
-                <circle cx="14" cy="14" r="11" fill="none" stroke="#EF4444" strokeWidth="2.5" />
-                <circle cx="14" cy="14" r="6" fill="none" stroke="#F59E0B" strokeWidth="1.8" />
-                <circle cx="14" cy="14" r="2.5" fill="#FFFFFF" />
-              </svg>
-            ) : (
-              <svg width="22" height="22" viewBox="0 0 22 22" style={{ filter: 'drop-shadow(0 2px 4px rgba(0,0,0,0.7))' }}>
-                <path d="M2 1 L2 17 L6.5 13.2 L9.2 19.5 L11.8 18.4 L9.1 12.1 L15 12 Z"
-                  fill="#0E2E9B" stroke="white" strokeWidth="1.4" strokeLinejoin="round"/>
-              </svg>
-            )}
-            <div className={`ml-1 mt-3 px-2 py-0.5 bg-gray-950/90 backdrop-blur-sm border rounded-full shadow-lg flex items-center gap-1.5 text-[10px] text-white font-medium whitespace-nowrap ${laserMode ? 'border-red-500/70' : 'border-[#00965E]/70'}`}>
-              <span className={`w-1.5 h-1.5 rounded-full animate-pulse ${laserMode ? 'bg-red-500' : 'bg-[#00965E]'}`} />
-              <span>{operatorLabel}</span>
-              <span className="text-gray-500">·</span>
-              <span className={`text-[9px] font-semibold ${laserMode ? 'text-red-400' : 'text-emerald-400'}`}>{laserMode ? 'LASER' : 'Absoluto'}</span>
-            </div>
+            <svg width="28" height="28" viewBox="0 0 28 28" style={{ marginLeft: -14, marginTop: -14, filter: 'drop-shadow(0 0 6px rgba(239,68,68,0.85))' }}>
+              <circle cx="14" cy="14" r="11" fill="none" stroke="#EF4444" strokeWidth="2.5" />
+              <circle cx="14" cy="14" r="6" fill="none" stroke="#F59E0B" strokeWidth="1.8" />
+              <circle cx="14" cy="14" r="2.5" fill="#FFFFFF" />
+            </svg>
           </div>
         )}
 
@@ -1426,7 +1413,7 @@ export default function RDPPage() {
             maxHeight: '100%',
             width: 'auto',
             height: 'auto',
-            cursor: connected && inputEnabled ? 'none' : 'default',
+            cursor: connected && inputEnabled && laserMode ? 'none' : 'default',
             imageRendering: 'auto',
           }}
           onMouseEnter={onMouseEnter}
