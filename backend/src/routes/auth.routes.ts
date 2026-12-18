@@ -350,10 +350,14 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   const MANAGER_ROLES = new Set(['superadmin', 'owner', 'admin']);
 
-  function resolveCompanyClientId(req: any, requestedClientId?: string | null): string | null {
+  async function resolveCompanyClientId(req: any, requestedClientId?: string | null): Promise<string | null> {
     if (req.user?.role === 'superadmin') {
-      const candidate = (requestedClientId || req.user?.client_id || 'default').trim();
-      return candidate || 'default';
+      const candidate = (requestedClientId || req.user?.client_id || '').trim();
+      if (candidate) return candidate;
+      const [first] = await db.execute(
+        `SELECT id FROM clients WHERE is_active=1 ORDER BY created_at ASC LIMIT 1`
+      ) as any;
+      return first?.[0]?.id ?? null;
     }
     return req.user?.client_id ?? null;
   }
@@ -370,7 +374,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/company/users', { preHandler: requireAuth }, async (req: any, reply) => {
     if (!requireCompanyManager(req, reply)) return;
     const isSuperAdmin = req.user.role === 'superadmin';
-    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+    const targetClientId = await resolveCompanyClientId(req, (req.query as any)?.client_id);
     if (!targetClientId) return reply.status(400).send({ error: 'Empresa não associada à conta.' });
 
     const [clientRows] = await db.execute(
@@ -419,7 +423,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(403).send({ error: 'Apenas o Master da empresa ou a Spektr pode criar Administradores de apoio.' });
     }
 
-    const targetClientId = resolveCompanyClientId(req, v.data.client_id);
+    const targetClientId = await resolveCompanyClientId(req, v.data.client_id);
     if (!targetClientId) return reply.status(400).send({ error: 'Empresa não associada à conta.' });
 
     const [clientRows] = await db.execute(
@@ -484,7 +488,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const targetId = req.params.id;
     const callerRole = req.user.role;
     const isSuperAdmin = callerRole === 'superadmin';
-    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+    const targetClientId = await resolveCompanyClientId(req, (req.query as any)?.client_id);
 
     const [rows] = await db.execute(
       `SELECT id, client_id, email, name, role, is_active FROM users WHERE id=? AND deleted_at IS NULL LIMIT 1`,
@@ -535,7 +539,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const targetId = req.params.id;
     const callerRole = req.user.role;
     const isSuperAdmin = callerRole === 'superadmin';
-    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+    const targetClientId = await resolveCompanyClientId(req, (req.query as any)?.client_id);
 
     const [rows] = await db.execute(
       `SELECT u.id, u.client_id, u.email, u.name, u.role, c.name as company_name
@@ -589,7 +593,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const targetId = req.params.id;
     const callerRole = req.user.role;
     const isSuperAdmin = callerRole === 'superadmin';
-    const targetClientId = resolveCompanyClientId(req, (req.query as any)?.client_id);
+    const targetClientId = await resolveCompanyClientId(req, (req.query as any)?.client_id);
 
     if (targetId === req.user.id) {
       return reply.status(400).send({ error: 'Você não pode remover a própria conta.' });

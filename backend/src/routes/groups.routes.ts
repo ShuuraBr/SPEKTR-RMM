@@ -19,7 +19,11 @@ export const groupsRoutes: FastifyPluginAsync = async (app) => {
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { name, description, machine_ids, address, latitude, longitude } = v.data;
     const id = randomUUID();
-    const cid = req.user.client_id;
+    let cid: string | null = req.user.client_id ?? null;
+    if (!cid && machine_ids?.length) {
+      const [mRows] = await db.execute('SELECT client_id FROM machines WHERE id=? LIMIT 1', [machine_ids[0]]) as any;
+      cid = mRows?.[0]?.client_id ?? null;
+    }
     await db.execute(
       'INSERT INTO machine_groups (id,client_id,name,description,address,latitude,longitude) VALUES (?,?,?,?,?,?,?)',
       [id, cid, name, description ?? null, address ?? null, latitude ?? null, longitude ?? null]

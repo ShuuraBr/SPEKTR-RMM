@@ -19,6 +19,10 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   // AGENT KEYS & REGISTRATION
   // ══════════════════════════════════════════════════════════════
   app.get('/api/agent/keys', { preHandler: requireAuth }, async (req: any) => {
+    if (req.user.role === 'superadmin' && !req.user.client_id) {
+      const [rows] = await db.execute(`SELECT * FROM agent_keys WHERE is_active=1 ORDER BY created_at DESC`) as any;
+      return rows;
+    }
     const cid = req.user.client_id;
     if (!cid) return [];
     const [rows] = await db.execute(`SELECT * FROM agent_keys WHERE client_id=? AND is_active=1`, [cid]) as any;
@@ -26,6 +30,15 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.get('/api/my/keys', { preHandler: requireAuth }, async (req: any, reply: any) => {
+    if (req.user.role === 'superadmin' && !req.user.client_id) {
+      const [keys] = await db.execute(
+        `SELECT ak.id, ak.name, ak.key_value, ak.is_active, ak.created_at, c.name as client_name, ak.client_id
+         FROM agent_keys ak
+         LEFT JOIN clients c ON c.id=ak.client_id
+         ORDER BY ak.created_at DESC`
+      ) as any;
+      return keys;
+    }
     const cid = req.user.client_id;
     if (!cid) return reply.code(403).send({ error: 'Not a client user' });
     const [keys] = await db.execute(

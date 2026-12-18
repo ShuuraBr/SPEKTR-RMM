@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS clients (
 -- 2. USERS (RBAC)
 CREATE TABLE IF NOT EXISTS users (
   id            CHAR(36)     NOT NULL,
-  client_id     CHAR(36)     NOT NULL,
+  client_id     CHAR(36)     NULL,
   email         VARCHAR(255) NOT NULL,
   name          VARCHAR(255) NOT NULL,
   role          ENUM('superadmin','owner','admin','technician','viewer') NOT NULL DEFAULT 'technician',
