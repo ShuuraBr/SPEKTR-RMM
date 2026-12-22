@@ -165,7 +165,7 @@ const filtered = clients.filter((c: any) => {
 
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         {/* Sidebar Gerencial */}
-        <aside className="w-full md:w-64 border-b md:border-b-0 md:border-r border-gray-800 bg-[#000928]/80 flex md:flex-col justify-between flex-shrink-0 overflow-x-auto md:overflow-y-auto">
+        <aside className="w-full md:w-64 border-b md:border-b-0 md:border-r border-[#24355B]/60 bg-[#0A0F1E]/90 flex md:flex-col justify-between flex-shrink-0 overflow-x-auto md:overflow-y-auto">
           <div className="flex md:flex-col gap-1 p-2.5 md:p-3">
             <p className="hidden md:block px-3 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
               Visão Executiva
@@ -174,7 +174,7 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('dashboard')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'dashboard'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -191,7 +191,7 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('clients')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'clients'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -208,7 +208,7 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('trials')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'trials'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -222,7 +222,7 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('plans')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'plans'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -239,7 +239,7 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('financial')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'financial'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -261,12 +261,12 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('platform')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'platform'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
               <span className="flex items-center gap-2.5">
-                <Activity size={15} className={tab === 'platform' ? 'text-[#00965E]' : 'text-gray-500'} />
+                <Activity size={15} className={tab === 'platform' ? 'text-[#1D9E75]' : 'text-gray-500'} />
                 <span>Saúde &amp; NOC</span>
               </span>
             </button>
@@ -275,7 +275,7 @@ const filtered = clients.filter((c: any) => {
               onClick={() => setTab('users')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'users'
-                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
                   : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
               }`}
             >
@@ -300,7 +300,7 @@ const filtered = clients.filter((c: any) => {
                   <span>{item.label}</span>
                 </span>
                 {item.badge ? (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[#00965E]/15 text-[#00965E]">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[#1D9E75]/15 text-[#5DCAA5]">
                     {item.badge}
                   </span>
                 ) : (
@@ -315,7 +315,7 @@ const filtered = clients.filter((c: any) => {
             <div className="rounded-xl bg-gray-900/90 border border-gray-800 p-3 space-y-2">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-gray-500">MRR Ativo</span>
-                <span className="text-[#00965E] font-bold">R$ {fmt(dash?.revenue?.mrr ?? 0)}</span>
+                <span className="text-[#5DCAA5] font-bold">R$ {fmt(dash?.revenue?.mrr ?? 0)}</span>
               </div>
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-gray-500">Endpoints Online</span>
@@ -325,7 +325,7 @@ const filtered = clients.filter((c: any) => {
               </div>
               <button
                 onClick={() => setShowNew(true)}
-                className="w-full mt-1 py-1.5 px-2.5 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full mt-1 py-1.5 px-2.5 rounded-lg bg-[#EF9F27] hover:bg-[#F9CA72] text-[#050810] text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
               >
                 <Plus size={13} /> Novo Cliente
               </button>

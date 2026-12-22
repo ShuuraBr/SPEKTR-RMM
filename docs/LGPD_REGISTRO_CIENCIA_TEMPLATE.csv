@@ -1,0 +1,2 @@
+empresa_controlador,colaborador_nome,cpf_mascarado,email_corporativo,setor,hostname_ativo,versao_termo,data_ciencia,meio_assinatura,evidencia_arquivo_ou_hash,status
+"Empresa Exemplo Ltda","Exemplo Colaborador","***.123.456-**","colaborador@empresa.com.br","TI","EMP-NB-001","v1.1","2026-12-22","Gov.br / Clicksign / Física","termo_colaborador_assinado.pdf","PENDENTE"

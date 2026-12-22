@@ -31,7 +31,7 @@ export default function ImpersonationBanner() {
   };
 
   return (
-    <div className="w-full bg-[#000928] border-b border-amber-500/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-50 flex-shrink-0">
+    <div className="w-full bg-[#0A0F1E] border-b border-[#EF9F27]/60 px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-xs z-50 flex-shrink-0">
       <div className="flex flex-wrap items-center gap-2 text-amber-200">
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-[10px] tracking-wider uppercase">
           <ShieldAlert size={12} /> Modo Suporte Auditado

@@ -54,7 +54,7 @@ export function PlatformOpsTab({ onSelectClient }: PlatformOpsTabProps) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <Activity size={18} className="text-[#00965E]" /> Saúde da Plataforma &amp; NOC Global
+            <Activity size={18} className="text-[#1D9E75]" /> Saúde da Plataforma &amp; NOC Global
           </h1>
           <p className="text-xs text-gray-500 mt-0.5">
             Monitoramento central da infraestrutura, versões de agente, radar de upsell e renovações de contrato.
@@ -70,7 +70,7 @@ export function PlatformOpsTab({ onSelectClient }: PlatformOpsTabProps) {
           <button
             onClick={forceUpdateAll}
             disabled={updatingAgents}
-            className="px-3.5 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            className="px-3.5 py-2 rounded-lg bg-[#EF9F27] hover:bg-[#F9CA72] text-[#050810] text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
           >
             <UploadCloud size={13} /> {updatingAgents ? 'Disparando…' : `Atualizar Agentes (v${targetVer})`}
           </button>
@@ -78,7 +78,7 @@ export function PlatformOpsTab({ onSelectClient }: PlatformOpsTabProps) {
       </div>
 
       {notice && (
-        <div className="px-4 py-2.5 rounded-xl bg-[#00965E]/15 border border-[#00965E]/40 text-xs text-emerald-300">
+        <div className="px-4 py-2.5 rounded-xl bg-[#1D9E75]/15 border border-[#1D9E75]/40 text-xs text-emerald-300">
           {notice}
         </div>
       )}
@@ -86,19 +86,19 @@ export function PlatformOpsTab({ onSelectClient }: PlatformOpsTabProps) {
       {/* Infraestrutura ao vivo */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex items-center gap-3">
-          <Database size={18} className={svc?.mysql ? 'text-[#00965E]' : 'text-red-400'} />
+          <Database size={18} className={svc?.mysql ? 'text-[#1D9E75]' : 'text-red-400'} />
           <div>
             <p className="text-xs text-gray-500">MySQL Principal</p>
-            <p className={`text-sm font-bold ${svc?.mysql ? 'text-[#00965E]' : 'text-red-400'}`}>
+            <p className={`text-sm font-bold ${svc?.mysql ? 'text-[#5DCAA5]' : 'text-red-400'}`}>
               {svc ? (svc.mysql ? 'Operacional' : 'Indisponível') : '—'}
             </p>
           </div>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 flex items-center gap-3">
-          <Cpu size={18} className={svc?.redis ? 'text-[#00965E]' : 'text-amber-400'} />
+          <Cpu size={18} className={svc?.redis ? 'text-[#1D9E75]' : 'text-amber-400'} />
           <div>
             <p className="text-xs text-gray-500">Cache / Redis</p>
-            <p className={`text-sm font-bold ${svc?.redis ? 'text-[#00965E]' : 'text-amber-400'}`}>
+            <p className={`text-sm font-bold ${svc?.redis ? 'text-[#5DCAA5]' : 'text-amber-400'}`}>
               {svc ? (svc.redis ? 'Conectado' : 'Fallback Memória') : '—'}
             </p>
           </div>
@@ -126,7 +126,7 @@ export function PlatformOpsTab({ onSelectClient }: PlatformOpsTabProps) {
         <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
           <div className="px-4 py-3 border-b border-gray-800 flex items-center justify-between">
             <h2 className="text-sm font-semibold text-gray-300">Versões de Agente na Frota</h2>
-            <span className="text-[11px] font-mono text-[#00965E]">Alvo: v{targetVer}</span>
+            <span className="text-[11px] font-mono text-[#5DCAA5]">Alvo: v{targetVer}</span>
           </div>
           <div className="p-4 space-y-2.5">
             {(health?.agent_versions ?? []).map((v: any) => {
@@ -134,7 +134,7 @@ export function PlatformOpsTab({ onSelectClient }: PlatformOpsTabProps) {
               return (
                 <div key={v.version} className="flex items-center justify-between bg-gray-950 border border-gray-800 rounded-lg px-3.5 py-2.5">
                   <div className="flex items-center gap-2">
-                    {isLatest ? <CheckCircle2 size={14} className="text-[#00965E]" /> : <AlertTriangle size={14} className="text-amber-400" />}
+                    {isLatest ? <CheckCircle2 size={14} className="text-[#1D9E75]" /> : <AlertTriangle size={14} className="text-amber-400" />}
                     <span className="text-xs font-mono text-gray-200">v{v.version}</span>
                   </div>
                   <span className="text-xs text-gray-400">

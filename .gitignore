@@ -23,6 +23,12 @@ backend/.env
 frontend/.env.local
 *.env.local
 
+# Private PKI / mTLS keys (NEVER commit private keys or generated certs)
+infra/mtls/pki/
+*.key
+*.p12
+*.pfx
+
 # Go
 # go.sum is NOT ignored — it must be committed for reproducible builds.
 # Was ignored here before; CI (a fresh clone with no local module cache)

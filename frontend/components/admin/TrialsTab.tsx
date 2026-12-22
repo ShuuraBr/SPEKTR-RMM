@@ -66,7 +66,7 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
           <p className="text-xs text-gray-500">Em Avaliação Ativa</p>
-          <p className="text-2xl font-bold text-[#00965E] mt-1">{activeCount}</p>
+          <p className="text-2xl font-bold text-[#5DCAA5] mt-1">{activeCount}</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
           <p className="text-xs text-gray-500">Trials Expirados (&gt; 14d)</p>
@@ -108,7 +108,7 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
                       </div>
                       <div className="h-1.5 w-full bg-gray-800 rounded-full overflow-hidden">
                         <div
-                          className={`h-full rounded-full ${t.days_remaining === 0 ? 'bg-red-500' : t.days_remaining <= 3 ? 'bg-amber-500' : 'bg-[#00965E]'}`}
+                          className={`h-full rounded-full ${t.days_remaining === 0 ? 'bg-red-500' : t.days_remaining <= 3 ? 'bg-amber-500' : 'bg-[#1D9E75]'}`}
                           style={{ width: `${pct}%` }}
                         />
                       </div>
@@ -123,7 +123,7 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
                     <td className="px-4 py-3">
                       <span className={`text-xs px-2 py-0.5 rounded-full ${
                         t.trial_status === 'active'
-                          ? 'bg-[#00965E]/15 text-emerald-400'
+                          ? 'bg-[#1D9E75]/15 text-emerald-400'
                           : t.trial_status === 'expired'
                           ? 'bg-red-500/15 text-red-400'
                           : 'bg-gray-700 text-gray-400'
@@ -135,7 +135,7 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
                       <div className="flex items-center gap-2">
                         <button
                           onClick={() => onSelectClient(t.id)}
-                          className="text-xs px-2.5 py-1 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white font-medium flex items-center gap-1"
+                          className="text-xs px-2.5 py-1 rounded-lg bg-[#EF9F27] hover:bg-[#F9CA72] text-[#050810] font-bold flex items-center gap-1"
                         >
                           <Sparkles size={11} /> Converter
                         </button>

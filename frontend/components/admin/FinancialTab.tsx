@@ -97,7 +97,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
           <button
             onClick={generateMonthly}
             disabled={generating}
-            className="px-3.5 py-2 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
+            className="px-3.5 py-2 rounded-lg bg-[#1D9E75] hover:bg-emerald-600 text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50"
           >
             <Plus size={13} /> {generating ? 'Gerando…' : 'Gerar Cobranças do Mês'}
           </button>
@@ -105,7 +105,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
       </div>
 
       {notice && (
-        <div className={`px-4 py-2.5 rounded-xl text-xs border ${notice.ok ? 'bg-[#00965E]/15 border-[#00965E]/40 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+        <div className={`px-4 py-2.5 rounded-xl text-xs border ${notice.ok ? 'bg-[#1D9E75]/15 border-[#1D9E75]/40 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
           {notice.text}
         </div>
       )}
@@ -125,7 +125,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
             {data.monthly.map((m: any) => (
               <div key={m.reference} className="bg-gray-950 border border-gray-800 rounded-lg p-3 space-y-1">
                 <p className="text-[11px] font-mono text-gray-400">{m.reference}</p>
-                <p className="text-sm font-bold text-[#00965E]">R$ {fmt(m.paid_amount)}</p>
+                <p className="text-sm font-bold text-[#5DCAA5]">R$ {fmt(m.paid_amount)}</p>
                 <p className="text-[10px] text-amber-400">Aberto: R$ {fmt(m.open_amount)}</p>
               </div>
             ))}
@@ -149,7 +149,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                 onClick={() => setStatusFilter(key)}
                 className={`px-2.5 py-1 rounded-lg text-xs border transition-colors ${
                   statusFilter === key
-                    ? 'bg-[#0E2E9B]/40 border-[#0E2E9B] text-white font-semibold'
+                    ? 'bg-[#EF9F27]/20 border-[#EF9F27]/60 text-amber-300 font-semibold'
                     : 'bg-gray-950 border-gray-800 text-gray-400 hover:text-white'
                 }`}
               >
@@ -188,7 +188,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                     {p.status !== 'paid' && p.status !== 'cancelled' ? (
                       <button
                         onClick={() => markPaid(p.client_id, p.id)}
-                        className="text-xs px-2.5 py-1 rounded bg-[#00965E]/20 text-emerald-300 hover:bg-[#00965E]/35 font-medium"
+                        className="text-xs px-2.5 py-1 rounded bg-[#1D9E75]/20 text-emerald-300 hover:bg-[#1D9E75]/35 font-medium"
                       >
                         Marcar Pago
                       </button>

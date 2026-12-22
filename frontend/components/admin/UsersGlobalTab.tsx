@@ -33,7 +33,7 @@ interface UsersSummary {
 
 const ROLE_LABELS: Record<string, { label: string; cls: string }> = {
   superadmin: { label: 'Superadmin', cls: 'bg-amber-500/20 text-amber-300 border-amber-500/40' },
-  owner:      { label: 'Proprietário', cls: 'bg-[#0E2E9B]/30 text-blue-300 border-[#0E2E9B]/60' },
+  owner:      { label: 'Proprietário', cls: 'bg-[#378ADD]/20 text-sky-300 border-[#378ADD]/50' },
   admin:      { label: 'Admin', cls: 'bg-purple-500/20 text-purple-300 border-purple-500/40' },
   technician: { label: 'Técnico', cls: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
   viewer:     { label: 'Visualizador', cls: 'bg-gray-500/20 text-gray-300 border-gray-500/40' },
@@ -249,7 +249,7 @@ export function UsersGlobalTab({
       {toast && (
         <div className={`px-4 py-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
           toast.type === 'ok'
-            ? 'bg-[#00965E]/15 border-[#00965E]/40 text-emerald-300'
+            ? 'bg-[#1D9E75]/15 border-[#1D9E75]/40 text-emerald-300'
             : 'bg-red-500/15 border-red-500/40 text-red-300'
         }`}>
           <span>{toast.msg}</span>
@@ -297,13 +297,13 @@ export function UsersGlobalTab({
             value={searchInput}
             onChange={(e) => setSearchInput(e.target.value)}
             placeholder="Buscar por nome, e-mail ou empresa..."
-            className="w-full pl-9 pr-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-white placeholder-gray-600 focus:outline-none focus:border-[#0E2E9B]"
+            className="w-full pl-9 pr-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-white placeholder-gray-600 focus:outline-none focus:border-[#EF9F27]"
           />
         </div>
         <select
           value={filterClient}
           onChange={(e) => setFilterClient(e.target.value)}
-          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#0E2E9B] max-w-[210px]"
+          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#EF9F27] max-w-[210px]"
         >
           <option value="">Todas as empresas</option>
           {clients.map((c: any) => (
@@ -313,7 +313,7 @@ export function UsersGlobalTab({
         <select
           value={filterRole}
           onChange={(e) => setFilterRole(e.target.value)}
-          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#0E2E9B]"
+          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#EF9F27]"
         >
           <option value="">Todos perfis</option>
           <option value="owner">Proprietário</option>
@@ -325,7 +325,7 @@ export function UsersGlobalTab({
         <select
           value={filterMfa}
           onChange={(e) => setFilterMfa(e.target.value)}
-          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#0E2E9B]"
+          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#EF9F27]"
         >
           <option value="">2FA: Todos</option>
           <option value="enabled">2FA Ativo</option>
@@ -334,7 +334,7 @@ export function UsersGlobalTab({
         <select
           value={filterStatus}
           onChange={(e) => setFilterStatus(e.target.value)}
-          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#0E2E9B]"
+          className="px-2.5 py-2 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-300 focus:outline-none focus:border-[#EF9F27]"
         >
           <option value="">Status: Todos</option>
           <option value="active">Ativos</option>
@@ -347,7 +347,7 @@ export function UsersGlobalTab({
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-gray-800 bg-[#000928]/60 text-[11px] uppercase tracking-wider text-gray-500">
+              <tr className="border-b border-gray-800 bg-[#0A0F1E]/80 text-[11px] uppercase tracking-wider text-gray-500">
                 <th className="py-3 px-4 font-semibold">Usuário</th>
                 <th className="py-3 px-4 font-semibold">Empresa</th>
                 <th className="py-3 px-4 font-semibold">Perfil</th>
@@ -418,7 +418,7 @@ export function UsersGlobalTab({
                       </td>
                       <td className="py-3 px-4">
                         {mfaOn ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[#00965E]/15 text-emerald-400 border border-[#00965E]/30">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-[#1D9E75]/15 text-emerald-400 border border-[#1D9E75]/30">
                             <ShieldCheck size={11} />
                             {u.mfa_method === 'email' ? 'E-mail' : 'TOTP'}
                           </span>
@@ -449,7 +449,7 @@ export function UsersGlobalTab({
                               disabled={!isActive || !u.client_id}
                               onClick={() => { setImpersonateTarget(u); setImpersonateReason(''); }}
                               title="Acessar como este usuário (Suporte Auditado 30m)"
-                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#0E2E9B]/30 hover:bg-[#0E2E9B]/60 disabled:opacity-35 disabled:cursor-not-allowed text-blue-200 border border-[#0E2E9B]/60 text-[11px] font-medium transition-colors"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#EF9F27]/15 hover:bg-[#EF9F27]/30 disabled:opacity-35 disabled:cursor-not-allowed text-amber-300 border border-[#EF9F27]/45 text-[11px] font-medium transition-colors"
                             >
                               <LogIn size={12} /> Suporte
                             </button>
@@ -475,7 +475,7 @@ export function UsersGlobalTab({
                               className={`p-1.5 rounded-lg border transition-colors ${
                                 isActive
                                   ? 'bg-gray-800 hover:bg-red-500/20 text-gray-300 hover:text-red-400 border-gray-700'
-                                  : 'bg-[#00965E]/20 hover:bg-[#00965E]/35 text-emerald-300 border-[#00965E]/40'
+                                  : 'bg-[#1D9E75]/20 hover:bg-[#1D9E75]/35 text-emerald-300 border-[#1D9E75]/40'
                               }`}
                             >
                               <Power size={13} />
@@ -495,7 +495,7 @@ export function UsersGlobalTab({
       {/* Modal: Impersonate Auditado */}
       {impersonateTarget && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#000928] border border-[#0E2E9B]/60 rounded-2xl p-6 space-y-4 shadow-2xl">
+          <div className="w-full max-w-md bg-[#0A0F1E] border border-[#EF9F27]/50 rounded-2xl p-6 space-y-4 shadow-2xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-bold text-white flex items-center gap-2">
@@ -545,7 +545,7 @@ export function UsersGlobalTab({
               <button
                 disabled={submitting || impersonateReason.trim().length < 5}
                 onClick={handleImpersonate}
-                className="px-4 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 disabled:opacity-40 text-xs font-semibold text-white flex items-center gap-1.5"
+                className="px-4 py-2 rounded-lg bg-[#EF9F27] hover:bg-[#F9CA72] disabled:opacity-40 text-xs font-bold text-[#050810] flex items-center gap-1.5"
               >
                 <LogIn size={13} />
                 {submitting ? 'Iniciando...' : 'Entrar em Modo Suporte'}
@@ -606,7 +606,7 @@ export function UsersGlobalTab({
                 type="checkbox"
                 checked={sendResetEmail}
                 onChange={(e) => setSendResetEmail(e.target.checked)}
-                className="rounded border-gray-700 bg-gray-950 text-[#0E2E9B]"
+                className="rounded border-gray-700 bg-gray-950 accent-[#EF9F27]"
               />
               Enviar senha temporária por e-mail ao usuário
             </label>
@@ -617,7 +617,7 @@ export function UsersGlobalTab({
               <button
                 disabled={submitting}
                 onClick={handleResetPassword}
-                className="px-4 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 disabled:opacity-50 text-xs font-semibold text-white"
+                className="px-4 py-2 rounded-lg bg-[#EF9F27] hover:bg-[#F9CA72] disabled:opacity-50 text-xs font-bold text-[#050810]"
               >
                 {submitting ? 'Gerando...' : 'Gerar Senha Temporária'}
               </button>
@@ -629,10 +629,10 @@ export function UsersGlobalTab({
       {/* Modal: Exibição Única da Senha Temporária */}
       {resetPwdResult && (
         <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#000928] border border-[#00965E]/60 rounded-2xl p-6 space-y-4">
+          <div className="w-full max-w-md bg-[#0A0F1E] border border-[#1D9E75]/60 rounded-2xl p-6 space-y-4">
             <div className="flex items-start justify-between">
               <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <Check size={16} className="text-[#00965E]" />
+                <Check size={16} className="text-[#1D9E75]" />
                 Senha Temporária Gerada
               </h2>
               <button onClick={() => setResetPwdResult(null)} className="text-gray-500 hover:text-white"><X size={16} /></button>
@@ -657,7 +657,7 @@ export function UsersGlobalTab({
             <div className="flex justify-end">
               <button
                 onClick={() => setResetPwdResult(null)}
-                className="px-4 py-2 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-xs font-semibold text-white"
+                className="px-4 py-2 rounded-lg bg-[#1D9E75] hover:bg-emerald-600 text-xs font-semibold text-white"
               >
                 Concluir
               </button>

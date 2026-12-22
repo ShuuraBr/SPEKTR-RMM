@@ -78,7 +78,7 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
       <div className="bg-gray-950 border border-gray-800 rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-800">
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-[#0E2E9B]/30 flex items-center justify-center">
+            <div className="w-8 h-8 rounded-lg bg-[#EF9F27]/15 border border-[#EF9F27]/40 flex items-center justify-center">
               <Package size={15} className="text-amber-400" />
             </div>
             <div>
@@ -130,7 +130,7 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
                     key={k}
                     className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs cursor-pointer transition-colors ${
                       active
-                        ? 'bg-[#00965E]/15 border-[#00965E]/40 text-emerald-300'
+                        ? 'bg-[#1D9E75]/15 border-[#1D9E75]/40 text-emerald-300'
                         : 'bg-gray-900 border-gray-800 text-gray-400 hover:border-gray-700'
                     }`}
                   >
@@ -138,7 +138,7 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
                       type="checkbox"
                       checked={active}
                       onChange={() => toggleFeature(k)}
-                      className="accent-[#00965E]"
+                      className="accent-[#1D9E75]"
                     />
                     <span>{label}</span>
                   </label>
@@ -155,7 +155,7 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
           <button
             onClick={save}
             disabled={saving}
-            className="px-4 py-2 text-xs bg-[#0E2E9B] hover:bg-blue-700 text-white font-semibold rounded-lg disabled:opacity-50"
+            className="px-4 py-2 text-xs bg-[#EF9F27] hover:bg-[#F9CA72] text-[#050810] font-bold rounded-lg disabled:opacity-50"
           >
             {saving ? 'Salvando…' : 'Salvar Plano'}
           </button>

@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Termo de Ciência e Política de Monitoramento de TI (LGPD) — Spektr RMM</title>
+  <style>
+    @page { size: A4; margin: 15mm 18mm; }
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #0A0F1E;
+      background: #050810;
+      margin: 0;
+      padding: 24px;
+      line-height: 1.5;
+      font-size: 12.5px;
+    }
+    .sheet {
+      max-width: 800px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-top: 6px solid #EF9F27;
+      border-radius: 10px;
+      padding: 30px 34px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+    }
+    .spectrum-bar {
+      display: flex;
+      height: 3px;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 16px;
+    }
+    .spectrum-bar span { flex: 1; }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 14px;
+      margin-bottom: 16px;
+    }
+    .brand-wrap {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+    .brand-name {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0A0F1E;
+      letter-spacing: 0.16em;
+    }
+    .brand-pill {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      background: #EF9F27;
+      color: #050810;
+      padding: 2px 7px;
+      border-radius: 4px;
+    }
+    .brand-sub {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 9.5px;
+      font-weight: 600;
+      color: #64748b;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      margin-top: 2px;
+    }
+    .doc-meta {
+      text-align: right;
+      font-size: 11px;
+      color: #475569;
+    }
+    h1 {
+      font-size: 16.5px;
+      color: #0A0F1E;
+      margin: 0 0 12px 0;
+    }
+    h2 {
+      font-size: 12.5px;
+      color: #0A0F1E;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      margin: 16px 0 6px 0;
+      border-left: 3px solid #EF9F27;
+      padding-left: 8px;
+    }
+    p, li { margin: 4px 0; color: #1e293b; }
+    ul, ol { padding-left: 20px; margin: 5px 0; }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 16px;
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-left: 4px solid #1D9E75;
+      border-radius: 6px;
+      padding: 10px 14px;
+      font-size: 11.5px;
+      margin-bottom: 14px;
+    }
+    .sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 10px;
+      font-size: 12px;
+    }
+    .sig-table td {
+      border: 1px solid #cbd5e1;
+      padding: 7px 10px;
+    }
+    .sig-table td.lbl {
+      width: 34%;
+      background: #f8fafc;
+      font-weight: 600;
+      color: #0A0F1E;
+    }
+    .sig-boxes {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 28px;
+      margin-top: 32px;
+    }
+    .sig-line {
+      border-top: 1px solid #0A0F1E;
+      padding-top: 6px;
+      text-align: center;
+      font-size: 11px;
+      color: #334155;
+    }
+    .print-bar {
+      max-width: 800px;
+      margin: 0 auto 14px auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    .print-hint {
+      color: #94a3b8;
+      font-size: 12px;
+    }
+    .btn {
+      background: #EF9F27;
+      color: #050810;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:hover { background: #F9CA72; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .sheet { box-shadow: none; border-radius: 0; padding: 0; border-top-width: 4px; }
+      .print-bar { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="print-bar">
+    <span class="print-hint">Spektr RMM · Documento LGPD pronto para impressão ou assinatura eletrônica</span>
+    <button class="btn" onclick="window.print()">Imprimir / Salvar PDF (A4)</button>
+  </div>
+  <main class="sheet">
+    <div class="header">
+      <div class="brand-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="42" height="42" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="sp-bg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#121C36" />
+              <stop offset="100%" stop-color="#050810" />
+            </linearGradient>
+            <linearGradient id="sp-bolt" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#F9CA72" />
+              <stop offset="100%" stop-color="#EF9F27" />
+            </linearGradient>
+          </defs>
+          <rect width="512" height="512" rx="116" fill="url(#sp-bg)" />
+          <rect x="6" y="6" width="500" height="500" rx="110" stroke="#24355B" stroke-width="8" />
+          <rect x="44" y="106" width="22" height="44" rx="11" fill="#534AB7" />
+          <rect x="44" y="157" width="22" height="44" rx="11" fill="#185FA5" />
+          <rect x="44" y="208" width="22" height="44" rx="11" fill="#378ADD" />
+          <rect x="44" y="259" width="22" height="44" rx="11" fill="#EF9F27" />
+          <rect x="44" y="310" width="22" height="44" rx="11" fill="#1D9E75" />
+          <rect x="44" y="361" width="22" height="44" rx="11" fill="#5DCAA5" />
+          <path d="M294 86 L158 274 L254 274 L196 426 L372 198 L276 198 Z" fill="url(#sp-bolt)" />
+        </svg>
+        <div>
+          <div class="brand-title">
+            <span class="brand-name">SPEKTR</span>
+            <span class="brand-pill">RMM</span>
+          </div>
+          <div class="brand-sub">Full Spectrum Control</div>
+        </div>
+      </div>
+      <div class="doc-meta">
+        <div><strong>Documento:</strong> SPEKTR-LGPD-001 · Versão 1.1</div>
+        <div><strong>Plataforma:</strong> Spektr RMM</div>
+        <div><strong>Emissão:</strong> 22/12/2026</div>
+      </div>
+    </div>
+
+    <div class="spectrum-bar" aria-hidden="true">
+      <span style="background:#534AB7"></span>
+      <span style="background:#185FA5"></span>
+      <span style="background:#378ADD"></span>
+      <span style="background:#EF9F27"></span>
+      <span style="background:#1D9E75"></span>
+      <span style="background:#5DCAA5"></span>
+    </div>
+
+    <h1>Termo de Ciência e Política de Monitoramento de TI (LGPD)</h1>
+
+    <div class="meta-grid">
+      <div><strong>Operador / Plataforma:</strong> Spektr RMM</div>
+      <div><strong>Base Legal:</strong> Lei nº 13.709/2018 (Art. 7º, IX e Art. 46)</div>
+      <div><strong>Escopo:</strong> Estações de trabalho e dispositivos corporativos</div>
+      <div><strong>Canal DPO:</strong> privacidade@spektr.com.br</div>
+    </div>
+
+    <h2>1. Objetivo e Escopo</h2>
+    <p>
+      Este Termo estabelece as diretrizes de transparência, limites técnicos e direitos do colaborador quanto ao
+      monitoramento operacional das estações de trabalho, computadores, notebooks e dispositivos corporativos de
+      propriedade ou sob custódia da <strong>Empresa Contratante (Controlador)</strong>, gerenciados por meio da
+      plataforma <strong>Spektr RMM</strong>, com finalidade estrita de segurança cibernética, controle de inventário,
+      aplicação de patches e continuidade operacional.
+    </p>
+
+    <h2>2. Dados Coletados pelo Agente Spektr RMM</h2>
+    <ol>
+      <li><strong>Identificadores de Hardware e Rede:</strong> Hostname, endereços IP (local/público), MAC e versão do SO;</li>
+      <li><strong>Telemetria de Desempenho:</strong> Utilização de CPU, RAM, disco, saúde SMART e tempo de atividade (uptime);</li>
+      <li><strong>Inventário de Softwares:</strong> Relação de aplicativos instalados para licenciamento e prevenção de vulnerabilidades;</li>
+      <li><strong>Usuário Corporativo Ativo:</strong> Login do sistema operacional em sessão para suporte técnico e atribuição do ativo.</li>
+    </ol>
+
+    <h2>3. Garantias de Privacidade e Limites Técnicos (Art. 6º LGPD)</h2>
+    <ul>
+      <li><strong>Sem Keylogger:</strong> O Spektr RMM não captura teclas digitadas, senhas ou mensagens pessoais;</li>
+      <li><strong>Sem Monitoramento Pessoal:</strong> Não grava conversas privadas, e-mails pessoais ou histórico privado;</li>
+      <li><strong>Sem Gravação Contínua de Tela:</strong> Acesso remoto ocorre somente sob demanda técnica auditada;</li>
+      <li><strong>Criptografia e RBAC:</strong> Tráfego cifrado em TLS/HTTPS, comandos assinados em HMAC-SHA256, suporte mTLS e trilha de auditoria imutável.</li>
+    </ul>
+
+    <h2>4. Retenção e Descarte (Art. 16 LGPD)</h2>
+    <ul>
+      <li><strong>Telemetria de rotina (CPU/RAM/Heartbeats):</strong> expurgo automático em até <strong>90 dias</strong>;</li>
+      <li><strong>Inventário e alertas de segurança:</strong> retenção durante vigência do ativo e até <strong>1 ano</strong> para auditoria;</li>
+      <li><strong>Logs de conexão e auditoria:</strong> mínimo de <strong>6 meses</strong> (Art. 15, Lei nº 12.965/2014).</li>
+    </ul>
+
+    <h2>5. Declaração de Ciência do Colaborador</h2>
+    <p>
+      Declaro ter lido e compreendido este Termo (v1.1), estando ciente de que o equipamento corporativo fornecido é
+      ferramenta de trabalho destinada às atividades profissionais e sujeita ao monitoramento técnico descrito acima.
+      Estou ciente de que posso exercer os direitos do Art. 18 da LGPD junto ao DPO pelo canal
+      <strong>privacidade@spektr.com.br</strong> ou pelo canal interno do Controlador.
+    </p>
+
+    <h2>6. Identificação e Assinatura</h2>
+    <table class="sig-table">
+      <tr><td class="lbl">Empresa Contratante (Controlador)</td><td></td></tr>
+      <tr><td class="lbl">Nome Completo do Colaborador</td><td></td></tr>
+      <tr><td class="lbl">CPF</td><td></td></tr>
+      <tr><td class="lbl">Cargo / Setor</td><td></td></tr>
+      <tr><td class="lbl">E-mail Corporativo</td><td></td></tr>
+      <tr><td class="lbl">Patrimônio / Hostname</td><td></td></tr>
+      <tr><td class="lbl">Local e Data</td><td>____ / ____ / 20____</td></tr>
+    </table>
+
+    <div class="sig-boxes">
+      <div class="sig-line">
+        <strong>Assinatura do Colaborador</strong><br />
+        (Física ou Digital — Gov.br / ICP-Brasil / Clicksign)
+      </div>
+      <div class="sig-line">
+        <strong>RH / TI — Empresa Contratante</strong><br />
+        Validação de Entrega e Ciência
+      </div>
+    </div>
+  </main>
+</body>
+</html>
