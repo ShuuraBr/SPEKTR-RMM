@@ -7,13 +7,19 @@ import QRCode from 'qrcode';
 import { createHash, randomBytes, randomUUID } from 'crypto';
 import { Secret } from 'otpauth';
 import {
-  db, requireAuth, validate, insertAudit, getClientIp,
+  db, cache, requireAuth, validate, insertAudit, getClientIp,
   LoginSchema, TwoFaLoginVerifySchema, ClientPlanSchema, RegisterPilotSchema,
   ChangePasswordSchema, TwoFaConfirmSchema, TwoFaConfirmEmailSchema, TwoFaDisableSchema,
+  RefreshTokenSchema, LogoutSchema,
   CompanyUserCreateSchema, CompanyUserUpdateSchema,
   JWT_SECRET, signToken, verifyTurnstile, makeTotp, verifyTotpCode,
   generateOtpCode, generatePassword, sendMail, welcomeEmailHtml, resolvePlanSlug, PLAN_FEATURES,
 } from '../lib/context';
+import {
+  issueRefreshToken, rotateRefreshToken, revokeRefreshToken,
+  revokeTokenJti, revokeAllUserSessions,
+} from '../lib/sessions';
+import { recordAuthEvent } from '../lib/metrics';
 
 function otpEmailHtml(code: string) {
   return `
@@ -26,8 +32,9 @@ function otpEmailHtml(code: string) {
   `;
 }
 
-async function finishLogin(user: any, clientIp = '127.0.0.1') {
+async function finishLogin(user: any, clientIp = '127.0.0.1', userAgent = '') {
   await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
+  recordAuthEvent('login');
   await insertAudit({
     userId: user.id,
     clientId: user.client_id ?? 'system',
@@ -46,11 +53,22 @@ async function finishLogin(user: any, clientIp = '127.0.0.1') {
     }
   }
   const token = signToken({ id: user.id, email: user.email, name: user.name, role: user.role, client_id: user.client_id ?? null });
+  let refreshToken: string | undefined;
+  try {
+    const issued = await issueRefreshToken(
+      { userId: user.id, clientId: user.client_id ?? null, ip: clientIp, userAgent },
+      db
+    );
+    refreshToken = issued.refreshToken;
+  } catch {
+    // Non-fatal if user_refresh_tokens table is still initializing
+  }
   const planSlug: string = resolvePlanSlug(client?.plan);
   const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
   const isSuperAdmin = user.role === 'superadmin';
   return {
     token,
+    ...(refreshToken ? { refresh_token: refreshToken } : {}),
     user: {
       id: user.id,
       email: user.email,
@@ -138,7 +156,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         lgpd_consent_at: new Date(),
         tos_accepted_at: new Date(),
       },
-      clientIp
+      clientIp,
+      String(req.headers['user-agent'] ?? '')
     );
 
     return reply.status(201).send({
@@ -187,7 +206,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       const pending_token = jwt.sign({ id: user.id, pending2fa: true, method: 'totp' }, JWT_SECRET, { expiresIn: '5m' });
       return { requires_2fa: true, pending_token, method: 'totp' };
     }
-    return finishLogin(user, clientIp);
+    return finishLogin(user, clientIp, String(req.headers['user-agent'] ?? ''));
   });
 
   app.post('/api/auth/2fa/login-verify', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (req: any, reply) => {
@@ -212,7 +231,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         [payload.id]
       ) as any;
       if (!users2.length) return reply.status(401).send({ error: 'Usuário inválido' });
-      return finishLogin(users2[0], clientIp);
+      return finishLogin(users2[0], clientIp, String(req.headers['user-agent'] ?? ''));
     }
 
     const [users2] = await db.execute(
@@ -223,7 +242,114 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (!users2.length || !users2[0].totp_secret) return reply.status(401).send({ error: 'Usuário inválido' });
     const user2 = users2[0];
     if (!verifyTotpCode(user2.totp_secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
-    return finishLogin(user2, clientIp);
+    return finishLogin(user2, clientIp, String(req.headers['user-agent'] ?? ''));
+  });
+
+  // ── Refresh Token Rotation & Session Revocation ──────────────
+  app.post('/api/auth/refresh', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async (req: any, reply) => {
+    const v = validate(RefreshTokenSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    const clientIp = getClientIp(req);
+    const userAgent = String(req.headers['user-agent'] ?? '');
+    const rotated = await rotateRefreshToken(
+      v.data.refresh_token,
+      { ip: clientIp, userAgent },
+      { dbClient: db, cacheClient: cache }
+    );
+
+    if (!rotated.ok) {
+      if (rotated.reason === 'reuse_detected' && rotated.userId) {
+        await insertAudit({
+          userId: rotated.userId,
+          clientId: 'system',
+          action: 'refresh_token_reuse_detected',
+          resource: rotated.familyId ?? rotated.userId,
+          details: { action_taken: 'family_and_sessions_revoked' },
+          ip: clientIp,
+        }).catch(() => {});
+      }
+      return reply.status(401).send({ error: 'Sessão expirada ou revogada. Faça login novamente.' });
+    }
+
+    const [users] = await db.execute(
+      `SELECT id, client_id, email, name, role, is_active, deleted_at
+       FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL LIMIT 1`,
+      [rotated.userId]
+    ) as any;
+    const user = users?.[0];
+    if (!user) {
+      await revokeAllUserSessions(rotated.userId, { cacheClient: cache, dbClient: db });
+      return reply.status(401).send({ error: 'Usuário inativo' });
+    }
+
+    let client = null;
+    let plan = null;
+    if (user.client_id) {
+      const [clients] = await db.execute(`SELECT id,name,plan,max_devices FROM clients WHERE id=?`, [user.client_id]) as any;
+      if (clients.length) {
+        client = clients[0];
+        plan = { slug: client.plan, max_devices: client.max_devices };
+      }
+    }
+
+    const token = signToken({
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      client_id: user.client_id ?? null,
+    });
+    const planSlug = resolvePlanSlug(client?.plan);
+    const features = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
+    const isSuperAdmin = user.role === 'superadmin';
+    recordAuthEvent('refresh');
+
+    return {
+      token,
+      refresh_token: rotated.refreshToken,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        client_id: user.client_id,
+        plan: planSlug,
+        features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v, i, a) => a.indexOf(v) === i) : features,
+      },
+      client,
+      plan,
+    };
+  });
+
+  app.post('/api/auth/logout', { preHandler: requireAuth }, async (req: any) => {
+    const parsed = LogoutSchema.safeParse(req.body ?? {});
+    await revokeTokenJti(req.user?.jti, req.user?.exp, cache);
+    if (parsed.success && parsed.data.refresh_token) {
+      await revokeRefreshToken(parsed.data.refresh_token, db);
+    }
+    recordAuthEvent('logout');
+    await insertAudit({
+      userId: req.user.id,
+      clientId: req.user.client_id ?? 'system',
+      action: 'logout',
+      resource: req.user.email ?? req.user.id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true };
+  });
+
+  app.post('/api/auth/logout-all', { preHandler: requireAuth }, async (req: any) => {
+    await revokeAllUserSessions(req.user.id, { cacheClient: cache, dbClient: db });
+    recordAuthEvent('logout_all');
+    await insertAudit({
+      userId: req.user.id,
+      clientId: req.user.client_id ?? 'system',
+      action: 'logout_all_sessions',
+      resource: req.user.email ?? req.user.id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true };
   });
 
   app.get('/api/auth/me', { preHandler: requireAuth }, async (req: any) => {
@@ -258,13 +384,43 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(ChangePasswordSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { current_password, new_password } = v.data;
-    const [users] = await db.execute('SELECT pwd_hash FROM users WHERE id=?', [req.user.id]) as any;
+    const [users] = await db.execute(
+      'SELECT id, client_id, email, name, role, pwd_hash FROM users WHERE id=?',
+      [req.user.id]
+    ) as any;
     if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
-    const valid = await bcrypt.compare(current_password, users[0].pwd_hash);
+    const u = users[0];
+    const valid = await bcrypt.compare(current_password, u.pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Senha atual incorreta' });
-    const hash = await bcrypt.hash(new_password, 10);
+    const hash = await bcrypt.hash(new_password, 12);
     await db.execute('UPDATE users SET pwd_hash=?, must_change_password=0 WHERE id=?', [hash, req.user.id]);
-    return { ok: true };
+
+    // Revoke all previously issued tokens & refresh sessions, then issue a fresh pair for this caller
+    const nowSec = Math.floor(Date.now() / 1000);
+    await revokeAllUserSessions(req.user.id, { cacheClient: cache, dbClient: db }, nowSec);
+    const freshToken = signToken({
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      role: u.role,
+      client_id: u.client_id ?? null,
+    });
+    let freshRefresh: string | undefined;
+    try {
+      const issued = await issueRefreshToken(
+        {
+          userId: u.id,
+          clientId: u.client_id ?? null,
+          ip: getClientIp(req),
+          userAgent: String(req.headers['user-agent'] ?? ''),
+        },
+        db
+      );
+      freshRefresh = issued.refreshToken;
+    } catch {
+      // Non-fatal
+    }
+    return { ok: true, token: freshToken, ...(freshRefresh ? { refresh_token: freshRefresh } : {}) };
   });
 
   app.get('/api/auth/2fa/status', { preHandler: requireAuth }, async (req: any) => {

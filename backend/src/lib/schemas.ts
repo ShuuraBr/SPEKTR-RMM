@@ -46,6 +46,12 @@ export const TwoFaConfirmEmailSchema = z.object({
 export const TwoFaDisableSchema = z.object({
   password: z.string().min(1),
 });
+export const RefreshTokenSchema = z.object({
+  refresh_token: z.string().min(16, 'Refresh token inválido'),
+});
+export const LogoutSchema = z.object({
+  refresh_token: z.string().optional(),
+});
 
 export const ClientUpsertSchema = z.object({
   name: z.string().trim().min(1, 'Nome obrigatório'),

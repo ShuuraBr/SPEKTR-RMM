@@ -79,7 +79,9 @@ export default function RegisterPage() {
         return;
       }
       localStorage.setItem('spektr_token', data.token);
+      if (data.refresh_token) localStorage.setItem('spektr_refresh_token', data.refresh_token);
       localStorage.setItem('spektr_user', JSON.stringify(data.user));
+      document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
       router.replace('/');
     } catch {
       setError('Erro de conexão com a API. Tente novamente.');

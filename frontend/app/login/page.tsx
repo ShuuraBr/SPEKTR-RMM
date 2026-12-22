@@ -75,6 +75,7 @@ export default function LoginPage() {
 
   const finishAuth = (data: any) => {
     localStorage.setItem('spektr_token', data.token);
+    if (data.refresh_token) localStorage.setItem('spektr_refresh_token', data.refresh_token);
     localStorage.setItem('spektr_user', JSON.stringify(data.user));
     if (data.client) localStorage.setItem('spektr_client', JSON.stringify(data.client));
     // Cookie sem domain — acessível no mesmo hostname independente de porta
@@ -111,8 +112,18 @@ export default function LoginPage() {
       });
       const data = await res.json();
       if (!res.ok) { setError(data.error ?? 'Erro ao trocar senha.'); setLoading(false); return; }
-      if (forcedChange.consent_required) { setNeedsConsent(forcedChange); setForcedChange(null); setLoading(false); return; }
-      router.push(forcedChange.user.role === 'superadmin' ? '/admin' : '/');
+      const nextSession = { ...forcedChange };
+      if (data.token) {
+        localStorage.setItem('spektr_token', data.token);
+        document.cookie = `spektr_token=${data.token}; path=/; max-age=86400; SameSite=Lax`;
+        nextSession.token = data.token;
+      }
+      if (data.refresh_token) {
+        localStorage.setItem('spektr_refresh_token', data.refresh_token);
+        nextSession.refresh_token = data.refresh_token;
+      }
+      if (nextSession.consent_required) { setNeedsConsent(nextSession); setForcedChange(null); setLoading(false); return; }
+      router.push(nextSession.user.role === 'superadmin' ? '/admin' : '/');
     } catch {
       setError('Erro de conexão com o servidor.');
     }

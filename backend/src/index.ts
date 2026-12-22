@@ -10,9 +10,15 @@ import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import { existsSync } from 'fs';
 
-import { AGENT_EXE_PATH, AGENT_VERSION } from './lib/context';
+import {
+  AGENT_EXE_PATH, AGENT_VERSION,
+  db, cache, agentSockets, rdpBinarySockets, agentRequests, offlineAlertTimers,
+  requireSuperAdmin,
+} from './lib/context';
 import { ensureSchema } from './lib/bootstrap-schema';
 import { startSchedulers } from './lib/schedulers';
+import { recordHttpRequest, renderPrometheusMetrics } from './lib/metrics';
+import { timingSafeEqual } from 'crypto';
 
 // Route modules
 import { authRoutes } from './routes/auth.routes';
@@ -114,8 +120,98 @@ async function main() {
     }
   });
 
-  // Health check & Root probe
+  // HTTP request latency & status metrics
+  app.addHook('onRequest', async (req: any) => {
+    req.__metricsStart = process.hrtime.bigint();
+  });
+
+  app.addHook('onResponse', async (req: any, reply) => {
+    if (req.url === '/metrics' || req.url?.startsWith('/metrics?')) return;
+    const start: bigint | undefined = req.__metricsStart;
+    const durationMs = start ? Number(process.hrtime.bigint() - start) / 1e6 : 0;
+    const route = req.routeOptions?.url || req.url;
+    recordHttpRequest(req.method, route, reply.statusCode, durationMs);
+  });
+
+  // Health check (liveness), deep readiness probe & Prometheus metrics
   app.get('/health', async () => ({ status: 'ok', version: AGENT_VERSION, time: new Date().toISOString() }));
+
+  app.get('/health/ready', async (_req, reply) => {
+    const dbStart = Date.now();
+    let dbOk = false;
+    let dbError: string | undefined;
+    try {
+      await Promise.race([
+        db.execute('SELECT 1 AS ok'),
+        new Promise((_, reject) => setTimeout(() => reject(new Error('MySQL readiness timeout (3s)')), 3000)),
+      ]);
+      dbOk = true;
+    } catch (err: any) {
+      dbError = err?.code || err?.message || 'db_error';
+    }
+    const dbLatencyMs = Date.now() - dbStart;
+
+    let cacheOk = cache.isAvailable();
+    if (cacheOk) {
+      try {
+        await Promise.race([
+          cache.setex('health:ready:probe', 10, '1'),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('Cache probe timeout')), 1500)),
+        ]);
+      } catch {
+        cacheOk = false;
+      }
+    }
+
+    const payload = {
+      status: dbOk ? 'ready' : 'degraded',
+      version: AGENT_VERSION,
+      time: new Date().toISOString(),
+      uptime_s: Math.floor(process.uptime()),
+      checks: {
+        mysql: { ok: dbOk, latency_ms: dbLatencyMs, ...(dbError ? { error: dbError } : {}) },
+        cache: { ok: cacheOk },
+      },
+      runtime: {
+        ws_agents: agentSockets.size,
+        rdp_sessions: rdpBinarySockets.size,
+        agent_requests_inflight: agentRequests.size,
+      },
+    };
+    return reply.status(dbOk ? 200 : 503).send(payload);
+  });
+
+  app.get('/metrics', async (req: any, reply) => {
+    const metricsToken = process.env.METRICS_TOKEN?.trim();
+    const authHeader = (req.headers['authorization'] as string | undefined) ?? '';
+    let authorized = false;
+
+    if (metricsToken && authHeader.startsWith('Bearer ')) {
+      const provided = Buffer.from(authHeader.slice(7));
+      const expected = Buffer.from(metricsToken);
+      if (provided.length === expected.length && timingSafeEqual(provided, expected)) {
+        authorized = true;
+      }
+    }
+
+    if (!authorized && !metricsToken && process.env.NODE_ENV !== 'production' && isLocalHost(req.hostname)) {
+      authorized = true;
+    }
+
+    if (!authorized) {
+      await requireSuperAdmin(req, reply);
+      if (reply.sent) return;
+    }
+
+    const body = renderPrometheusMetrics({
+      wsAgentsConnected: agentSockets.size,
+      rdpSessionsActive: rdpBinarySockets.size,
+      agentRequestsInflight: agentRequests.size,
+      offlineTimersPending: offlineAlertTimers.size,
+      cacheAvailable: cache.isAvailable(),
+    });
+    return reply.type('text/plain; version=0.0.4; charset=utf-8').send(body);
+  });
 
   app.get('/', async (_req, reply) => {
     return reply.send({
@@ -126,6 +222,8 @@ async function main() {
       service: 'api-spektr.objetivaatacadista.com.br',
       endpoints: {
         health: '/health',
+        ready: '/health/ready',
+        metrics: '/metrics',
         agent_version: '/api/agent/version',
         agent_download: '/download/spektr-agent.exe',
         desktop_download: '/download/spektr-desktop.exe',

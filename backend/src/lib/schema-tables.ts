@@ -773,4 +773,43 @@ export const SCHEMA_TABLES: { name: string; sql: string }[] = [
       INDEX idx_shl_machine (machine_id, created_at)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   },
+  {
+    name: 'webhook_deliveries',
+    sql: `CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id             CHAR(36)      NOT NULL,
+      webhook_id     CHAR(36)      NOT NULL,
+      client_id      CHAR(36)      NULL,
+      event          VARCHAR(60)   NOT NULL,
+      status         ENUM('delivered','failed','dead_letter') NOT NULL DEFAULT 'failed',
+      attempts       TINYINT UNSIGNED NOT NULL DEFAULT 1,
+      http_status    INT           NULL,
+      error_message  TEXT          NULL,
+      payload_json   MEDIUMTEXT    NULL,
+      delivered_at   DATETIME(6)   NULL,
+      created_at     DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      INDEX idx_whd_webhook_created (webhook_id, created_at),
+      INDEX idx_whd_client_status (client_id, status, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
+  {
+    name: 'user_refresh_tokens',
+    sql: `CREATE TABLE IF NOT EXISTS user_refresh_tokens (
+      id           CHAR(36)     NOT NULL,
+      user_id      CHAR(36)     NOT NULL,
+      client_id    CHAR(36)     NULL,
+      family_id    CHAR(36)     NOT NULL,
+      token_hash   CHAR(64)     NOT NULL,
+      ip           VARCHAR(64)  NULL,
+      user_agent   VARCHAR(255) NULL,
+      expires_at   DATETIME(6)  NOT NULL,
+      revoked_at   DATETIME(6)  NULL,
+      replaced_by  CHAR(36)     NULL,
+      created_at   DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_urt_token_hash (token_hash),
+      INDEX idx_urt_user_active (user_id, revoked_at, expires_at),
+      INDEX idx_urt_family (family_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
 ];

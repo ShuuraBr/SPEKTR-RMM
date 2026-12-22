@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   getApiBase,
   authHeaders,
+  authFetch,
   startImpersonationSession,
   getImpersonationMeta,
   restoreSuperadminSession,
@@ -102,5 +103,65 @@ test('startImpersonationSession backs up and restoreSuperadminSession restores s
     if (prevLs === undefined) delete g.localStorage; else g.localStorage = prevLs;
     if (prevSs === undefined) delete g.sessionStorage; else g.sessionStorage = prevSs;
     if (prevDoc === undefined) delete g.document; else g.document = prevDoc;
+  }
+});
+
+test('authFetch silently rotates refresh_token on 401 and retries original request', async () => {
+  const ls = new Map<string, string>();
+  const ss = new Map<string, string>();
+  const makeStorage = (map: Map<string, string>) => ({
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => { map.set(k, String(v)); },
+    removeItem: (k: string) => { map.delete(k); },
+    clear: () => { map.clear(); },
+  });
+  const g = globalThis as Record<string, unknown>;
+  const prevWin = g.window;
+  const prevLs = g.localStorage;
+  const prevSs = g.sessionStorage;
+  const prevDoc = g.document;
+  const prevFetch = g.fetch;
+  const prevEnv = process.env.NEXT_PUBLIC_API_URL;
+
+  try {
+    process.env.NEXT_PUBLIC_API_URL = 'https://api.test.local';
+    g.window = { location: { hostname: 'app.test.local', href: '' } };
+    g.localStorage = makeStorage(ls);
+    g.sessionStorage = makeStorage(ss);
+    g.document = { cookie: '' };
+
+    ls.set('spektr_token', 'expired-jwt');
+    ls.set('spektr_refresh_token', 'valid-refresh-token-123456');
+
+    const calls: Array<{ url: string; auth?: string }> = [];
+    g.fetch = async (url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      calls.push({ url, auth: headers.Authorization });
+      if (url.endsWith('/api/auth/refresh')) {
+        return new Response(JSON.stringify({ token: 'fresh-jwt', refresh_token: 'rotated-refresh-token-789' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (headers.Authorization === 'Bearer expired-jwt') {
+        return new Response('Unauthorized', { status: 401 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const res = await authFetch('/api/machines');
+    assert.equal(res.status, 200);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[1].url, 'https://api.test.local/api/auth/refresh');
+    assert.equal(calls[2].auth, 'Bearer fresh-jwt');
+    assert.equal(ls.get('spektr_token'), 'fresh-jwt');
+    assert.equal(ls.get('spektr_refresh_token'), 'rotated-refresh-token-789');
+  } finally {
+    if (prevEnv === undefined) delete process.env.NEXT_PUBLIC_API_URL; else process.env.NEXT_PUBLIC_API_URL = prevEnv;
+    if (prevWin === undefined) delete g.window; else g.window = prevWin;
+    if (prevLs === undefined) delete g.localStorage; else g.localStorage = prevLs;
+    if (prevSs === undefined) delete g.sessionStorage; else g.sessionStorage = prevSs;
+    if (prevDoc === undefined) delete g.document; else g.document = prevDoc;
+    g.fetch = prevFetch;
   }
 });

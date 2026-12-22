@@ -91,8 +91,63 @@ export const webhooksRoutes: FastifyPluginAsync = async (app) => {
       title: 'Teste de Integração Spektr RMM',
       message: 'Conexão validada com sucesso! Alertas em tempo real estão ativos neste canal.',
       hostname: 'SPEKTR-TEST-NODE',
-    });
+    }, { maxAttempts: 1 });
     return result;
+  });
+
+  app.get('/api/webhooks/:id/deliveries', { preHandler: requireAuth }, async (req: any, reply) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [hooks] = await db.execute(
+      `SELECT id FROM notification_webhooks WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
+      cid ? [req.params.id, cid] : [req.params.id]
+    ) as any;
+    if (!hooks?.length) return reply.status(404).send({ error: 'Webhook não encontrado' });
+
+    const [rows] = await db.execute(
+      `SELECT id, webhook_id, event, status, attempts, http_status, error_message, delivered_at, created_at
+       FROM webhook_deliveries
+       WHERE webhook_id=?
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [req.params.id]
+    ) as any;
+    return rows ?? [];
+  });
+
+  app.post('/api/webhooks/deliveries/:deliveryId/replay', { preHandler: requireAdmin }, async (req: any, reply) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(
+      `SELECT d.id, d.webhook_id, d.client_id, d.payload_json,
+              w.channel, w.webhook_url, w.secret_header, w.whatsapp_target
+       FROM webhook_deliveries d
+       INNER JOIN notification_webhooks w ON w.id = d.webhook_id
+       WHERE d.id=? ${cid ? 'AND w.client_id=?' : ''}`,
+      cid ? [req.params.deliveryId, cid] : [req.params.deliveryId]
+    ) as any;
+    const row = rows?.[0];
+    if (!row) return reply.status(404).send({ error: 'Entrega não encontrada' });
+
+    let payload: any;
+    try {
+      payload = typeof row.payload_json === 'string' ? JSON.parse(row.payload_json) : row.payload_json;
+    } catch {
+      return reply.status(400).send({ error: 'Payload original indisponível para reenvio' });
+    }
+    if (!payload?.event || !payload?.title) {
+      return reply.status(400).send({ error: 'Payload original incompleto' });
+    }
+
+    const result = await deliverSingleWebhook(
+      {
+        id: row.webhook_id,
+        channel: row.channel,
+        webhook_url: row.webhook_url,
+        secret_header: row.secret_header,
+        whatsapp_target: row.whatsapp_target,
+      },
+      payload
+    );
+    return { replayed_from: row.id, ...result };
   });
 
   // ── Self-Healing (Auto-Remediação Condicional) ───────────────

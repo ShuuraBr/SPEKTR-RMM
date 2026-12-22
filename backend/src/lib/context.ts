@@ -5,6 +5,8 @@ import { getDB } from './database';
 import { getCache, CacheClient } from './redis';
 import { sendMail } from './mailer';
 import { signCommand, verifyCommand } from './hmac';
+import { isTokenRevoked } from './sessions';
+import { recordAuthEvent } from './metrics';
 import jwt from 'jsonwebtoken';
 import { TOTP, Secret } from 'otpauth';
 import { randomBytes, randomInt, randomUUID, createHash } from 'crypto';
@@ -193,7 +195,7 @@ export async function flushQueuedCommands(machineId: string, socket: any, log?: 
 
 // ── JWT Helpers ───────────────────────────────────────────────
 export function signToken(payload: object) {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: JWT_EXPIRY } as any);
+  return jwt.sign({ ...payload, jti: randomUUID() }, JWT_SECRET, { expiresIn: JWT_EXPIRY } as any);
 }
 export function verifyToken(token: string): any {
   return jwt.verify(token, JWT_SECRET);
@@ -254,8 +256,17 @@ export function generatePassword(): string {
 export async function requireAuth(req: any, reply: any) {
   const auth = req.headers['authorization'] as string;
   if (!auth?.startsWith('Bearer ')) return reply.status(401).send({ error: 'Token required' });
-  try { req.user = verifyToken(auth.slice(7)); }
-  catch { return reply.status(401).send({ error: 'Invalid token' }); }
+  let decoded: any;
+  try {
+    decoded = verifyToken(auth.slice(7));
+  } catch {
+    return reply.status(401).send({ error: 'Invalid token' });
+  }
+  if (await isTokenRevoked(decoded, cache)) {
+    recordAuthEvent('revoked_rejected');
+    return reply.status(401).send({ error: 'Sessão revogada. Faça login novamente.' });
+  }
+  req.user = decoded;
 }
 
 export async function requireSuperAdmin(req: any, reply: any) {
