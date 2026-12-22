@@ -214,6 +214,19 @@ export class AsaasClient {
     return this.request(`/payments/${encodeURIComponent(paymentId)}/pixQrCode`);
   }
 
+  async deletePayment(paymentId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.request(`/payments/${encodeURIComponent(paymentId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async refundPayment(paymentId: string): Promise<AsaasPaymentResponse> {
+    return this.request(`/payments/${encodeURIComponent(paymentId)}/refund`, {
+      method: 'POST',
+      body: '{}',
+    });
+  }
+
   // ── Assinaturas Recorrentes ──────────────────────────────────
   async createSubscription(input: {
     customer: string;
@@ -261,6 +274,12 @@ export class AsaasClient {
         ...(input.chargeType === 'RECURRENT' ? { subscriptionCycle: input.subscriptionCycle ?? 'MONTHLY' } : {}),
         dueDateLimitDays: input.dueDateLimitDays ?? 10,
       }),
+    });
+  }
+
+  async deletePaymentLink(linkId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.request(`/paymentLinks/${encodeURIComponent(linkId)}`, {
+      method: 'DELETE',
     });
   }
 

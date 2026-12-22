@@ -93,6 +93,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
   const [nfCpfCnpj, setNfCpfCnpj] = useState('');
   const [nfSubmitting, setNfSubmitting] = useState(false);
   const [nfBusyId, setNfBusyId] = useState<string | null>(null);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -254,6 +255,65 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
       pix: d.pix || null,
       boleto: d.boleto || null,
     });
+  };
+
+  const cancelOrRefundCharge = async (inv: any, mode: 'cancel' | 'refund') => {
+    const msg = mode === 'cancel'
+      ? `Cancelar a cobrança ${inv.asaas_payment_id} (R$ ${fmt(inv.value_brl)}) no Asaas?`
+      : `Estornar a cobrança paga ${inv.asaas_payment_id} (R$ ${fmt(inv.value_brl)}) no Asaas?`;
+    if (!window.confirm(msg)) return;
+    setBusyActionId(inv.id);
+    setNotice(null);
+    try {
+      const r = mode === 'cancel'
+        ? await authFetch(`/api/admin/billing/charges/${inv.id}`, { method: 'DELETE' })
+        : await authFetch(`/api/admin/billing/charges/${inv.id}/refund`, { method: 'POST', body: '{}' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setNotice({ ok: true, text: mode === 'cancel' ? 'Cobrança cancelada no Asaas.' : 'Cobrança estornada no Asaas.' });
+        await loadAll();
+      } else {
+        setNotice({ ok: false, text: d.error || 'Falha ao processar solicitação no Asaas.' });
+      }
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const cancelSubscriptionById = async (sub: any) => {
+    if (!window.confirm(`Cancelar a assinatura recorrente de ${sub.client_name || sub.client_id} no Asaas?`)) return;
+    setBusyActionId(sub.id);
+    setNotice(null);
+    try {
+      const r = await authFetch(`/api/admin/billing/subscriptions/${sub.id}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setNotice({ ok: true, text: 'Assinatura cancelada no Asaas.' });
+        await loadAll();
+      } else {
+        setNotice({ ok: false, text: d.error || 'Falha ao cancelar assinatura.' });
+      }
+    } finally {
+      setBusyActionId(null);
+    }
+  };
+
+  const deletePaymentLinkById = async (link: any) => {
+    if (!window.confirm(`Desativar o link de pagamento "${link.name}" no Asaas?`)) return;
+    setBusyActionId(link.id);
+    setNotice(null);
+    try {
+      const r = await authFetch(`/api/admin/billing/payment-links/${link.id}`, { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        setNotice({ ok: true, text: 'Link de pagamento desativado no Asaas.' });
+        await loadAll();
+      } else {
+        setNotice({ ok: false, text: d.error || 'Falha ao desativar link.' });
+      }
+    } finally {
+      setBusyActionId(null);
+    }
   };
 
   const submitPaymentLink = async (e: React.FormEvent) => {
@@ -562,6 +622,24 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                           >
                             Emitir NFS-e
                           </button>
+                          {(inv.status === 'pending' || inv.status === 'overdue') && (
+                            <button
+                              disabled={busyActionId === inv.id}
+                              onClick={() => cancelOrRefundCharge(inv, 'cancel')}
+                              className="px-2 py-1 rounded bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <XCircle size={11} /> Cancelar
+                            </button>
+                          )}
+                          {inv.status === 'paid' && (
+                            <button
+                              disabled={busyActionId === inv.id}
+                              onClick={() => cancelOrRefundCharge(inv, 'refund')}
+                              className="px-2 py-1 rounded bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/30 text-amber-300 text-[11px] disabled:opacity-50"
+                            >
+                              Estornar
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -840,11 +918,22 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                       <td className="px-4 py-3 text-emerald-300 uppercase">{s.status}</td>
                       <td className="px-4 py-3 text-gray-400">{fmtDate(s.next_due_date)}</td>
                       <td className="px-4 py-3">
-                        {s.last_payment_url ? (
-                          <a href={s.last_payment_url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline inline-flex items-center gap-1">
-                            Abrir <ExternalLink size={11} />
-                          </a>
-                        ) : '—'}
+                        <div className="flex items-center gap-2">
+                          {s.last_payment_url && (
+                            <a href={s.last_payment_url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline inline-flex items-center gap-1">
+                              Abrir <ExternalLink size={11} />
+                            </a>
+                          )}
+                          {s.status !== 'cancelled' && (
+                            <button
+                              disabled={busyActionId === s.id}
+                              onClick={() => cancelSubscriptionById(s)}
+                              className="px-2 py-1 rounded bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 text-[11px] inline-flex items-center gap-1 disabled:opacity-50"
+                            >
+                              <XCircle size={11} /> Cancelar
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -960,6 +1049,17 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                     >
                       Abrir <ExternalLink size={12} />
                     </a>
+                    {Boolean(l.active) ? (
+                      <button
+                        disabled={busyActionId === l.id}
+                        onClick={() => deletePaymentLinkById(l)}
+                        className="px-2.5 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/30 border border-red-500/30 text-red-300 text-xs inline-flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <XCircle size={12} /> Desativar
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-gray-500 px-2">Inativo</span>
+                    )}
                   </div>
                 </div>
               ))}

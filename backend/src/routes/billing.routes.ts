@@ -187,6 +187,129 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
     return { asaas_payment_id: paymentId, pix, boleto };
   });
 
+  // Cancelar cobrança pendente/vencida no Asaas
+  app.delete('/api/admin/billing/charges/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const asaasCfg = getAsaasConfigFromEnv();
+    if (!asaasCfg) return reply.status(503).send({ error: 'Gateway Asaas não configurado.' });
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, asaas_payment_id, status FROM billing_invoices WHERE id=? LIMIT 1`,
+      [req.params.id]
+    ) as any;
+    const row = rows?.[0];
+    if (!row) return reply.status(404).send({ error: 'Cobrança não encontrada.' });
+    if (row.status === 'paid') {
+      return reply.status(400).send({ error: 'Cobrança já paga. Use a opção Estornar.' });
+    }
+
+    const asaas = new AsaasClient(asaasCfg);
+    try {
+      await asaas.deletePayment(row.asaas_payment_id);
+    } catch (err: any) {
+      return reply.status(502).send({ error: `Erro Asaas ao cancelar cobrança: ${err?.message || 'falha'}` });
+    }
+
+    await db.execute(`UPDATE billing_invoices SET status='cancelled', updated_at=NOW() WHERE id=?`, [row.id]);
+    await insertAudit({
+      userId: req.user.id,
+      clientId: row.client_id,
+      action: 'billing_charge_cancelled',
+      resource: row.asaas_payment_id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true, id: row.id, status: 'cancelled' };
+  });
+
+  // Estornar cobrança paga no Asaas
+  app.post('/api/admin/billing/charges/:id/refund', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const asaasCfg = getAsaasConfigFromEnv();
+    if (!asaasCfg) return reply.status(503).send({ error: 'Gateway Asaas não configurado.' });
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, asaas_payment_id, status FROM billing_invoices WHERE id=? LIMIT 1`,
+      [req.params.id]
+    ) as any;
+    const row = rows?.[0];
+    if (!row) return reply.status(404).send({ error: 'Cobrança não encontrada.' });
+
+    const asaas = new AsaasClient(asaasCfg);
+    try {
+      await asaas.refundPayment(row.asaas_payment_id);
+    } catch (err: any) {
+      return reply.status(502).send({ error: `Erro Asaas ao estornar cobrança: ${err?.message || 'falha'}` });
+    }
+
+    await db.execute(`UPDATE billing_invoices SET status='refunded', updated_at=NOW() WHERE id=?`, [row.id]);
+    await insertAudit({
+      userId: req.user.id,
+      clientId: row.client_id,
+      action: 'billing_charge_refunded',
+      resource: row.asaas_payment_id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true, id: row.id, status: 'refunded' };
+  });
+
+  // Cancelar assinatura específica no Asaas pelo ID local
+  app.delete('/api/admin/billing/subscriptions/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const asaasCfg = getAsaasConfigFromEnv();
+    if (!asaasCfg) return reply.status(503).send({ error: 'Gateway Asaas não configurado.' });
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, asaas_subscription_id FROM billing_subscriptions WHERE id=? LIMIT 1`,
+      [req.params.id]
+    ) as any;
+    const row = rows?.[0];
+    if (!row) return reply.status(404).send({ error: 'Assinatura não encontrada.' });
+
+    const asaas = new AsaasClient(asaasCfg);
+    try {
+      await asaas.cancelSubscription(row.asaas_subscription_id);
+    } catch (err: any) {
+      return reply.status(502).send({ error: `Erro Asaas ao cancelar assinatura: ${err?.message || 'falha'}` });
+    }
+
+    await db.execute(`UPDATE billing_subscriptions SET status='cancelled', updated_at=NOW() WHERE id=?`, [row.id]);
+    await insertAudit({
+      userId: req.user.id,
+      clientId: row.client_id,
+      action: 'billing_subscription_cancelled',
+      resource: row.asaas_subscription_id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true, id: row.id, status: 'cancelled' };
+  });
+
+  // Desativar / excluir Link de Pagamento no Asaas
+  app.delete('/api/admin/billing/payment-links/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const asaasCfg = getAsaasConfigFromEnv();
+    if (!asaasCfg) return reply.status(503).send({ error: 'Gateway Asaas não configurado.' });
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, asaas_link_id FROM billing_payment_links WHERE id=? LIMIT 1`,
+      [req.params.id]
+    ) as any;
+    const row = rows?.[0];
+    if (!row) return reply.status(404).send({ error: 'Link de pagamento não encontrado.' });
+
+    const asaas = new AsaasClient(asaasCfg);
+    try {
+      await asaas.deletePaymentLink(row.asaas_link_id);
+    } catch (err: any) {
+      return reply.status(502).send({ error: `Erro Asaas ao desativar link: ${err?.message || 'falha'}` });
+    }
+
+    await db.execute(`UPDATE billing_payment_links SET active=0 WHERE id=?`, [row.id]);
+    await insertAudit({
+      userId: req.user.id,
+      clientId: row.client_id || 'system',
+      action: 'billing_payment_link_deleted',
+      resource: row.asaas_link_id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true, id: row.id, active: false };
+  });
+
   // Gerar Link de Pagamento (checkout Asaas compartilhável)
   app.post('/api/admin/billing/payment-links', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const asaasCfg = getAsaasConfigFromEnv();
