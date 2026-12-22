@@ -7,6 +7,7 @@ import { db, insertAudit, setAiWorker } from './context';
 import { checkMaintenanceWindows } from './maintenance';
 import { pollAllNetworkDevices } from '../routes/network.routes';
 import { runMonthlyExecutiveReportsCron } from './executive-email';
+import { checkHighUptimeAlerts } from './uptime-monitor';
 
 export function startSchedulers(app: FastifyInstance): void {
   // Background Workers & Tasks (Autonomous AI & Predictive Health)
@@ -75,5 +76,10 @@ export function startSchedulers(app: FastifyInstance): void {
     } catch (err) {
       app.log.error(`[GHOST_ENDPOINTS] Falha no expurgo diário: ${err}`);
     }
+  }, null, true, 'America/Sao_Paulo');
+
+  // Alerta proativo de uptime contínuo > 14 dias (todo dia às 09:00)
+  new CronJob('0 9 * * *', async () => {
+    await checkHighUptimeAlerts(app.log);
   }, null, true, 'America/Sao_Paulo');
 }

@@ -1,23 +1,23 @@
-# LGPD Living Artifacts â€” Status do Projeto
+# LGPD Living Artifacts — Status do Projeto
 
-**Projeto**: `SPEKTR-RMM` â€” Spektr-RMM (Remote Monitoring & Management)  
+**Projeto**: `SPEKTR-RMM` — Spektr-RMM (Remote Monitoring & Management)  
 **Data da Auditoria**: Novembro / 2026  
 **Stack Identificada**: `Go (Agent Windows), Node.js/TypeScript (Backend), Next.js (Dashboard)`  
-**ClassificaÃ§Ã£o de Risco**: **Alto Risco (Monitoramento contínuo de endpoints corporativos e estações de trabalho de colaboradores)**  
-**Regime Legal**: Controlador PadrÃ£o (Spektr RMM Tecnologia / Controlador Contratante (MSP) â€” Porte Médio/Grande, Res. CD/ANPD nº 2/2022)  
-**GovernanÃ§a DPO**: Obrigatório com RIPD Específico de Monitoramento de TI  
+**Classificação de Risco**: **Alto Risco (Monitoramento contínuo de endpoints corporativos e estações de trabalho de colaboradores)**  
+**Regime Legal**: Controlador Padrão (Spektr RMM Tecnologia / Controlador Contratante (MSP) — Porte Médio/Grande, Res. CD/ANPD nº 2/2022)  
+**Governança DPO**: Obrigatório com RIPD Específico de Monitoramento de TI  
 
 ---
 
 ## 🧭 Fases da Auditoria de Engenharia de Privacidade (lgpd-skills)
 
-- [x] **L1 â€” Legacy Retrofit & Discovery**: Mapeamento do repositório concluído em `.lgpd/discovery.md` e `.lgpd/gaps.md`.
-- [x] **L2 â€” Data Mapping**: Inventário de entidades, atributos PII e terceiros em `.lgpd/data-map.md`.
-- [x] **L3 â€” Legal Basis & LIA**: Enquadramento normativo nos Arts. 7º e 11 da LGPD em `.lgpd/legal-basis.md`.
-- [x] **L4 â€” Encarregado & Direitos**: Regulamento de DPO (Res. 18/2024) e canais DSAR em `.lgpd/encarregado.md`.
-- [x] **L5 â€” ROPA**: Registro das Operações de Tratamento (Art. 37 da LGPD) consolidado em `.lgpd/ROPA.md`.
-- [x] **L6 â€” RIPD**: Relatório de Impacto à Proteção de Dados (Art. 38 da LGPD) estruturado em `.lgpd/RIPD/ripd-geral.md`.
-- [x] **L7 â€” RetenÃ§Ã£o & Descarte**: Matriz de expurgo e retenção legal em `.lgpd/retention.md`.
+- [x] **L1 — Legacy Retrofit & Discovery**: Mapeamento do repositório concluído em `.lgpd/discovery.md` e `.lgpd/gaps.md`.
+- [x] **L2 — Data Mapping**: Inventário de entidades, atributos PII e terceiros em `.lgpd/data-map.md`.
+- [x] **L3 — Legal Basis & LIA**: Enquadramento normativo nos Arts. 7º e 11 da LGPD em `.lgpd/legal-basis.md`.
+- [x] **L4 — Encarregado & Direitos**: Regulamento de DPO (Res. 18/2024) e canais DSAR em `.lgpd/encarregado.md`.
+- [x] **L5 — ROPA**: Registro das Operações de Tratamento (Art. 37 da LGPD) consolidado em `.lgpd/ROPA.md`.
+- [x] **L6 — RIPD**: Relatório de Impacto à Proteção de Dados (Art. 38 da LGPD) estruturado em `.lgpd/RIPD/ripd-geral.md`.
+- [x] **L7 — Retenção & Descarte**: Matriz de expurgo e retenção legal em `.lgpd/retention.md`.
 
 ---
 

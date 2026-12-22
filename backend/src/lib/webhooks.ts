@@ -1,6 +1,9 @@
 // backend/src/lib/webhooks.ts
 // Spektr RMM — Real-Time Webhook Dispatcher (WhatsApp, Microsoft Teams, Slack & Generic)
 import { db } from './context';
+import { isSafeWebhookUrl } from './url-safety';
+
+export { isSafeWebhookUrl };
 
 export type WebhookEventType =
   | 'machine_offline'
@@ -18,34 +21,6 @@ export interface WebhookPayloadInput {
   machineId?: string;
   hostname?: string;
   metadata?: Record<string, any>;
-}
-
-/**
- * Proteção Anti-SSRF: bloqueia hosts locais, loopback e IPs privados/metadata cloud.
- */
-export function isSafeWebhookUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host === '127.0.0.1' ||
-      host === '::1' ||
-      host === '0.0.0.0' ||
-      host.endsWith('.local') ||
-      host.endsWith('.internal') ||
-      host.startsWith('169.254.') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
-    ) {
-      return false;
-    }
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function severityColorHex(sev: 'info' | 'warning' | 'critical'): string {

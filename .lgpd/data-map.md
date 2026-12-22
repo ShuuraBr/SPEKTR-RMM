@@ -1,8 +1,8 @@
-# InventÃ¡rio de Dados Pessoais (Data Mapping)
+# Inventário de Dados Pessoais (Data Mapping)
 
-**RepositÃ³rio**: `SPEKTR-RMM`  
+**Repositório**: `SPEKTR-RMM`  
 **Controladora**: Spektr RMM Tecnologia / Controlador Contratante (MSP)  
-**VersÃ£o do Mapeamento**: 1.0 (Novembro/2026)  
+**Versão do Mapeamento**: 1.0 (Novembro/2026)  
 
 ---
 
@@ -18,8 +18,8 @@
 ---
 
 ## Ciclo de Vida do Dado Pessoal
-1. **Coleta / RecepÃ§Ã£o**: Entrada via interface do usuário, upload de documentos ou sincronização via API.
+1. **Coleta / Recepção**: Entrada via interface do usuário, upload de documentos ou sincronização via API.
 2. **Processamento / Uso**: Consultas, regras de negócio operacionais, validação cadastral e geração de relatórios de gestão.
 3. **Armazenamento**: Bancos de dados relacionais e sistemas de arquivos locais/nuvem.
 4. **Compartilhamento**: Restrito a operadores essenciais para o cumprimento do contrato ou exigência regulatória.
-5. **EliminaÃ§Ã£o / Descarte**: Conforme prazos estabelecidos na matriz de retenção legal (`.lgpd/retention.md`).
+5. **Eliminação / Descarte**: Conforme prazos estabelecidos na matriz de retenção legal (`.lgpd/retention.md`).

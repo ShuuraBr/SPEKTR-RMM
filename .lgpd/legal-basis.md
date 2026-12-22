@@ -1,4 +1,4 @@
-# AvaliaÃ§Ã£o de Bases Legais (LGPD Arts. 7Âº e 11)
+# Avaliação de Bases Legais (LGPD Arts. 7º e 11)
 
 **Projeto**: `SPEKTR-RMM`  
 **Conformidade Normativa**: Lei nº 13.709/2018 + Normas da ANPD  
@@ -7,7 +7,7 @@
 
 ## Enquadramento das Atividades de Tratamento
 
-| Tabela / Fluxo | Finalidade EspecÃ­fica | Base Legal de Enquadramento | PrincÃ­pio da Necessidade |
+| Tabela / Fluxo | Finalidade Específica | Base Legal de Enquadramento | Princípio da Necessidade |
 |---|---|---|---|
 | `endpoints` | Finalidades do sistema `SPEKTR-RMM` | **Art. 7º, IX (Legítimo Interesse para Segurança da Informação e Art. 46 LGPD)** | Sim (Minimização observada) |
 | `heartbeats_telemetria` | Finalidades do sistema `SPEKTR-RMM` | **Art. 7º, IX (Segurança e Integridade da Infraestrutura de TI)** | Sim (Minimização observada) |
@@ -16,7 +16,7 @@
 
 ---
 
-## AvaliaÃ§Ã£o de LegÃ­timo Interesse (LIA â€” Legitimate Interest Assessment)
+## Avaliação de Legítimo Interesse (LIA — Legitimate Interest Assessment)
 Para as atividades fundamentadas no Art. 7º, IX (Legítimo Interesse da Spektr RMM Tecnologia / Controlador Contratante (MSP)):
 1. **Teste da Legitimidade**: A finalidade visa à segurança patrimonial, prevenção a fraudes cibernéticas e eficiência logística operacional.
 2. **Teste da Necessidade**: O dado coletado é indispensável para viabilizar a operação e a proteção dos ativos e colaboradores.

@@ -1,8 +1,8 @@
-# DiagnÃ³stico TÃ©cnico e Discovery de Privacidade (LGPD)
+# Diagnóstico Técnico e Discovery de Privacidade (LGPD)
 
 **Projeto**: `SPEKTR-RMM`  
-**ResponsÃ¡vel TÃ©cnico**: Renata Lima (AppSec) & Gabriel Santos (Software Architect)  
-**CoordenaÃ§Ã£o**: Henrique Silva (Chief Coordinator)  
+**Responsável Técnico**: Renata Lima (AppSec) & Gabriel Santos (Software Architect)  
+**Coordenação**: Henrique Silva (Chief Coordinator)  
 **Data**: 17 de Novembro de 2026  
 
 ---
@@ -17,16 +17,16 @@ O exame reverso do código-fonte e das estruturas de dados identificou os seguin
 
 ---
 
-## 2. SuperfÃ­cie de Ataque e Fluxos de Dados
-* **AutenticaÃ§Ã£o e SessÃµes**: Fluxos de login, tokens de autenticação, senhas e chaves de sessão corporativas.
-* **SeguranÃ§a em Repouso**: Dados persistidos no MySQL/PostgreSQL/SQLite gerenciado.
-* **SeguranÃ§a em TrÃ¢nsito**: Toda comunicação web opera sob HTTPS/TLS 1.3 nos domínios da Spektr RMM na Hostinger.
-* **IntegraÃ§Ãµes com Terceiros**:
+## 2. Superfície de Ataque e Fluxos de Dados
+* **Autenticação e Sessões**: Fluxos de login, tokens de autenticação, senhas e chaves de sessão corporativas.
+* **Segurança em Repouso**: Dados persistidos no MySQL/PostgreSQL/SQLite gerenciado.
+* **Segurança em Trânsito**: Toda comunicação web opera sob HTTPS/TLS 1.3 nos domínios da Spektr RMM na Hostinger.
+* **Integrações com Terceiros**:
   - Servidores gerenciados de hospedagem na Hostinger;
   - APIs de serviços externos vinculadas às operações do sistema.
 
 ---
 
-## 3. PrÃ¡ticas Recomendadas Observadas
+## 3. Práticas Recomendadas Observadas
 * Uso de variáveis de ambiente gerenciadas no servidor, sem exposição de credenciais em repositórios públicos.
 * Controle de sessões e perfis de usuário segregados por função na organização.

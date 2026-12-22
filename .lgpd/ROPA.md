@@ -1,15 +1,15 @@
-# Registro de OperaÃ§Ãµes de Tratamento de Dados Pessoais (ROPA - Art. 37)
+# Registro de Operações de Tratamento de Dados Pessoais (ROPA - Art. 37)
 
 **Empresa Controladora**: Spektr RMM Tecnologia / Controlador Contratante (MSP)  
 **Sistema**: `SPEKTR-RMM` (Spektr-RMM (Remote Monitoring & Management))  
-**Data da EmissÃ£o**: 17/11/2026  
-**RevisÃ£o**: Anual ou mediante alteração de arquitetura  
+**Data da Emissão**: 17/11/2026  
+**Revisão**: Anual ou mediante alteração de arquitetura  
 
 ---
 
-## Tabela Consolidada de OperaÃ§Ãµes (ROPA)
+## Tabela Consolidada de Operações (ROPA)
 
-| ID | OperaÃ§Ã£o de Tratamento | Titulares Afetados | Dados Pessoais Envolvidos | Base Legal (Art. 7º/11) | Prazo de RetenÃ§Ã£o | Medidas de SeguranÃ§a Aplicadas |
+| ID | Operação de Tratamento | Titulares Afetados | Dados Pessoais Envolvidos | Base Legal (Art. 7º/11) | Prazo de Retenção | Medidas de Segurança Aplicadas |
 |---|---|---|---|---|---|---|
 | ROPA-01 | Tratamento de dados em `endpoints` | Colaboradores / Clientes / Fornecedores | `hostname, ip_interno, ip_externo, mac_address, usuario_windows_logado, os_version` | Art. 7º, IX (Legítimo Interesse para Segurança da Informação e Art. 46 LGPD) | Prazos legais da matriz de retenção | Criptografia, controle de perfil e HTTPS |
 | ROPA-02 | Tratamento de dados em `heartbeats_telemetria` | Colaboradores / Clientes / Fornecedores | `endpoint_id, cpu_usage, ram_usage, uptime, processos_ativos, timestamp` | Art. 7º, IX (Segurança e Integridade da Infraestrutura de TI) | Prazos legais da matriz de retenção | Criptografia, controle de perfil e HTTPS |
@@ -18,6 +18,6 @@
 
 ---
 
-## Compartilhamento e TransferÃªncias
+## Compartilhamento e Transferências
 * **Operadores Subcontratados**: Servidores em nuvem Hostinger (ambiente seguro em datacenter com certificação ISO 27001/SOC 2).
-* **TransferÃªncias Internacionais**: Caso ocorram para infraestrutura externa de nuvem, são respaldadas pela Resolução CD/ANPD nº 32/2026 (Adequação UE/EEE) ou Cláusulas-Padrão Contratuais da Resolução CD/ANPD nº 19/2024.
+* **Transferências Internacionais**: Caso ocorram para infraestrutura externa de nuvem, são respaldadas pela Resolução CD/ANPD nº 32/2026 (Adequação UE/EEE) ou Cláusulas-Padrão Contratuais da Resolução CD/ANPD nº 19/2024.
