@@ -7,9 +7,13 @@ interface AuditRow {
   id: string | number;
   actor_type?: string;
   actor_id?: string;
+  user_id?: string;
+  actor_name?: string;
   actor_ip?: string;
+  ip?: string;
   action: string;
   resource_id?: string;
+  resource?: string;
   client_id?: string;
   details?: any;
   integrity_hash?: string;
@@ -19,6 +23,7 @@ interface AuditRow {
 export function AdminAuditTab({ clients }: { clients: any[] }) {
   const [logs, setLogs] = useState<AuditRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [clientFilter, setClientFilter] = useState('');
 
@@ -30,12 +35,25 @@ export function AdminAuditTab({ clients }: { clients: any[] }) {
 
   const loadLogs = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
-      const r = await authFetch('/api/audit?limit=150');
+      const r = await authFetch('/api/audit?limit=200');
       if (r.ok) {
         const d = await r.json();
-        setLogs(Array.isArray(d) ? d : Array.isArray(d?.logs) ? d.logs : []);
+        const list = Array.isArray(d)
+          ? d
+          : Array.isArray(d?.events)
+          ? d.events
+          : Array.isArray(d?.logs)
+          ? d.logs
+          : [];
+        setLogs(list);
+      } else {
+        const d = await r.json().catch(() => ({}));
+        setError(d?.error || `Falha ao carregar auditoria (HTTP ${r.status}).`);
       }
+    } catch (e: any) {
+      setError(e?.message || 'Erro de comunicação ao buscar logs de auditoria.');
     } finally {
       setLoading(false);
     }
@@ -46,9 +64,16 @@ export function AdminAuditTab({ clients }: { clients: any[] }) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return logs.filter((l) => {
-      if (clientFilter && l.client_id !== clientFilter) return false;
+      if (clientFilter === 'system') {
+        if (l.client_id && l.client_id !== 'system' && l.client_id !== 'default') return false;
+      } else if (clientFilter && l.client_id !== clientFilter) {
+        return false;
+      }
       if (!q) return true;
-      const hay = `${l.action} ${l.actor_id ?? ''} ${l.actor_ip ?? ''} ${l.resource_id ?? ''} ${JSON.stringify(l.details ?? '')}`.toLowerCase();
+      const actor = l.actor_name || l.actor_id || l.user_id || '';
+      const ip = l.actor_ip || l.ip || '';
+      const res = l.resource_id || l.resource || '';
+      const hay = `${l.action} ${actor} ${ip} ${res} ${JSON.stringify(l.details ?? '')}`.toLowerCase();
       return hay.includes(q);
     });
   }, [logs, search, clientFilter]);
@@ -99,6 +124,12 @@ export function AdminAuditTab({ clients }: { clients: any[] }) {
         </div>
       </div>
 
+      {error && (
+        <div className="bg-red-500/10 border border-red-500/30 text-red-300 text-xs rounded-xl px-4 py-2.5">
+          {error}
+        </div>
+      )}
+
       <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
@@ -115,25 +146,29 @@ export function AdminAuditTab({ clients }: { clients: any[] }) {
             <tbody className="divide-y divide-gray-800/60">
               {filtered.map((l) => {
                 const det = typeof l.details === 'string' ? l.details : JSON.stringify(l.details ?? {});
+                const actorLabel = l.actor_name || l.actor_id || l.user_id || 'system';
+                const ipLabel = l.actor_ip || l.ip || '—';
+                const resLabel = l.resource_id || l.resource || '—';
+                const orgLabel = !l.client_id || l.client_id === 'system' || l.client_id === 'default'
+                  ? 'Plataforma / Global'
+                  : (clientNameById.get(l.client_id) || l.client_id);
                 return (
                   <tr key={String(l.id)} className="hover:bg-gray-800/30">
                     <td className="px-4 py-2.5 text-gray-400 whitespace-nowrap font-mono">
                       {l.created_at ? new Date(l.created_at).toLocaleString('pt-BR') : '—'}
                     </td>
-                    <td className="px-4 py-2.5 text-gray-300">
-                      {l.client_id ? (clientNameById.get(l.client_id) || l.client_id) : 'Sistema'}
-                    </td>
+                    <td className="px-4 py-2.5 text-gray-300">{orgLabel}</td>
                     <td className="px-4 py-2.5">
                       <span className="px-2 py-0.5 rounded bg-[#0E2E9B]/30 border border-blue-500/30 text-blue-200 font-mono text-[11px]">
                         {l.action}
                       </span>
                     </td>
                     <td className="px-4 py-2.5 text-gray-400">
-                      <p className="text-gray-200 truncate max-w-[180px]">{l.actor_id || 'system'}</p>
-                      <p className="text-[10px] font-mono text-gray-500">{l.actor_ip || '—'}</p>
+                      <p className="text-gray-200 truncate max-w-[180px]">{actorLabel}</p>
+                      <p className="text-[10px] font-mono text-gray-500">{ipLabel}</p>
                     </td>
                     <td className="px-4 py-2.5 text-gray-400 max-w-xs truncate" title={det}>
-                      {det !== '{}' ? det : (l.resource_id || '—')}
+                      {det !== '{}' && det !== 'null' ? det : resLabel}
                     </td>
                     <td className="px-4 py-2.5 text-right font-mono text-[10px] text-emerald-400">
                       {l.integrity_hash ? (

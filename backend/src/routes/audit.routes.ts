@@ -110,7 +110,7 @@ export const auditRoutes: FastifyPluginAsync = async (app) => {
       whereClause = ' WHERE ' + conditions.join(' AND ');
     }
 
-    const query = `SELECT id, actor_id as user_id, action, resource_id as resource, details, actor_ip as ip, created_at FROM audit_log ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`;
+    const query = `SELECT id, actor_type, actor_id, actor_id as user_id, actor_name, client_id, action, resource_id, resource_id as resource, details, actor_ip, actor_ip as ip, integrity_hash, created_at FROM audit_log ${whereClause} ORDER BY id DESC LIMIT ? OFFSET ?`;
     const countQuery = `SELECT COUNT(*) as n FROM audit_log ${whereClause}`;
 
     const [rows]: any = await db.execute(query, [...params, limit, offset]);

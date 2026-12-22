@@ -19,6 +19,8 @@ test('Asaas helpers resolve environment URLs, verify webhook tokens in constant 
   assert.equal(mapAsaasEventToBillingAction('PAYMENT_CONFIRMED'), 'activate_and_mark_paid');
   assert.equal(mapAsaasEventToBillingAction('PAYMENT_RECEIVED'), 'activate_and_mark_paid');
   assert.equal(mapAsaasEventToBillingAction('PAYMENT_OVERDUE'), 'mark_overdue');
+  assert.equal(mapAsaasEventToBillingAction('PAYMENT_DELETED'), 'cancel_invoice');
+  assert.equal(mapAsaasEventToBillingAction('PAYMENT_REFUNDED'), 'void_invoice');
   assert.equal(mapAsaasEventToBillingAction('SUBSCRIPTION_DELETED'), 'cancel_subscription');
   assert.equal(mapAsaasEventToBillingAction('INVOICE_AUTHORIZED'), 'nfse_updated');
   assert.equal(mapAsaasEventToBillingAction('UNKNOWN_EVENT'), 'ignore');

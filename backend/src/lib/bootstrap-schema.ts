@@ -32,6 +32,9 @@ export async function ensureSchema(): Promise<void> {
   await db.execute('ALTER TABLE clients ADD COLUMN responsible_name VARCHAR(255) NULL').catch(() => {});
   await db.execute('ALTER TABLE clients ADD COLUMN responsible_phone VARCHAR(20) NULL').catch(() => {});
   await db.execute('ALTER TABLE clients ADD COLUMN notes TEXT NULL').catch(() => {});
+  await db.execute("ALTER TABLE clients MODIFY COLUMN plan VARCHAR(40) NOT NULL DEFAULT 'basico'").catch(() => {});
+  await db.execute('ALTER TABLE plans MODIFY COLUMN slug VARCHAR(40) NOT NULL').catch(() => {});
+  await db.execute('ALTER TABLE plans ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1').catch(() => {});
   await db.execute('ALTER TABLE machines ADD COLUMN agent_update_target VARCHAR(20) NULL').catch(() => {});
   await db.execute('ALTER TABLE machines MODIFY COLUMN agent_update_target VARCHAR(20) NULL').catch(() => {});
   await db.execute("UPDATE machines SET agent_update_target=NULL WHERE agent_update_target < '2.50.50' OR agent_update_target = agent_version").catch(() => {});
@@ -243,12 +246,11 @@ export async function ensureSchema(): Promise<void> {
   }
 
   await db.execute(`
-    INSERT INTO plans (id, slug, name, price_monthly, max_machines, features) VALUES
-      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]'),
-      ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]'),
-      ('plan_prem', 'premium', 'Premium', 4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]'),
-      ('plan_ent', 'enterprise', 'Enterprise', 0.00, 0, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]')
-    ON DUPLICATE KEY UPDATE name=VALUES(name), price_monthly=VALUES(price_monthly), max_machines=VALUES(max_machines), features=VALUES(features)
+    INSERT IGNORE INTO plans (id, slug, name, price_monthly, max_machines, features, is_active) VALUES
+      ('plan_basic', 'basic', 'Básico', 1200.00, 100, '["machines","inventory","telemetry","map"]', 1),
+      ('plan_inter', 'intermediate', 'Intermediário', 2400.00, 200, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","processes"]', 1),
+      ('plan_prem', 'premium', 'Premium', 4200.00, 300, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]', 1),
+      ('plan_ent', 'enterprise', 'Enterprise', 0.00, 0, '["machines","inventory","telemetry","map","terminal","deploy","scripts","patches","usb","rdp","ai","reports","audit","processes","resilience"]', 1)
   `).catch(() => {});
   await db.execute("DELETE FROM plans WHERE id='plan_starter' OR slug='starter'").catch(() => {});
 

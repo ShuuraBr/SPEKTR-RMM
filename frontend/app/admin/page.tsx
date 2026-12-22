@@ -7,7 +7,7 @@ import {
   ChevronRight, TrendingUp, Monitor, AlertTriangle,
   Building2, ArrowLeft, Check, X,
   FileBarChart2, ScrollText, Settings,
-  Rocket, Activity, Pencil, Users, LifeBuoy,
+  Rocket, Activity, Pencil, Users, LifeBuoy, Trash2, Power, Globe,
 } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { apiFetch, getApiBase } from '@/lib/auth';
@@ -40,6 +40,8 @@ export default function AdminPage() {
   const [clients, setClients] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
   const [editingPlan, setEditingPlan] = useState<any>(null);
+  const [creatingPlan, setCreatingPlan] = useState(false);
+  const [planFeedback, setPlanFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [search, setSearch] = useState('');
   const [filterPlan, setFilterPlan] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -109,6 +111,36 @@ export default function AdminPage() {
     localStorage.clear();
     document.cookie = 'spektr_token=; path=/; max-age=0';
     router.push('/login');
+  };
+
+  const togglePlanStatus = async (p: any) => {
+    const nextActive = Number(p.is_active ?? 1) !== 1;
+    setPlanFeedback(null);
+    try {
+      await apiFetch(`/api/admin/plans/${p.id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ is_active: nextActive }),
+      });
+      setPlanFeedback({
+        type: 'ok',
+        text: `Plano "${p.name}" ${nextActive ? 'ativado' : 'inativado'} com sucesso.`,
+      });
+      await loadAll();
+    } catch (e: any) {
+      setPlanFeedback({ type: 'err', text: e?.message || 'Erro ao alterar status do plano.' });
+    }
+  };
+
+  const deletePlan = async (p: any) => {
+    if (!confirm(`Remover definitivamente o plano "${p.name}"? Só é permitido se não houver clientes vinculados.`)) return;
+    setPlanFeedback(null);
+    try {
+      await apiFetch(`/api/admin/plans/${p.id}`, { method: 'DELETE' });
+      setPlanFeedback({ type: 'ok', text: `Plano "${p.name}" removido.` });
+      await loadAll();
+    } catch (e: any) {
+      setPlanFeedback({ type: 'err', text: e?.message || 'Não foi possível remover o plano.' });
+    }
   };
 
   // Guard: garante que plans é sempre array de objetos válidos e ordenado (Básico → Enterprise)
@@ -561,22 +593,53 @@ const filtered = clients.filter((c: any) => {
           {/* ── PLANS ── */}
           {!loading && tab === 'plans' && (
             <div className="p-6 space-y-4">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="text-xl font-bold text-white">Planos &amp; Precificação</h1>
-                  <p className="text-xs text-gray-500 mt-0.5">Clique em Editar para alterar preço mensal, limite de endpoints ou módulos.</p>
+                  <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-1.5">
+                    <Globe size={12} className="text-[#00965E]" />
+                    Planos ativos sincronizam com o site institucional via <code className="text-gray-400">/api/public/plans</code>. Crie, edite, inative ou remova livremente.
+                  </p>
                 </div>
+                <button
+                  onClick={() => { setPlanFeedback(null); setCreatingPlan(true); }}
+                  className="px-3.5 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5"
+                >
+                  <Plus size={14} /> Novo Plano
+                </button>
               </div>
+              {planFeedback && (
+                <div className={`text-xs rounded-xl px-4 py-2.5 border ${
+                  planFeedback.type === 'ok'
+                    ? 'bg-[#00965E]/15 border-[#00965E]/40 text-emerald-300'
+                    : 'bg-red-500/10 border-red-500/30 text-red-300'
+                }`}>
+                  {planFeedback.text}
+                </div>
+              )}
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                 {safePlans.map((p: any) => {
                   const raw = typeof p.features === 'string' ? JSON.parse(p.features || '[]') : (p.features ?? []);
                   const enabled: string[] = Array.isArray(raw) ? raw : Object.keys(raw).filter(k => raw[k]);
+                  const isPlanActive = Number(p.is_active ?? 1) === 1;
                   return (
-                    <div key={p.id} className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4 flex flex-col justify-between">
+                    <div
+                      key={p.id}
+                      className={`bg-gray-900 border rounded-xl p-5 space-y-4 flex flex-col justify-between transition-opacity ${
+                        isPlanActive ? 'border-gray-800' : 'border-gray-800/60 opacity-60'
+                      }`}
+                    >
                       <div className="space-y-4">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-white font-semibold">{p.name}</h3>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <h3 className="text-white font-semibold truncate">{p.name}</h3>
+                            {!isPlanActive && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-gray-800 text-gray-400 border border-gray-700">
+                                Inativo
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1 flex-shrink-0">
                             <Badge plan={p.slug}/>
                             <button
                               onClick={() => setEditingPlan(p)}
@@ -584,6 +647,24 @@ const filtered = clients.filter((c: any) => {
                               title="Editar plano"
                             >
                               <Pencil size={13} />
+                            </button>
+                            <button
+                              onClick={() => togglePlanStatus(p)}
+                              className={`p-1.5 rounded-lg transition-colors ${
+                                isPlanActive
+                                  ? 'text-emerald-400 hover:text-amber-400 hover:bg-white/5'
+                                  : 'text-gray-500 hover:text-emerald-400 hover:bg-white/5'
+                              }`}
+                              title={isPlanActive ? 'Inativar plano' : 'Reativar plano'}
+                            >
+                              <Power size={13} />
+                            </button>
+                            <button
+                              onClick={() => deletePlan(p)}
+                              className="p-1.5 rounded-lg text-gray-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                              title="Remover plano"
+                            >
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </div>
@@ -677,10 +758,10 @@ const filtered = clients.filter((c: any) => {
       </div>
 
       {showNew && <NewClientModal plans={safePlans} onClose={() => setShowNew(false)} onCreated={loadAll}/>}
-      {editingPlan && (
+      {(editingPlan || creatingPlan) && (
         <PlanEditModal
-          plan={editingPlan}
-          onClose={() => setEditingPlan(null)}
+          plan={creatingPlan ? null : editingPlan}
+          onClose={() => { setEditingPlan(null); setCreatingPlan(false); }}
           onSaved={loadAll}
         />
       )}

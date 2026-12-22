@@ -1637,10 +1637,10 @@ html.light .faq-a { color: #334155 !important; }
       </p>
     </div>
 
-    <div class="plans-grid">
+    <div class="plans-grid" id="plans-grid">
 
       <!-- Básico -->
-      <div class="plan-card">
+      <div class="plan-card" data-plan-slug="basic">
         <div class="plan-header">
           <div class="plan-name" data-i18n="planBasicName">Básico</div>
           <div class="plan-tagline" data-i18n="planBasicTagline">Visibilidade completa para parques de até 100 máquinas.</div>
@@ -1671,7 +1671,7 @@ html.light .faq-a { color: #334155 !important; }
       </div>
 
       <!-- Intermediário (featured) -->
-      <div class="plan-card featured">
+      <div class="plan-card featured" data-plan-slug="intermediate">
         <div class="plan-badge" data-i18n="badgeFeatured">⭐ MAIS ESCOLHIDO</div>
         <div class="plan-header">
           <div class="plan-name" data-i18n="planInterName">Intermediário</div>
@@ -1701,7 +1701,7 @@ html.light .faq-a { color: #334155 !important; }
       </div>
 
       <!-- Premium -->
-      <div class="plan-card">
+      <div class="plan-card" data-plan-slug="premium">
         <div class="plan-header">
           <div class="plan-name" data-i18n="planPremName">Premium</div>
           <div class="plan-tagline" data-i18n="planPremTagline">Inteligência preditiva. Falhas antecipadas.</div>
@@ -1728,7 +1728,7 @@ html.light .faq-a { color: #334155 !important; }
       </div>
 
       <!-- Empresarial -->
-      <div class="plan-card">
+      <div class="plan-card" data-plan-slug="enterprise">
         <div class="plan-header">
           <div class="plan-name" data-i18n="planEmpName">Empresarial</div>
           <div class="plan-tagline" data-i18n="planEmpTagline">Grandes operações. Totalmente customizado.</div>
@@ -2749,7 +2749,137 @@ function renderPricing() {
   if (sE && planData.enterprise) sE.innerText = planData.enterprise.setup;
 
   if (hintEl) hintEl.innerHTML = planData.hint;
+
+  document.querySelectorAll('.plan-card[data-plan-custom="1"]').forEach((card) => {
+    const monthly = Number(card.getAttribute('data-monthly-brl') || 0);
+    const amtEl = card.querySelector('.amount');
+    const perEl = card.querySelector('.period');
+    const supEl = card.querySelector('.plan-setup');
+    if (amtEl) {
+      amtEl.textContent = monthly > 0
+        ? fmtBrlInt(currentBillingCycle === 'annual' ? Math.round(monthly * 0.9) : monthly)
+        : 'Sob consulta';
+    }
+    if (perEl) {
+      perEl.textContent = monthly > 0 ? (currentBillingCycle === 'annual' ? '/mês no anual' : '/mês') : '';
+    }
+    if (supEl) {
+      supEl.textContent = currentBillingCycle === 'annual' ? '⚡ Setup ZERO (Isenção Total)' : 'Setup sob consulta';
+      supEl.classList.toggle('zero', currentBillingCycle === 'annual');
+    }
+  });
 }
+
+// ── SINCRONIZAÇÃO DINÂMICA COM PAINEL SUPERADMIN (/api/public/plans) ──
+const PLAN_FEAT_PT = {
+  machines: 'Monitoramento de máquinas',
+  inventory: 'Inventário completo de hardware e software',
+  telemetry: 'Telemetria em tempo real (CPU, RAM e disco)',
+  map: 'Mapa interativo de ativos georreferenciados',
+  terminal: 'Terminal remoto silencioso em background',
+  deploy: 'Deploy silencioso de softwares',
+  scripts: 'Motor de scripts remotos (PowerShell/Bash)',
+  patches: 'Patch Management automatizado',
+  usb: 'Controle e rastreamento de USB',
+  processes: 'Gestão remota de processos e serviços',
+  rdp: 'Acesso remoto integrado (RDP / Tela)',
+  ai: 'IA preditiva de falhas de hardware',
+  reports: 'Relatórios executivos PDF/CSV',
+  audit: 'Trilha de auditoria imutável LGPD (SHA-256)',
+  resilience: 'Monitoramento de resiliência e SLA',
+};
+
+function fmtBrlInt(n) {
+  return 'R$' + Math.round(Number(n || 0)).toLocaleString('pt-BR');
+}
+
+async function syncPlansFromApi() {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    const resp = await fetch('https://api-spektr.objetivaatacadista.com.br/api/public/plans', {
+      signal: ctrl.signal,
+      headers: { Accept: 'application/json' },
+    });
+    clearTimeout(timer);
+    if (!resp.ok) return;
+    const payload = await resp.json();
+    const list = Array.isArray(payload && payload.plans) ? payload.plans : [];
+    if (!list.length) return;
+
+    const bySlug = {};
+    list.forEach((p) => { bySlug[String(p.slug || '').toLowerCase()] = p; });
+
+    ['basic', 'intermediate', 'premium', 'enterprise'].forEach((slug) => {
+      const card = document.querySelector('.plan-card[data-plan-slug="' + slug + '"]');
+      const remote = bySlug[slug];
+      if (!remote) {
+        if (card) card.style.display = 'none';
+        return;
+      }
+      if (card) card.style.display = '';
+      const monthly = Number(remote.price_monthly || 0);
+      const annual = Math.round(monthly * 0.9);
+      if (monthly > 0) {
+        PRICING_DATA.BRL.monthly[slug].price = fmtBrlInt(monthly);
+        PRICING_DATA.BRL.annual[slug].price = fmtBrlInt(annual);
+      } else {
+        PRICING_DATA.BRL.monthly[slug].price = 'Sob consulta';
+        PRICING_DATA.BRL.annual[slug].price = 'Sob consulta';
+      }
+      if (card) {
+        const nameEl = card.querySelector('.plan-name');
+        const devEl = card.querySelector('.plan-devices');
+        if (nameEl && remote.name) nameEl.textContent = remote.name;
+        if (devEl) {
+          const maxM = Number(remote.max_machines || 0);
+          devEl.textContent = maxM > 0 ? '📦 Até ' + maxM.toLocaleString('pt-BR') + ' máquinas' : '📦 Ilimitado — MSPs e corporações';
+        }
+      }
+    });
+
+    const grid = document.getElementById('plans-grid');
+    if (grid) {
+      grid.querySelectorAll('.plan-card[data-plan-custom="1"]').forEach((el) => el.remove());
+      list.filter((p) => !['basic', 'intermediate', 'premium', 'enterprise'].includes(String(p.slug || '').toLowerCase()))
+        .forEach((p) => {
+          const monthly = Number(p.price_monthly || 0);
+          const displayPrice = monthly > 0
+            ? fmtBrlInt(currentBillingCycle === 'annual' ? Math.round(monthly * 0.9) : monthly)
+            : 'Sob consulta';
+          const period = monthly > 0 ? (currentBillingCycle === 'annual' ? '/mês no anual' : '/mês') : '';
+          const feats = Array.isArray(p.features) ? p.features : [];
+          const featHtml = feats.map((k) => {
+            const lbl = PLAN_FEAT_PT[k] || k;
+            return '<div class="plan-feat"><span class="ok">✓</span><span>' + lbl + '</span></div>';
+          }).join('');
+          const card = document.createElement('div');
+          card.className = 'plan-card';
+          card.setAttribute('data-plan-slug', String(p.slug));
+          card.setAttribute('data-plan-custom', '1');
+          card.setAttribute('data-monthly-brl', String(monthly));
+          const safeName = String(p.name || p.slug).replace(/</g, '&lt;').replace(/>/g, '&gt;');
+          const maxM = Number(p.max_machines || 0);
+          card.innerHTML =
+            '<div class="plan-header">' +
+              '<div class="plan-name">' + safeName + '</div>' +
+              '<div class="plan-tagline">Plano corporativo personalizado Spektr RMM.</div>' +
+              '<div class="plan-price"><span class="amount">' + displayPrice + '</span><span class="period">' + period + '</span></div>' +
+              '<div class="plan-setup ' + (currentBillingCycle === 'annual' ? 'zero' : '') + '">' + (currentBillingCycle === 'annual' ? '⚡ Setup ZERO (Isenção Total)' : 'Setup sob consulta') + '</div>' +
+              '<div class="plan-devices">' + (maxM > 0 ? '📦 Até ' + maxM.toLocaleString('pt-BR') + ' máquinas' : '📦 Ilimitado') + '</div>' +
+            '</div>' +
+            '<div class="plan-features"><h4>Incluído</h4>' + featHtml + '</div>' +
+            '<a href="mailto:contato@objetivaatacadista.com.br?subject=Interesse Plano ' + encodeURIComponent(p.name || p.slug) + '" class="plan-cta secondary">Solicitar proposta</a>';
+          grid.appendChild(card);
+        });
+    }
+
+    renderPricing();
+  } catch (_) {
+    // Fallback silencioso para preços estáticos embarcados
+  }
+}
+syncPlansFromApi();
 
 function setBillingCycle(cycle) {
   currentBillingCycle = cycle;

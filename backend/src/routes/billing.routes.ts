@@ -789,6 +789,11 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
         message: `Cobrança ${asaasPayId || asaasSubId} no valor de R$ ${val.toFixed(2)} encontra-se vencida.`,
         metadata: { asaas_payment_id: asaasPayId, event, invoice_url: invoiceUrl },
       });
+    } else if (action === 'cancel_invoice' && asaasPayId) {
+      await db.execute(
+        `UPDATE billing_invoices SET status='cancelled', updated_at=NOW() WHERE asaas_payment_id=?`,
+        [asaasPayId]
+      );
     } else if (action === 'void_invoice' && asaasPayId) {
       await db.execute(
         `UPDATE billing_invoices SET status='refunded', updated_at=NOW() WHERE asaas_payment_id=?`,

@@ -23,20 +23,24 @@ export const PLAN_FEATURE_LABELS: Record<string, string> = {
 };
 
 interface PlanEditModalProps {
-  plan: any;
+  plan: any | null;
   onClose: () => void;
   onSaved: () => void;
 }
 
 export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
+  const isNew = !plan?.id;
   const initialFeatures: string[] = (() => {
+    if (!plan) return ['machines', 'inventory', 'telemetry', 'map'];
     const raw = typeof plan.features === 'string' ? JSON.parse(plan.features || '[]') : (plan.features ?? []);
     return Array.isArray(raw) ? raw : Object.keys(raw).filter((k) => raw[k]);
   })();
 
-  const [name, setName] = useState(String(plan.name ?? ''));
-  const [priceMonthly, setPriceMonthly] = useState(Number(plan.price_monthly ?? 0));
-  const [maxMachines, setMaxMachines] = useState(Number(plan.max_machines ?? 0));
+  const [name, setName] = useState(String(plan?.name ?? ''));
+  const [slug, setSlug] = useState(String(plan?.slug ?? ''));
+  const [priceMonthly, setPriceMonthly] = useState(Number(plan?.price_monthly ?? 0));
+  const [maxMachines, setMaxMachines] = useState(Number(plan?.max_machines ?? 100));
+  const [isActive, setIsActive] = useState(plan ? Number(plan.is_active ?? 1) === 1 : true);
   const [features, setFeatures] = useState<string[]>(initialFeatures);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -53,19 +57,41 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
     setSaving(true);
     setErr('');
     try {
-      await apiFetch(`/api/admin/plans/${plan.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          name: name.trim(),
-          price_monthly: priceMonthly,
-          max_machines: maxMachines,
-          features,
-        }),
-      });
+      if (isNew) {
+        const cleanSlug = slug
+          .trim()
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9_-]+/g, '_')
+          .replace(/^_+|_+$/g, '');
+        await apiFetch('/api/admin/plans', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: name.trim(),
+            slug: cleanSlug || undefined,
+            price_monthly: priceMonthly,
+            max_machines: maxMachines,
+            features,
+            is_active: isActive,
+          }),
+        });
+      } else {
+        await apiFetch(`/api/admin/plans/${plan.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            name: name.trim(),
+            price_monthly: priceMonthly,
+            max_machines: maxMachines,
+            features,
+            is_active: isActive,
+          }),
+        });
+      }
       onSaved();
       onClose();
     } catch (e: any) {
-      setErr(e?.message || 'Erro ao atualizar plano');
+      setErr(e?.message || 'Erro ao salvar plano');
     } finally {
       setSaving(false);
     }
@@ -82,8 +108,12 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
               <Package size={15} className="text-amber-400" />
             </div>
             <div>
-              <h3 className="text-white font-semibold text-sm">Editar Plano — {plan.name}</h3>
-              <p className="text-[11px] text-gray-500 font-mono">slug: {plan.slug}</p>
+              <h3 className="text-white font-semibold text-sm">
+                {isNew ? 'Criar Novo Plano' : `Editar Plano — ${plan.name}`}
+              </h3>
+              <p className="text-[11px] text-gray-500 font-mono">
+                {isNew ? 'Sincronizado automaticamente com /api/public/plans' : `slug: ${plan.slug}`}
+              </p>
             </div>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-white"><X size={16} /></button>
@@ -94,8 +124,8 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <p className="text-xs text-gray-500 mb-1">Nome Exibido</p>
-              <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
+              <p className="text-xs text-gray-500 mb-1">Nome Exibido *</p>
+              <input className={inputCls} value={name} placeholder="Ex: Profissional" onChange={(e) => setName(e.target.value)} />
             </div>
             <div>
               <p className="text-xs text-gray-500 mb-1">Valor Mensal (R$)</p>
@@ -121,6 +151,29 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
               />
               <p className="text-[10px] text-gray-600 mt-0.5">0 = sob consulta / ilimitado</p>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+            {isNew && (
+              <div>
+                <p className="text-xs text-gray-500 mb-1">Slug identificador (opcional)</p>
+                <input
+                  className={`${inputCls} font-mono text-xs`}
+                  value={slug}
+                  placeholder="gerado automaticamente pelo nome"
+                  onChange={(e) => setSlug(e.target.value)}
+                />
+              </div>
+            )}
+            <label className="flex items-center gap-2 text-xs text-gray-300 cursor-pointer pt-2">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+                className="accent-[#00965E]"
+              />
+              <span>Plano ativo e visível no site institucional</span>
+            </label>
           </div>
 
           <div>
@@ -160,7 +213,7 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
             disabled={saving}
             className="px-4 py-2 text-xs bg-[#EF9F27] hover:bg-[#F9CA72] text-[#050810] font-bold rounded-lg disabled:opacity-50"
           >
-            {saving ? 'Salvando…' : 'Salvar Plano'}
+            {saving ? 'Salvando…' : isNew ? 'Criar Plano' : 'Salvar Plano'}
           </button>
         </div>
       </div>

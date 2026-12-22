@@ -18,6 +18,7 @@ import {
   ClientUpsertSchema,
   ClientUserCreateSchema,
   ClientKeySchema,
+  PlanCreateSchema,
   PlanUpdateSchema,
   PaymentCreateSchema,
   PaymentUpdateSchema,
@@ -43,6 +44,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const [[res]] = await db.execute(`
         SELECT COUNT(*) as total, SUM(is_active=1) as active, SUM(is_active=0) as inactive
         FROM clients
+        WHERE id != 'default' AND deleted_at IS NULL
       `) as any;
       if (res) clients = res;
     } catch (_) {}
@@ -51,7 +53,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const [[res]] = await db.execute(`
         SELECT COUNT(*) as total, SUM(status='online') as online
-        FROM machines WHERE deleted_at IS NULL
+        FROM machines WHERE deleted_at IS NULL AND status != 'archived'
       `) as any;
       if (res) machines = res;
     } catch {
@@ -68,7 +70,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const [[res]] = await db.execute(`
         SELECT COALESCE(SUM(monthly_value), 0) as mrr
-        FROM clients WHERE is_active=1
+        FROM clients WHERE is_active=1 AND id != 'default' AND deleted_at IS NULL
       `) as any;
       if (res) revenue = res;
     } catch (_) {}
@@ -77,7 +79,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const [[res]] = await db.execute(`
         SELECT COUNT(DISTINCT client_id) as count
-        FROM client_payments WHERE status='overdue'
+        FROM client_payments WHERE status='overdue' AND client_id != 'default'
       `) as any;
       if (res) overdue = res;
     } catch (_) {}
@@ -86,14 +88,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     try {
       const [res] = await db.execute(`
         SELECT id, name, contact_email as email, is_active, plan, monthly_value, created_at
-        FROM clients ORDER BY created_at DESC LIMIT 6
+        FROM clients WHERE id != 'default' AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 6
       `) as any;
       if (res) recent = res;
     } catch {
       try {
         const [res] = await db.execute(`
           SELECT id, name, contact_email as email, is_active, plan, created_at
-          FROM clients ORDER BY created_at DESC LIMIT 6
+          FROM clients WHERE id != 'default' ORDER BY created_at DESC LIMIT 6
         `) as any;
         if (res) recent = res;
       } catch (_) {}
@@ -117,6 +119,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online' AND m.deleted_at IS NULL) AS machines_online,
           (SELECT COUNT(*) FROM client_payments cp WHERE cp.client_id=c.id AND cp.status='overdue')      AS payments_overdue
         FROM clients c
+        WHERE c.id != 'default' AND c.deleted_at IS NULL
         ORDER BY c.is_active DESC, c.name ASC
       `) as any;
       return rows;
@@ -130,6 +133,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
             (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online') AS machines_online,
             0 AS payments_overdue
           FROM clients c
+          WHERE c.id != 'default'
           ORDER BY c.is_active DESC, c.name ASC
         `) as any;
         return rows;
@@ -337,13 +341,44 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // ══════════════════════════════════════════════════════════════
-  // SUPER ADMIN — Planos
+  // PÚBLICO — Catálogo de Planos Ativos (Site Institucional)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/public/plans', {
+    config: { rateLimit: { max: 120, timeWindow: '1 minute' } },
+  }, async () => {
+    const [rows] = await db.execute(
+      `SELECT id, slug, name, price_monthly, max_machines, features, is_active
+       FROM plans
+       WHERE COALESCE(is_active, 1) = 1
+       ORDER BY CASE slug WHEN 'basic' THEN 1 WHEN 'intermediate' THEN 2 WHEN 'premium' THEN 3 WHEN 'enterprise' THEN 4 ELSE 5 END, price_monthly ASC`
+    ).catch(() => [[]]) as any;
+
+    return {
+      plans: (Array.isArray(rows) ? rows : []).map((p: any) => {
+        let features: any = [];
+        try { features = typeof p.features === 'string' ? JSON.parse(p.features || '[]') : (p.features ?? []); } catch (_) {}
+        return {
+          id: p.id,
+          slug: p.slug,
+          name: p.name,
+          price_monthly: Number(p.price_monthly ?? 0),
+          max_machines: Number(p.max_machines ?? 0),
+          features,
+        };
+      }),
+    };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Planos (Listar, Criar, Editar, Ativar/Inativar, Remover)
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/plans', { preHandler: requireSuperAdmin }, async () => {
     const [rows] = await db.execute(
-      `SELECT id, slug, name, price_monthly, max_machines, features, created_at, updated_at
+      `SELECT id, slug, name, price_monthly, max_machines, features, COALESCE(is_active, 1) AS is_active, created_at, updated_at
        FROM plans
-       ORDER BY CASE slug WHEN 'basic' THEN 1 WHEN 'intermediate' THEN 2 WHEN 'premium' THEN 3 WHEN 'enterprise' THEN 4 ELSE 5 END, price_monthly ASC`
+       ORDER BY COALESCE(is_active, 1) DESC,
+                CASE slug WHEN 'basic' THEN 1 WHEN 'intermediate' THEN 2 WHEN 'premium' THEN 3 WHEN 'enterprise' THEN 4 ELSE 5 END,
+                price_monthly ASC`
     ) as any;
     if (!Array.isArray(rows) || rows.length === 0) return [];
     const result = await Promise.all((rows as any[]).map(async (p: any) => {
@@ -352,25 +387,130 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       let activeCount = 0, totalCount = 0;
       try {
         const [ar] = await db.execute(
-          `SELECT COUNT(*) as c FROM clients WHERE plan=? AND is_active=1`, [ptSlug]) as any;
+          `SELECT COUNT(*) as c FROM clients WHERE (plan=? OR plan=?) AND is_active=1 AND id != 'default' AND deleted_at IS NULL`,
+          [ptSlug, p.slug]
+        ) as any;
         const [tr] = await db.execute(
-          `SELECT COUNT(*) as c FROM clients WHERE plan=?`, [ptSlug]) as any;
+          `SELECT COUNT(*) as c FROM clients WHERE (plan=? OR plan=?) AND id != 'default' AND deleted_at IS NULL`,
+          [ptSlug, p.slug]
+        ) as any;
         activeCount = Number((ar as any[])[0]?.c ?? 0);
         totalCount = Number((tr as any[])[0]?.c ?? 0);
       } catch (_) {}
-      let features: any = {};
-      try { features = typeof p.features === 'string' ? JSON.parse(p.features || '{}') : (p.features ?? {}); } catch (_) {}
-      return { ...p, features, active_clients: activeCount, total_clients: totalCount };
+      let features: any = [];
+      try { features = typeof p.features === 'string' ? JSON.parse(p.features || '[]') : (p.features ?? []); } catch (_) {}
+      return { ...p, is_active: Number(p.is_active ?? 1), features, active_clients: activeCount, total_clients: totalCount };
     }));
     return result.filter(Boolean);
+  });
+
+  app.post('/api/admin/plans', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const v = validate(PlanCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const { name, max_machines, price_monthly, features, is_active } = v.data;
+    const rawSlug = v.data.slug || name
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 36);
+    const slug = rawSlug || `plano_${Date.now().toString(36)}`;
+    const id = `plan_${slug.slice(0, 20)}_${randomBytes(3).toString('hex')}`;
+    try {
+      await db.execute(
+        `INSERT INTO plans (id, slug, name, price_monthly, max_machines, features, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [id, slug, name, Number(price_monthly) || 0, Number(max_machines) || 0, JSON.stringify(features ?? []), is_active ? 1 : 0]
+      );
+    } catch (err: any) {
+      if (err?.code === 'ER_DUP_ENTRY') {
+        return reply.status(409).send({ error: `Já existe um plano com o identificador "${slug}".` });
+      }
+      throw err;
+    }
+    await insertAudit({
+      userId: req.user.id,
+      clientId: 'system',
+      action: 'admin_plan_created',
+      resource: id,
+      details: { slug, name, price_monthly, max_machines },
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return reply.status(201).send({ ok: true, id, slug });
   });
 
   app.patch('/api/admin/plans/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const v = validate(PlanUpdateSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
-    const { name, max_machines, price_monthly, features } = v.data;
-    await db.execute(`UPDATE plans SET name=?,max_machines=?,price_monthly=?,features=? WHERE id=?`,
-      [name, max_machines, price_monthly, features ? JSON.stringify(features) : null, req.params.id]);
+    const { name, max_machines, price_monthly, features, is_active } = v.data;
+    if (is_active !== undefined) {
+      await db.execute(
+        `UPDATE plans SET name=?, max_machines=?, price_monthly=?, features=?, is_active=?, updated_at=NOW() WHERE id=?`,
+        [name, max_machines, price_monthly, features ? JSON.stringify(features) : null, is_active ? 1 : 0, req.params.id]
+      );
+    } else {
+      await db.execute(
+        `UPDATE plans SET name=?, max_machines=?, price_monthly=?, features=?, updated_at=NOW() WHERE id=?`,
+        [name, max_machines, price_monthly, features ? JSON.stringify(features) : null, req.params.id]
+      );
+    }
+    await insertAudit({
+      userId: req.user.id,
+      clientId: 'system',
+      action: 'admin_plan_updated',
+      resource: req.params.id,
+      details: { name, price_monthly, max_machines, is_active },
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true };
+  });
+
+  app.patch('/api/admin/plans/:id/status', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const isActive = (req.body as any)?.is_active ? 1 : 0;
+    const [res] = await db.execute(
+      `UPDATE plans SET is_active=?, updated_at=NOW() WHERE id=?`,
+      [isActive, req.params.id]
+    ) as any;
+    if ((res?.affectedRows ?? 0) === 0) return reply.status(404).send({ error: 'Plano não encontrado.' });
+    await insertAudit({
+      userId: req.user.id,
+      clientId: 'system',
+      action: isActive ? 'admin_plan_activated' : 'admin_plan_deactivated',
+      resource: req.params.id,
+      ip: getClientIp(req),
+    }).catch(() => {});
+    return { ok: true, is_active: Boolean(isActive) };
+  });
+
+  app.delete('/api/admin/plans/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const [planRows] = await db.execute(
+      `SELECT id, slug, name FROM plans WHERE id=? LIMIT 1`,
+      [req.params.id]
+    ) as any;
+    const plan = planRows?.[0];
+    if (!plan) return reply.status(404).send({ error: 'Plano não encontrado.' });
+
+    const ptSlug = PLAN_TO_PT[plan.slug] ?? plan.slug;
+    const [linked] = await db.execute(
+      `SELECT COUNT(*) AS c FROM clients WHERE (plan=? OR plan=?) AND id != 'default' AND deleted_at IS NULL`,
+      [ptSlug, plan.slug]
+    ) as any;
+    if (Number(linked?.[0]?.c ?? 0) > 0) {
+      return reply.status(409).send({
+        error: `Não é possível remover "${plan.name}": existem ${linked[0].c} cliente(s) vinculados. Inative o plano ou migre os clientes primeiro.`,
+      });
+    }
+
+    await db.execute(`DELETE FROM plans WHERE id=?`, [plan.id]);
+    await insertAudit({
+      userId: req.user.id,
+      clientId: 'system',
+      action: 'admin_plan_deleted',
+      resource: plan.id,
+      details: { slug: plan.slug, name: plan.name },
+      ip: getClientIp(req),
+    }).catch(() => {});
     return { ok: true };
   });
 
@@ -578,7 +718,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
                 COUNT(m.id) AS machines_count
          FROM clients c
          LEFT JOIN machines m ON m.client_id = c.id AND m.deleted_at IS NULL AND m.status != 'archived'
-         WHERE c.is_active = 1 AND c.deleted_at IS NULL AND c.max_devices > 0
+         WHERE c.is_active = 1 AND c.deleted_at IS NULL AND c.id != 'default' AND c.max_devices > 0
          GROUP BY c.id, c.name, c.plan, c.max_devices, c.monthly_value
          HAVING machines_count >= GREATEST(1, FLOOR(c.max_devices * 0.8))
          ORDER BY (machines_count / c.max_devices) DESC`
@@ -587,7 +727,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         `SELECT id, name, plan, monthly_value, contract_end,
                 DATEDIFF(contract_end, CURDATE()) AS days_to_end
          FROM clients
-         WHERE is_active = 1 AND deleted_at IS NULL
+         WHERE is_active = 1 AND deleted_at IS NULL AND id != 'default'
            AND contract_end IS NOT NULL
            AND contract_end <= DATE_ADD(CURDATE(), INTERVAL 45 DAY)
          ORDER BY contract_end ASC`
@@ -909,7 +1049,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       where.push("m.status != 'online'");
     }
     if (search) {
-      where.push('(m.hostname LIKE ? OR m.ip_local LIKE ? OR m.ip_public LIKE ? OR m.os_name LIKE ? OR c.name LIKE ?)');
+      where.push('(m.hostname LIKE ? OR m.ip_address LIKE ? OR m.public_ip LIKE ? OR m.os_name LIKE ? OR c.name LIKE ?)');
       const like = `%${search}%`;
       params.push(like, like, like, like, like);
     }
@@ -917,29 +1057,39 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const [machines] = await db.execute(
       `SELECT m.id, m.client_id, COALESCE(c.name, 'Sem organização') AS client_name,
               COALESCE(c.plan, 'basico') AS client_plan, COALESCE(c.is_active, 1) AS client_active,
-              m.hostname, m.os_name, m.os_version, m.ip_local, m.ip_public,
-              m.agent_version, m.status, m.last_seen, m.uptime_seconds, m.current_user
+              m.hostname, m.os_name, m.os_version,
+              m.ip_address AS ip_local, m.public_ip AS ip_public,
+              m.agent_version, m.status, m.last_seen,
+              COALESCE(m.uptime_hours, 0) * 3600 AS uptime_seconds,
+              m.\`current_user\`
        FROM machines m
        LEFT JOIN clients c ON c.id = m.client_id
        WHERE ${where.join(' AND ')}
        ORDER BY FIELD(m.status, 'online', 'offline'), c.name ASC, m.hostname ASC
        LIMIT 500`,
       params
-    ).catch(() => [[]]) as any;
+    ).catch((err: any) => {
+      req.log?.error?.(`[ADMIN_FLEET] Erro ao listar máquinas: ${err?.message || err}`);
+      return [[]];
+    }) as any;
 
     const [byClient] = await db.execute(
       `SELECT c.id AS client_id, c.name AS client_name, c.plan AS client_plan, c.is_active,
               COUNT(m.id) AS total,
-              SUM(CASE WHEN m.status='online' THEN 1 ELSE 0 END) AS online,
-              SUM(CASE WHEN m.status!='online' THEN 1 ELSE 0 END) AS offline,
-              SUM(CASE WHEN m.agent_version IS NULL OR m.agent_version != ? THEN 1 ELSE 0 END) AS outdated
+              SUM(CASE WHEN m.id IS NOT NULL AND m.status='online' THEN 1 ELSE 0 END) AS online,
+              SUM(CASE WHEN m.id IS NOT NULL AND m.status!='online' THEN 1 ELSE 0 END) AS offline,
+              SUM(CASE WHEN m.id IS NOT NULL AND (m.agent_version IS NULL OR m.agent_version = '' OR m.agent_version != ?) THEN 1 ELSE 0 END) AS outdated
        FROM clients c
        LEFT JOIN machines m ON m.client_id = c.id AND m.deleted_at IS NULL AND m.status != 'archived'
        WHERE c.deleted_at IS NULL
        GROUP BY c.id, c.name, c.plan, c.is_active
+       HAVING c.id != 'default' OR COUNT(m.id) > 0
        ORDER BY total DESC, c.name ASC`,
       [AGENT_VERSION]
-    ).catch(() => [[]]) as any;
+    ).catch((err: any) => {
+      req.log?.error?.(`[ADMIN_FLEET] Erro ao resumir clientes: ${err?.message || err}`);
+      return [[]];
+    }) as any;
 
     return {
       target_agent_version: AGENT_VERSION,

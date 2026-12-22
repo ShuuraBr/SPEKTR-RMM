@@ -78,7 +78,7 @@ export const SsoProviderUpsertSchema = z.object({
 });
 export const AsaasSubscribeSchema = z.object({
   client_id: z.string().trim().optional(),
-  plan_slug: z.enum(['Básico', 'Intermediário', 'Premium', 'Enterprise']),
+  plan_slug: z.string().trim().min(1, 'Selecione o plano').max(60),
   billing_type: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD']).default('PIX'),
   cycle: z.enum(['MONTHLY', 'QUARTERLY', 'SEMIANNUALLY', 'YEARLY']).default('MONTHLY'),
   value_brl: z.coerce.number().positive('Valor deve ser positivo'),
@@ -164,11 +164,20 @@ export const CompanyUserUpdateSchema = z.object({
 export const ClientKeySchema = z.object({
   name: optStr,
 });
+export const PlanCreateSchema = z.object({
+  name: z.string().trim().min(2, 'Nome do plano obrigatório').max(100),
+  slug: z.string().trim().regex(/^[a-z0-9_-]{2,40}$/, 'Slug deve conter apenas letras minúsculas, números, _ ou -').optional(),
+  max_machines: z.coerce.number().int().min(0).default(0),
+  price_monthly: z.coerce.number().min(0).default(0),
+  features: z.array(z.string()).default([]),
+  is_active: z.boolean().optional().default(true),
+});
 export const PlanUpdateSchema = z.object({
   name: optStr,
   max_machines: optNum,
   price_monthly: optNum,
   features: z.any().optional(),
+  is_active: z.union([z.boolean(), z.number()]).optional(),
 });
 export const PaymentCreateSchema = z.object({
   reference: z.string().trim().min(1),

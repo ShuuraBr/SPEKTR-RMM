@@ -36,6 +36,7 @@ export function verifyAsaasWebhookToken(received: string | undefined, expected: 
 export type BillingWebhookAction =
   | 'activate_and_mark_paid'
   | 'mark_overdue'
+  | 'cancel_invoice'
   | 'void_invoice'
   | 'cancel_subscription'
   | 'record_pending'
@@ -50,8 +51,9 @@ export function mapAsaasEventToBillingAction(event: string): BillingWebhookActio
       return 'activate_and_mark_paid';
     case 'PAYMENT_OVERDUE':
       return 'mark_overdue';
-    case 'PAYMENT_REFUNDED':
     case 'PAYMENT_DELETED':
+      return 'cancel_invoice';
+    case 'PAYMENT_REFUNDED':
     case 'PAYMENT_CHARGEBACK_REQUESTED':
       return 'void_invoice';
     case 'SUBSCRIPTION_DELETED':
