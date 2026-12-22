@@ -147,11 +147,16 @@ func (a *Agent) connect(ctx context.Context) {
 			"X-Machine-ID": {a.machineID}, "X-API-Key": {a.apiKey}, "X-Agent-Ver": {AgentVersion},
 			"User-Agent": {"Spektr-Agent/" + AgentVersion},
 		}
+		tlsCfg, mtlsErr := loadAgentMtlsConfig("", "", "")
+		if mtlsErr != nil {
+			log.Printf("[MTLS] Falha ao carregar certificado cliente: %v", mtlsErr)
+		}
 		dialer := websocket.Dialer{
 			HandshakeTimeout:  15 * time.Second,
 			ReadBufferSize:    64 * 1024,
 			WriteBufferSize:   128 * 1024, // 128 KB: frame RDP sai em 1 syscall em vez de 32 syscalls de 4 KB
 			EnableCompression: false,      // Sem perMessageDeflate: zero CPU desperdiçada recomprimindo JPEG
+			TLSClientConfig:   tlsCfg,
 		}
 		conn, _, err := dialer.DialContext(ctx, a.serverURL, hdr)
 		if err != nil {

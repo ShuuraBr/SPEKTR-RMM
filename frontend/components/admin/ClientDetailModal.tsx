@@ -6,7 +6,10 @@ import {
 import { apiFetch } from '@/lib/auth';
 import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
 import ConfirmDialog from '@/components/ConfirmDialog';
-import { Badge, CopyBtn, fmt, fmtDate, PAY_COLOR, PAY_LABEL, toDateInput } from './admin-shared';
+import {
+  Badge, CopyBtn, fmt, fmtDate, formatPlanOptionLabel, normalizePlanSlug,
+  PAY_COLOR, PAY_LABEL, sortPlans, toDateInput,
+} from './admin-shared';
 import { DownloadModal } from './DownloadModal';
 
 export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) {
@@ -22,10 +25,23 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
   const [newPayMethod, setNewPayMethod] = useState('boleto');
   const [msg, setMsg] = useState('');
 
+  const orderedPlans = sortPlans(plans);
+
   const load = useCallback(async () => {
-    try { const d = await apiFetch(`/api/admin/clients/${clientId}`); setData(d); setForm(d); }
-    catch (e: any) { setMsg(e.message); }
-  }, [clientId]);
+    try {
+      const d = await apiFetch<any>(`/api/admin/clients/${clientId}`);
+      const normalizedPlan = normalizePlanSlug(d.plan);
+      const matchedPlan = plans.find((p: any) => normalizePlanSlug(p.slug) === normalizedPlan);
+      const syncedMonthly =
+        normalizedPlan !== 'enterprise' && (!d.monthly_value || Number(d.monthly_value) === 0) && matchedPlan
+          ? Number(matchedPlan.price_monthly ?? 0)
+          : Number(d.monthly_value ?? 0);
+      setData(d);
+      setForm({ ...d, plan: normalizedPlan, monthly_value: syncedMonthly });
+    } catch (e: any) {
+      setMsg(e.message);
+    }
+  }, [clientId, plans]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -209,8 +225,24 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                   <div>
                     <p className={labelCls}>Plano</p>
                     {editing
-                      ? <select className={inputCls} value={form.plan ?? ''} onChange={e => setForm((f: any) => ({ ...f, plan: e.target.value }))}>
-                          {plans.map((p: any) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
+                      ? <select
+                          className={inputCls}
+                          value={normalizePlanSlug(form.plan)}
+                          onChange={e => {
+                            const slug = e.target.value;
+                            const selected = orderedPlans.find((p: any) => normalizePlanSlug(p.slug) === slug);
+                            setForm((f: any) => ({
+                              ...f,
+                              plan: slug,
+                              monthly_value: slug === 'enterprise' ? f.monthly_value : Number(selected?.price_monthly ?? f.monthly_value ?? 0),
+                            }));
+                          }}
+                        >
+                          {orderedPlans.map((p: any) => (
+                            <option key={p.slug} value={normalizePlanSlug(p.slug)}>
+                              {formatPlanOptionLabel(p)}
+                            </option>
+                          ))}
                         </select>
                       : <Badge plan={data.plan} />}
                   </div>
@@ -264,7 +296,19 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                   <div>
                     <p className={labelCls}>Valor Mensal (R$)</p>
                     {editing
-                      ? <input type="text" inputMode="decimal" className={inputCls} value={formatBRLNumber(form.monthly_value)} onChange={e => setForm((f: any) => ({ ...f, monthly_value: unmaskCurrencyToNumber(e.target.value) }))} />
+                      ? <>
+                          <input
+                            type="text"
+                            inputMode="decimal"
+                            className={`${inputCls} disabled:opacity-60`}
+                            disabled={normalizePlanSlug(form.plan) !== 'enterprise'}
+                            value={formatBRLNumber(form.monthly_value)}
+                            onChange={e => setForm((f: any) => ({ ...f, monthly_value: unmaskCurrencyToNumber(e.target.value) }))}
+                          />
+                          {normalizePlanSlug(form.plan) !== 'enterprise' && (
+                            <p className="text-[10px] text-gray-500 mt-1">Valor definido pelo plano — editável apenas no Empresarial</p>
+                          )}
+                        </>
                       : <p className="text-2xl font-bold text-amber-400">R$ {fmt(data.monthly_value)}</p>}
                   </div>
                   <div>

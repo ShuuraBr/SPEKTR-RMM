@@ -308,7 +308,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/plans', { preHandler: requireSuperAdmin }, async () => {
     const [rows] = await db.execute(
-      `SELECT id, slug, name, price_monthly, max_machines, features, created_at, updated_at FROM plans ORDER BY price_monthly ASC`
+      `SELECT id, slug, name, price_monthly, max_machines, features, created_at, updated_at
+       FROM plans
+       ORDER BY CASE slug WHEN 'basic' THEN 1 WHEN 'intermediate' THEN 2 WHEN 'premium' THEN 3 WHEN 'enterprise' THEN 4 ELSE 5 END, price_monthly ASC`
     ) as any;
     if (!Array.isArray(rows) || rows.length === 0) return [];
     const result = await Promise.all((rows as any[]).map(async (p: any) => {

@@ -17,7 +17,7 @@
 ---
 
 ## 🟢 P2 — Médio / Melhoria Contínua e Segurança em Profundidade
-- [ ] **P2**: Criptografia ponta a ponta mTLS entre o agente Go e o backend Node.js com rotação de certificados.
+- [x] **P2 (Engenharia — Opt-in):** Suporte mTLS dual-mode implementado no backend (`backend/src/lib/mtls.ts`, `MTLS_MODE=off|optional|required`, revogação por fingerprint SHA-256, suporte a TLS direto e headers mTLS Cloudflare/proxy) e nos agentes Go Windows/Unix (`agent/mtls.go`, `agent-unix/mtls.go`, recarga automática a cada reconexão). *Ativação progressiva em produção pendente de provisionamento da CA/certificados via Cloudflare/Hostinger (`optional` → `required`).*
 
 ---
 

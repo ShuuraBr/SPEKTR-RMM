@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	AgentVersion             = "2.50.64"
+	AgentVersion             = "2.50.66"
 	defaultSystemHMACSecret  = "spektr-agent-hmac-master-key-2026"
 	defaultConfigPath        = "/etc/spektr/agent.conf"
 	reconnectWait            = 10 * time.Second
@@ -33,17 +33,29 @@ const (
 	inventoryEvery           = 6 * time.Hour
 )
 
+func resolveHMACSecret() string {
+	if s := strings.TrimSpace(os.Getenv("AGENT_HMAC_SECRET")); s != "" {
+		return s
+	}
+	return defaultSystemHMACSecret
+}
+
 type Config struct {
-	ServerURL string `json:"server_url"`
-	APIKey    string `json:"api_key"`
-	MachineID string `json:"machine_id"`
+	ServerURL    string `json:"server_url"`
+	APIKey       string `json:"api_key"`
+	MachineID    string `json:"machine_id"`
+	TLSCertFile  string `json:"tls_cert_file,omitempty"`
+	TLSKeyFile   string `json:"tls_key_file,omitempty"`
+	TLSCAFile    string `json:"tls_ca_file,omitempty"`
 }
 
 type UnixAgent struct {
-	cfg      Config
-	mu       sync.Mutex
-	conn     *websocket.Conn
-	prevHash string
+	cfg             Config
+	mu              sync.Mutex
+	conn            *websocket.Conn
+	prevHash        string
+	resMu           sync.RWMutex
+	resilienceRules []UnixResilienceRule
 }
 
 func verifyCommandHMAC(cmdType string, payloadRaw []byte, timestamp int64, signature string, secret string) bool {
@@ -88,7 +100,7 @@ func (a *UnixAgent) sendInventoryAndPosture() {
 	a.send(map[string]interface{}{"type": "inventory", "payload": inv})
 	a.send(map[string]interface{}{"type": "security_posture", "payload": collectUnixSecurityPosture()})
 	if pkgs := scanUnixPendingPatches(); len(pkgs) > 0 {
-		a.send(map[string]interface{}{"type": "third_party_patches_report", "payload": map[string]interface{}{"packages": pkgs}})
+		a.send(map[string]interface{}{"type": "third_party_patch_inventory", "payload": map[string]interface{}{"apps": pkgs}})
 	}
 }
 
@@ -101,8 +113,13 @@ func (a *UnixAgent) handleCommand(cmdType string, rawPayload json.RawMessage) {
 	case "scan_third_party_patches":
 		go func() {
 			pkgs := scanUnixPendingPatches()
-			a.send(map[string]interface{}{"type": "third_party_patches_report", "payload": map[string]interface{}{"packages": pkgs}})
+			a.send(map[string]interface{}{"type": "third_party_patch_inventory", "payload": map[string]interface{}{"apps": pkgs}})
 		}()
+	case "set_resilience_rules":
+		var rules []UnixResilienceRule
+		if json.Unmarshal(rawPayload, &rules) == nil {
+			a.setResilienceRules(rules)
+		}
 	case "winget_upgrade":
 		var p struct {
 			JobID      string   `json:"job_id"`
@@ -126,7 +143,7 @@ func (a *UnixAgent) handleCommand(cmdType string, rawPayload json.RawMessage) {
 				},
 			})
 			pkgs := scanUnixPendingPatches()
-			a.send(map[string]interface{}{"type": "third_party_patches_report", "payload": map[string]interface{}{"packages": pkgs}})
+			a.send(map[string]interface{}{"type": "third_party_patch_inventory", "payload": map[string]interface{}{"apps": pkgs}})
 		}()
 	case "wol_wake":
 		var p struct {
@@ -241,7 +258,9 @@ func (a *UnixAgent) handleCommand(cmdType string, rawPayload json.RawMessage) {
 		go func() {
 			ok := false
 			errMsg := ""
-			if proc, err := os.FindProcess(p.PID); err == nil {
+			if !isSafeKillPID(p.PID) {
+				errMsg = "PID inválido ou protegido (<= 1)"
+			} else if proc, err := os.FindProcess(p.PID); err == nil {
 				if kerr := proc.Kill(); kerr == nil {
 					ok = true
 				} else {
@@ -322,6 +341,8 @@ func (a *UnixAgent) run(ctx context.Context) {
 		}
 	}()
 
+	go a.resilienceLoop(ctx)
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -334,7 +355,12 @@ func (a *UnixAgent) run(ctx context.Context) {
 			"X-Agent-Ver":  {AgentVersion},
 			"User-Agent":   {"Spektr-Agent-Unix/" + AgentVersion + " (" + runtime.GOOS + "/" + runtime.GOARCH + ")"},
 		}
-		conn, _, err := websocket.DefaultDialer.DialContext(ctx, a.cfg.ServerURL, hdr)
+		dialer, derr := loadUnixMtlsDialer(a.cfg)
+		if derr != nil {
+			log.Printf("[MTLS] erro ao carregar certificado cliente: %v", derr)
+			dialer = websocket.DefaultDialer
+		}
+		conn, _, err := dialer.DialContext(ctx, a.cfg.ServerURL, hdr)
 		if err != nil {
 			log.Printf("[WS] reconectando em %s: %v", reconnectWait, err)
 			time.Sleep(reconnectWait)
@@ -373,7 +399,7 @@ func (a *UnixAgent) run(ctx context.Context) {
 				go a.checkUnixUpdate()
 				continue
 			}
-			if !verifyCommandHMAC(envelope.Type, envelope.Payload, envelope.Timestamp, envelope.Signature, defaultSystemHMACSecret) &&
+			if !verifyCommandHMAC(envelope.Type, envelope.Payload, envelope.Timestamp, envelope.Signature, resolveHMACSecret()) &&
 				!verifyCommandHMAC(envelope.Type, envelope.Payload, envelope.Timestamp, envelope.Signature, a.cfg.APIKey) {
 				log.Printf("[SECURITY] assinatura HMAC inválida para comando %s", envelope.Type)
 				continue

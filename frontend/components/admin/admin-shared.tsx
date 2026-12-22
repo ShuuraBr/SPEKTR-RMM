@@ -9,6 +9,41 @@ export const PLAN_LABEL: Record<string, string> = {
   empresarial: 'Empresarial', enterprise: 'Empresarial',
 };
 
+const PLAN_ORDER: Record<string, number> = {
+  basic: 1, basico: 1,
+  intermediate: 2, intermediario: 2,
+  premium: 3,
+  enterprise: 4, empresarial: 4,
+};
+
+export function normalizePlanSlug(raw: string | null | undefined): string {
+  const key = String(raw ?? '')
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  if (key === 'basic' || key === 'basico') return 'basic';
+  if (key === 'intermediate' || key === 'intermediario' || key.startsWith('interm')) return 'intermediate';
+  if (key === 'premium') return 'premium';
+  if (key === 'enterprise' || key === 'empresarial') return 'enterprise';
+  return 'basic';
+}
+
+export function sortPlans<T extends { slug?: string; price_monthly?: number }>(plans: T[]): T[] {
+  return [...(plans ?? [])].sort((a, b) => {
+    const oa = PLAN_ORDER[normalizePlanSlug(a.slug)] ?? 99;
+    const ob = PLAN_ORDER[normalizePlanSlug(b.slug)] ?? 99;
+    if (oa !== ob) return oa - ob;
+    return Number(a.price_monthly ?? 0) - Number(b.price_monthly ?? 0);
+  });
+}
+
+export function formatPlanOptionLabel(p: { name?: string; slug?: string; price_monthly?: number }): string {
+  const price = Number(p.price_monthly ?? 0);
+  const name = p.name || PLAN_LABEL[normalizePlanSlug(p.slug)] || p.slug || 'Plano';
+  return price > 0 ? `${name} — R$ ${fmt(price)}/mês` : `${name} — Sob consulta`;
+}
+
 export const PLAN_COLOR: Record<string, string> = {
   basico: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
   intermediario: 'bg-violet-500/10 text-violet-400 border-violet-500/20',

@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
+import { RdpFloatingToolbar } from '@/components/rdp/RdpFloatingToolbar';
+import { RdpChatDrawer } from '@/components/rdp/RdpChatDrawer';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -1028,359 +1030,62 @@ export default function RDPPage() {
 
         {/* Floating Remote Toolbar (AnyDesk & TeamViewer Style - Draggable, Collapsible & Synchronized) */}
         {connected && (
-          <div
-            ref={toolbarRef}
-            className={`absolute z-50 transition-all select-none ${
-              isDragging ? 'cursor-grabbing opacity-95 scale-[1.01]' : 'opacity-90 hover:opacity-100'
-            }`}
-            style={
-              toolbarPos
-                ? { left: `${toolbarPos.x}px`, top: `${toolbarPos.y}px` }
-                : { left: '50%', transform: 'translateX(-50%)', top: '12px' }
-            }
-          >
-            {toolbarMinimized ? (
-              /* Minimized Notch / Pill (TeamViewer & RustDesk Style) */
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-950/90 backdrop-blur-md border border-gray-700/80 rounded-full shadow-2xl">
-                <div
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  className="cursor-grab text-gray-400 hover:text-gray-200 p-0.5 active:cursor-grabbing"
-                  title="Arrastar barra"
-                >
-                  <GripHorizontal size={14} />
-                </div>
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-emerald-400 text-xs font-medium">{fps} fps</span>
-                <span className="text-gray-700">|</span>
-                <button
-                  onClick={() => setToolbarMinimized(false)}
-                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 p-1 hover:bg-gray-800 rounded-md transition-colors"
-                  title="Expandir barra de ferramentas"
-                >
-                  <ChevronDown size={14} />
-                </button>
-                <button
-                  onClick={() => stopRDP()}
-                  className="text-xs text-red-400 hover:text-red-300 p-1 hover:bg-red-500/20 rounded-md transition-colors ml-0.5"
-                  title="Encerrar conexão remota"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            ) : (
-              /* Expanded Floating Toolbar (AnyDesk Style) */
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-gray-950/95 backdrop-blur-md border border-gray-700/90 rounded-2xl shadow-2xl flex-wrap">
-                {/* Drag Handle */}
-                <div
-                  onPointerDown={handlePointerDown}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  className="cursor-grab text-gray-400 hover:text-gray-200 px-1 py-1 flex items-center active:cursor-grabbing border-r border-gray-800 pr-2 mr-0.5"
-                  title="Clique e arraste para posicionar a barra"
-                >
-                  <GripHorizontal size={16} />
-                </div>
-
-                {/* Session telemetry pill */}
-                <span className="text-emerald-400 text-xs font-semibold flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20" title="Taxa de quadros, resolução, banda real e motor de captura">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  {fps} fps · {frameW}x{frameH} · {bandwidthKBs} KB/s
-                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-200 uppercase">
-                    {captureEngine === 'dxgi' ? 'WS·DXGI' : captureEngine === 'gdi' ? 'WS·GDI' : 'SSE'}
-                  </span>
-                </span>
-
-                {/* AnyDesk Arbitrated Control Badge */}
-                <span className="text-blue-400 text-xs font-medium flex items-center gap-1 px-2 py-0.5 rounded bg-blue-500/10 border border-blue-500/20" title="Modo AnyDesk: quando o usuário local solta o mouse, você assume o controle absoluto">
-                  <span>👑 Modo Absoluto</span>
-                </span>
-
-                <span className="text-gray-700">|</span>
-
-                {/* Send Ctrl+Alt+Del */}
-                <button
-                  onClick={sendCtrlAltDel}
-                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors"
-                  title="Enviar combinação Ctrl + Alt + Del para a máquina remota"
-                >
-                  <Command size={12} className="text-indigo-400" />
-                  <span>Ctrl+Alt+Del</span>
-                </button>
-
-                {/* Control / View-only Toggle */}
-                <button
-                  onClick={() => setInputEnabled(v => !v)}
-                  className={`text-xs flex items-center gap-1 px-2.5 py-1 rounded-lg border transition-colors ${
-                    inputEnabled
-                      ? 'bg-blue-500/20 border-blue-500/30 text-blue-300 hover:bg-blue-500/30'
-                      : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
-                  }`}
-                  title={inputEnabled ? 'Controle ativo (mouse e teclado)' : 'Somente visualização'}
-                >
-                  {inputEnabled ? <Unlock size={12} className="text-blue-400" /> : <Lock size={12} className="text-amber-400" />}
-                  <span>{inputEnabled ? 'Controle' : 'Visualização'}</span>
-                </button>
-
-                {/* Live Quality Preset Switcher (HD / Balanced / Fast) */}
-                <span className="text-gray-700">|</span>
-                <div className="flex items-center gap-1" title="Qualidade e nitidez ao vivo (Tile Delta DeskRT)">
-                  {([
-                    ['hd', 'HD'],
-                    ['balanced', '85%'],
-                    ['fast', 'Rápido'],
-                  ] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      onClick={() => applyQualityPreset(key)}
-                      className={`text-[11px] px-2 py-0.5 rounded border transition-colors ${
-                        qualityPreset === key
-                          ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300 font-semibold'
-                          : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Monitors Switcher (if multi-monitor) */}
-                {monitors.length > 1 && (
-                  <>
-                    <span className="text-gray-700">|</span>
-                    <div className="flex items-center gap-1">
-                      {monitors.map(m => (
-                        <button
-                          key={m.index}
-                          onClick={() => switchMonitor(m.index)}
-                          className={`text-xs px-2 py-0.5 rounded border transition-colors ${
-                            activeMonitor === m.index
-                              ? 'bg-amber-500/20 border-amber-500/30 text-amber-300'
-                              : 'bg-gray-900 border-gray-700 text-gray-400 hover:text-gray-200'
-                          }`}
-                          title={`Alternar para ${m.name} (${m.width}x${m.height})`}
-                        >
-                          <Monitor size={11} className="inline mr-1" />
-                          M{m.index + 1}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-
-                {/* Clipboard Sync */}
-                <span className="text-gray-700">|</span>
-                <button
-                  onClick={copyFromRemote}
-                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors"
-                  title="Copiar área de transferência do remoto para o seu computador"
-                >
-                  <ClipboardCopy size={12} className="text-sky-400" />
-                  <span>Copiar</span>
-                </button>
-                <button
-                  onClick={pasteToRemote}
-                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors"
-                  title="Colar área de transferência do seu computador no remoto"
-                >
-                  <ClipboardPaste size={12} className="text-sky-400" />
-                  <span>Colar</span>
-                </button>
-
-                {/* File Transfer, Privacy Curtain & Session Recording */}
-                <span className="text-gray-700">|</span>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  className="hidden"
-                  onChange={handleFileSelected}
-                />
-                <button
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={uploadingFile}
-                  className="text-xs text-gray-300 hover:text-white flex items-center gap-1 px-2 py-1 rounded-lg bg-gray-900 hover:bg-gray-800 border border-gray-700 transition-colors disabled:opacity-50"
-                  title="Enviar arquivo (até 10 MB) para C:\\Users\\Public\\Downloads\\Spektr na máquina remota"
-                >
-                  <Upload size={12} className="text-emerald-400" />
-                  <span>{uploadingFile ? 'Enviando...' : 'Arquivo'}</span>
-                </button>
-                <button
-                  onClick={() => setChatOpen(v => !v)}
-                  className={`relative text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
-                    chatOpen
-                      ? 'bg-sky-500/25 border-sky-500/50 text-sky-200'
-                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
-                  }`}
-                  title="Chat em tempo real com o usuário na máquina remota"
-                >
-                  <MessageSquare size={12} className="text-sky-400" />
-                  <span>Chat</span>
-                  {chatUnread > 0 && (
-                    <span className="ml-0.5 px-1.5 py-0.2 rounded-full bg-sky-500 text-[10px] font-bold text-white">
-                      {chatUnread}
-                    </span>
-                  )}
-                </button>
-                <button
-                  onClick={toggleLaser}
-                  className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
-                    laserMode
-                      ? 'bg-red-500/25 border-red-500/50 text-red-200'
-                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
-                  }`}
-                  title="Ponteiro Laser: destaque áreas na tela do colaborador sem clicar"
-                >
-                  <Crosshair size={12} className={laserMode ? 'text-red-400 animate-pulse' : 'text-rose-400'} />
-                  <span>{laserMode ? 'Laser ON' : 'Laser'}</span>
-                </button>
-                <button
-                  onClick={toggleCurtain}
-                  className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
-                    curtainEnabled
-                      ? 'bg-purple-500/25 border-purple-500/50 text-purple-200'
-                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
-                  }`}
-                  title="Travar teclado e mouse físico local do usuário durante a manutenção (Ctrl+Alt+Del libera)"
-                >
-                  <ShieldAlert size={12} className={curtainEnabled ? 'text-purple-300' : 'text-purple-400'} />
-                  <span>{curtainEnabled ? 'Input Travado' : 'Travar Local'}</span>
-                </button>
-                <button
-                  onClick={toggleRecording}
-                  className={`text-xs flex items-center gap-1 px-2 py-1 rounded-lg border transition-colors ${
-                    recording
-                      ? 'bg-red-500/25 border-red-500/50 text-red-200 animate-pulse'
-                      : 'bg-gray-900 hover:bg-gray-800 border-gray-700 text-gray-300 hover:text-white'
-                  }`}
-                  title="Gravar sessão remota em vídeo (.webm) para auditoria LGPD"
-                >
-                  <Video size={12} className={recording ? 'text-red-400' : 'text-rose-400'} />
-                  <span>
-                    {recording
-                      ? `REC ${String(Math.floor(recordSeconds / 60)).padStart(2, '0')}:${String(recordSeconds % 60).padStart(2, '0')}`
-                      : 'Gravar'}
-                  </span>
-                </button>
-
-                {/* Fullscreen Toggle */}
-                <span className="text-gray-700">|</span>
-                <button
-                  onClick={toggleFullscreen}
-                  className="text-xs text-amber-300 hover:text-white flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 transition-colors"
-                  title={fullscreen ? 'Sair da tela cheia (ESC)' : 'Expandir para tela cheia'}
-                >
-                  {fullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-                  <span>{fullscreen ? 'Sair tela cheia' : 'Tela cheia'}</span>
-                </button>
-
-                {/* Minimize / Collapse */}
-                <span className="text-gray-700">|</span>
-                <button
-                  onClick={() => setToolbarMinimized(true)}
-                  className="text-xs text-gray-400 hover:text-gray-200 p-1 hover:bg-gray-800 rounded-lg transition-colors"
-                  title="Recolher barra para modo compacto"
-                >
-                  <ChevronUp size={15} />
-                </button>
-
-                {/* Stop / End Session */}
-                <button
-                  onClick={() => stopRDP()}
-                  className="text-xs text-red-200 hover:text-white font-medium flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-600/80 hover:bg-red-600 border border-red-500 shadow-md transition-colors ml-1"
-                  title="Encerrar conexão remota imediatamente"
-                >
-                  <Square size={12} className="fill-current" />
-                  <span>Encerrar</span>
-                </button>
-              </div>
-            )}
-          </div>
+          <RdpFloatingToolbar
+            toolbarRef={toolbarRef}
+            fileInputRef={fileInputRef}
+            toolbarPos={toolbarPos}
+            isDragging={isDragging}
+            toolbarMinimized={toolbarMinimized}
+            setToolbarMinimized={setToolbarMinimized}
+            handlePointerDown={handlePointerDown}
+            handlePointerMove={handlePointerMove}
+            handlePointerUp={handlePointerUp}
+            fps={fps}
+            frameW={frameW}
+            frameH={frameH}
+            bandwidthKBs={bandwidthKBs}
+            captureEngine={captureEngine}
+            sendCtrlAltDel={sendCtrlAltDel}
+            inputEnabled={inputEnabled}
+            setInputEnabled={setInputEnabled}
+            qualityPreset={qualityPreset}
+            applyQualityPreset={applyQualityPreset}
+            monitors={monitors}
+            activeMonitor={activeMonitor}
+            switchMonitor={switchMonitor}
+            copyFromRemote={copyFromRemote}
+            pasteToRemote={pasteToRemote}
+            handleFileSelected={handleFileSelected}
+            uploadingFile={uploadingFile}
+            chatOpen={chatOpen}
+            setChatOpen={setChatOpen}
+            chatUnread={chatUnread}
+            laserMode={laserMode}
+            toggleLaser={toggleLaser}
+            curtainEnabled={curtainEnabled}
+            toggleCurtain={toggleCurtain}
+            recording={recording}
+            recordSeconds={recordSeconds}
+            toggleRecording={toggleRecording}
+            fullscreen={fullscreen}
+            toggleFullscreen={toggleFullscreen}
+            stopRDP={stopRDP}
+          />
         )}
 
         {/* Floating Real-Time Chat Drawer (Operador <-> Colaborador, persistente com histórico) */}
         {connected && chatOpen && (
-          <div
-            className="fixed bottom-4 right-4 z-[9995] w-80 max-w-[92vw] bg-[#0A1024]/95 backdrop-blur-md border border-blue-500/40 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
-            onMouseDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#0E2E9B]/40 border-b border-blue-500/25">
-              <div className="flex items-center gap-2 text-xs font-semibold text-white">
-                <MessageSquare size={14} className="text-sky-400" />
-                <span>Chat com Colaborador</span>
-                {chatMessages.length > 0 && (
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-white/10 text-gray-200">{chatMessages.length}</span>
-                )}
-              </div>
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setChatMinimized(v => !v)}
-                  className="text-gray-300 hover:text-white p-1 rounded hover:bg-white/10"
-                  title={chatMinimized ? 'Expandir chat' : 'Minimizar chat (mantém histórico)'}
-                >
-                  {chatMinimized ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-                <button
-                  onClick={() => setChatOpen(false)}
-                  className="text-gray-400 hover:text-white p-1 rounded hover:bg-white/10"
-                  title="Ocultar janela (histórico preservado)"
-                >
-                  <X size={14} />
-                </button>
-              </div>
-            </div>
-            {!chatMinimized && (
-              <>
-            <div className="p-3 space-y-2 max-h-64 overflow-y-auto text-xs">
-              {chatMessages.length === 0 ? (
-                <p className="text-gray-400 text-center py-6">
-                  Envie uma mensagem para iniciar o chat persistente na tela do colaborador.
-                </p>
-              ) : (
-                chatMessages.map((m) => (
-                  <div
-                    key={m.id}
-                    className={`flex flex-col ${m.from === 'operator' ? 'items-end' : 'items-start'}`}
-                  >
-                    <span className="text-[10px] text-gray-400 mb-0.5 px-1">
-                      {m.sender} · {new Date(m.ts).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                    <div
-                      className={`px-3 py-1.5 rounded-xl max-w-[85%] break-words ${
-                        m.from === 'operator'
-                          ? 'bg-[#0E2E9B] text-white'
-                          : 'bg-gray-800 text-gray-100 border border-gray-700'
-                      }`}
-                    >
-                      {m.text}
-                    </div>
-                  </div>
-                ))
-              )}
-              <div ref={chatEndRef} />
-            </div>
-            <form onSubmit={sendChatMessage} className="p-2.5 border-t border-gray-800 flex items-center gap-2 bg-gray-950/70">
-              <input
-                type="text"
-                value={chatInput}
-                onChange={(e) => setChatInput(e.target.value)}
-                placeholder="Digite uma mensagem..."
-                maxLength={1000}
-                className="flex-1 bg-gray-900 border border-gray-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-blue-500"
-              />
-              <button
-                type="submit"
-                disabled={chatSending || !chatInput.trim()}
-                className="px-2.5 py-1.5 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white disabled:opacity-40 transition-colors"
-                title="Enviar"
-              >
-                <Send size={13} />
-              </button>
-            </form>
-              </>
-            )}
-          </div>
+          <RdpChatDrawer
+            chatMessages={chatMessages}
+            chatMinimized={chatMinimized}
+            setChatMinimized={setChatMinimized}
+            setChatOpen={setChatOpen}
+            chatEndRef={chatEndRef}
+            chatInput={chatInput}
+            setChatInput={setChatInput}
+            chatSending={chatSending}
+            sendChatMessage={sendChatMessage}
+          />
         )}
 
         {/* Mira do Modo Laser (sem identificação do operador no conector — identificação aparece apenas na tela do colaborador) */}

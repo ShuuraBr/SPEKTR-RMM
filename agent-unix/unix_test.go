@@ -64,3 +64,18 @@ func TestParseAptUpgradableAndBinaryHeader(t *testing.T) {
 		t.Fatalf("expected HTML rejected as binary")
 	}
 }
+
+func TestUnixResilienceHelpersAndKillPIDGuard(t *testing.T) {
+	if isSafeKillPID(-1) || isSafeKillPID(0) || isSafeKillPID(1) {
+		t.Fatalf("expected PID <= 1 rejected")
+	}
+	if !isSafeKillPID(4242) {
+		t.Fatalf("expected normal PID 4242 allowed")
+	}
+	if !isAutoRestartEnabled(1) || !isAutoRestartEnabled(true) || !isAutoRestartEnabled("true") || !isAutoRestartEnabled(float64(1)) {
+		t.Fatalf("expected truthy auto_restart values enabled")
+	}
+	if isAutoRestartEnabled(0) || isAutoRestartEnabled(false) || isAutoRestartEnabled("0") || isAutoRestartEnabled(nil) {
+		t.Fatalf("expected falsy auto_restart values disabled")
+	}
+}

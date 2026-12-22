@@ -6,11 +6,12 @@ import {
   Plus, Search, RefreshCw, LogOut, ShieldCheck,
   ChevronRight, TrendingUp, Monitor, AlertTriangle,
   Building2, DollarSign, ArrowLeft, Check, X,
+  FileBarChart2, ScrollText, Settings, ExternalLink,
 } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { apiFetch, getApiBase } from '@/lib/auth';
 import {
-  Badge, KpiCard, fmt, fmtDate,
+  Badge, KpiCard, fmt, fmtDate, sortPlans,
 } from '@/components/admin/admin-shared';
 import { ClientDetailModal } from '@/components/admin/ClientDetailModal';
 import { NewClientModal } from '@/components/admin/NewClientModal';
@@ -99,8 +100,8 @@ export default function AdminPage() {
     router.push('/login');
   };
 
-  // Guard: garante que plans é sempre array de objetos válidos
-const safePlans = (plans ?? []).filter((p: any) => p && p.slug && p.name);
+  // Guard: garante que plans é sempre array de objetos válidos e ordenado (Básico → Enterprise)
+  const safePlans = sortPlans((plans ?? []).filter((p: any) => p && p.slug && p.name));
 
 const filtered = clients.filter((c: any) => {
     const q = search.toLowerCase();
@@ -109,13 +110,6 @@ const filtered = clients.filter((c: any) => {
     const matchS = !filterStatus || (filterStatus === 'active' ? c.is_active : !c.is_active);
     return matchQ && matchP && matchS;
   });
-
-  const tabs = [
-    { id: 'dashboard', label: t('admin.dashboard', 'Dashboard'),  icon: LayoutDashboard },
-    { id: 'clients',   label: t('admin.clients', 'Clientes'),   icon: Building2 },
-    { id: 'plans',     label: t('admin.plans', 'Planos'),     icon: Package },
-    { id: 'financial', label: t('admin.financial', 'Financeiro'), icon: CreditCard },
-  ] as const;
 
   // Matches the feature keys actually stored in plans.features (a JSON
   // array of enabled keys, e.g. ["machines","inventory",...] — see
@@ -170,16 +164,132 @@ const filtered = clients.filter((c: any) => {
       </header>
 
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
-        {/* Sidebar */}
-        <aside className="w-full md:w-48 border-b md:border-b-0 md:border-r border-gray-800 flex md:flex-col py-2 md:py-4 flex-shrink-0 overflow-x-auto md:overflow-y-auto">
-          {tabs.map(t => (
-            <button key={t.id} onClick={() => setTab(t.id)}
-              className={`flex items-center gap-2.5 md:gap-3 px-3.5 md:px-4 py-2 md:py-2.5 text-xs sm:text-sm transition-colors text-left whitespace-nowrap
-                ${tab === t.id ? 'bg-amber-500/10 text-amber-400 border-b-2 md:border-b-0 md:border-r-2 border-amber-400 font-semibold' : 'text-gray-500 hover:text-gray-300 hover:bg-gray-900'}`}>
-              <t.icon size={15}/>
-              {t.label}
+        {/* Sidebar Gerencial */}
+        <aside className="w-full md:w-64 border-b md:border-b-0 md:border-r border-gray-800 bg-[#000928]/80 flex md:flex-col justify-between flex-shrink-0 overflow-x-auto md:overflow-y-auto">
+          <div className="flex md:flex-col gap-1 p-2.5 md:p-3">
+            <p className="hidden md:block px-3 pt-1 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+              Visão Executiva
+            </p>
+            <button
+              onClick={() => setTab('dashboard')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'dashboard'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <LayoutDashboard size={15} className={tab === 'dashboard' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>{t('admin.dashboard', 'Dashboard')}</span>
+              </span>
             </button>
-          ))}
+
+            <p className="hidden md:block px-3 pt-4 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+              Comercial &amp; Receita
+            </p>
+            <button
+              onClick={() => setTab('clients')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'clients'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Building2 size={15} className={tab === 'clients' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>{t('admin.clients', 'Clientes')}</span>
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/5 text-gray-300">
+                {dash?.clients?.active ?? clients.filter((c: any) => c.is_active).length}/{dash?.clients?.total ?? clients.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setTab('plans')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'plans'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Package size={15} className={tab === 'plans' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>{t('admin.plans', 'Planos')}</span>
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-white/5 text-gray-400">
+                {safePlans.length}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setTab('financial')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'financial'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <CreditCard size={15} className={tab === 'financial' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>{t('admin.financial', 'Financeiro')}</span>
+              </span>
+              {(dash?.overdue?.count ?? 0) > 0 && (
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-red-500/20 text-red-400 border border-red-500/30">
+                  {dash.overdue.count}
+                </span>
+              )}
+            </button>
+
+            <p className="hidden md:block px-3 pt-4 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
+              Operação Global
+            </p>
+            {[
+              { label: 'Frota Global (RMM)', path: '/', icon: Monitor, badge: `${dash?.machines?.online ?? 0}/${dash?.machines?.total ?? 0}` },
+              { label: 'Relatórios & ROI', path: '/reports', icon: FileBarChart2 },
+              { label: 'Auditoria & Logs', path: '/audit', icon: ScrollText },
+              { label: 'Configurações', path: '/settings', icon: Settings },
+            ].map((item) => (
+              <button
+                key={item.path}
+                onClick={() => router.push(item.path)}
+                className="hidden md:flex items-center justify-between gap-2.5 px-3 py-2 rounded-xl text-xs text-gray-400 hover:text-white hover:bg-white/5 transition-colors"
+              >
+                <span className="flex items-center gap-2.5">
+                  <item.icon size={14} className="text-gray-500" />
+                  <span>{item.label}</span>
+                </span>
+                {item.badge ? (
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[#00965E]/15 text-[#00965E]">
+                    {item.badge}
+                  </span>
+                ) : (
+                  <ExternalLink size={11} className="text-gray-600" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          {/* Mini resumo MRR / Frota no rodapé da sidebar */}
+          <div className="hidden md:block p-3 border-t border-gray-800/80">
+            <div className="rounded-xl bg-gray-900/90 border border-gray-800 p-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-gray-500">MRR Ativo</span>
+                <span className="text-[#00965E] font-bold">R$ {fmt(dash?.revenue?.mrr ?? 0)}</span>
+              </div>
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-gray-500">Endpoints Online</span>
+                <span className="text-sky-400 font-semibold">
+                  {dash?.machines?.online ?? 0} / {dash?.machines?.total ?? 0}
+                </span>
+              </div>
+              <button
+                onClick={() => setShowNew(true)}
+                className="w-full mt-1 py-1.5 px-2.5 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Plus size={13} /> Novo Cliente
+              </button>
+            </div>
+          </div>
         </aside>
 
         {/* Content */}

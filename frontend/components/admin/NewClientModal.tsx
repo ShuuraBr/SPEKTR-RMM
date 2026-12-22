@@ -3,12 +3,18 @@ import { useState } from 'react';
 import { CheckCircle2, X } from 'lucide-react';
 import { apiFetch } from '@/lib/auth';
 import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
-import { CopyBtn } from './admin-shared';
+import { CopyBtn, formatPlanOptionLabel, normalizePlanSlug, sortPlans } from './admin-shared';
 
 export function NewClientModal({ plans, onClose, onCreated }: any) {
+  const orderedPlans = sortPlans(plans);
   const [form, setForm] = useState<any>(() => {
-    const basic = plans.find((p: any) => p.slug === 'basic');
-    return { plan: 'basic', payment_day: 10, payment_method: 'boleto', monthly_value: Number(basic?.price_monthly ?? 0) };
+    const basic = orderedPlans.find((p: any) => normalizePlanSlug(p.slug) === 'basic') ?? orderedPlans[0];
+    return {
+      plan: normalizePlanSlug(basic?.slug),
+      payment_day: 10,
+      payment_method: 'boleto',
+      monthly_value: Number(basic?.price_monthly ?? 0),
+    };
   });
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -87,14 +93,18 @@ export function NewClientModal({ plans, onClose, onCreated }: any) {
             <p className={labelCls}>Plano</p>
             <select
               className={inputCls}
-              value={form.plan}
+              value={normalizePlanSlug(form.plan)}
               onChange={e => {
                 const slug = e.target.value;
-                const selected = plans.find((p: any) => p.slug === slug);
+                const selected = orderedPlans.find((p: any) => normalizePlanSlug(p.slug) === slug);
                 setForm((f: any) => ({ ...f, plan: slug, monthly_value: slug === 'enterprise' ? f.monthly_value : Number(selected?.price_monthly ?? 0) }));
               }}
             >
-              {plans.map((p: any) => <option key={p.slug} value={p.slug}>{p.name}</option>)}
+              {orderedPlans.map((p: any) => (
+                <option key={p.slug} value={normalizePlanSlug(p.slug)}>
+                  {formatPlanOptionLabel(p)}
+                </option>
+              ))}
             </select>
           </div>
           <div>

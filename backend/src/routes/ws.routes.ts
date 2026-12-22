@@ -16,6 +16,7 @@ import {
   flushQueuedCommands,
 } from '../lib/context';
 import { saveInventory, saveTelemetry } from '../lib/agent-ingest';
+import { verifyAgentMtls } from '../lib/mtls';
 
 export const wsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/ws', { websocket: true }, async (socket, req) => {
@@ -51,6 +52,16 @@ export const wsRoutes: FastifyPluginAsync = async (app) => {
     if (socket.readyState !== socket.OPEN) {
       app.log.info(`[WS] Agent socket closed before auth completed: ${machineId}`);
       return;
+    }
+
+    const mtls = verifyAgentMtls(req as any, machineId);
+    if (!mtls.allowed) {
+      app.log.warn(`[MTLS] Rejected ${machineId}: ${mtls.reason ?? 'unverified'} (source=${mtls.source})`);
+      socket.close(1008, 'mTLS client certificate required');
+      return;
+    }
+    if (mtls.mode !== 'off') {
+      app.log.info(`[MTLS] ${machineId}: verified=${mtls.verified} source=${mtls.source} cn=${mtls.subjectCN ?? '-'}`);
     }
 
     app.log.info(`[WS] Agent connected: ${machineId} (client: ${clientId})`);
