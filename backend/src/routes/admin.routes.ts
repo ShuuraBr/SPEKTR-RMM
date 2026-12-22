@@ -5,6 +5,7 @@ import { randomUUID, createHash, randomBytes } from 'crypto';
 import bcrypt from 'bcrypt';
 import {
   db,
+  cache,
   requireSuperAdmin,
   agentSockets,
   validate,
@@ -20,6 +21,7 @@ import {
   n,
   toPt,
   PLAN_TO_PT,
+  AGENT_VERSION,
 } from '../lib/context';
 
 export const adminRoutes: FastifyPluginAsync = async (app) => {
@@ -372,6 +374,203 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       `UPDATE client_payments SET status=?,paid_date=?,notes=? WHERE id=? AND client_id=?`,
       [status, paid_date || null, notes || null, req.params.pid, req.params.id]);
     return { ok: true };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Financeiro Global (Faturas Cross-Tenant + Geração em Lote)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/payments', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const statusFilter = String(req.query?.status ?? '').trim();
+    const refFilter = String(req.query?.reference ?? '').trim();
+    const where: string[] = ['1=1'];
+    const params: any[] = [];
+    if (statusFilter && ['pending', 'paid', 'overdue', 'cancelled'].includes(statusFilter)) {
+      where.push('cp.status = ?');
+      params.push(statusFilter);
+    }
+    if (refFilter) {
+      where.push('cp.reference = ?');
+      params.push(refFilter);
+    }
+
+    const [rows] = await db.execute(
+      `SELECT cp.id, cp.client_id, c.name AS client_name, c.plan AS client_plan,
+              cp.reference, cp.due_date, cp.amount, cp.payment_method,
+              CASE WHEN cp.status='pending' AND cp.due_date < CURDATE() THEN 'overdue' ELSE cp.status END AS status,
+              cp.paid_date, cp.notes, cp.created_at
+       FROM client_payments cp
+       INNER JOIN clients c ON c.id = cp.client_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY cp.due_date DESC, cp.created_at DESC
+       LIMIT 250`,
+      params
+    ).catch(() => [[]]) as any;
+
+    const list = Array.isArray(rows) ? rows : [];
+    const summary = list.reduce(
+      (acc: { paid: number; pending: number; overdue: number; paid_count: number; pending_count: number; overdue_count: number }, r: any) => {
+        const amt = Number(r.amount ?? 0);
+        if (r.status === 'paid') { acc.paid += amt; acc.paid_count++; }
+        else if (r.status === 'overdue') { acc.overdue += amt; acc.overdue_count++; }
+        else if (r.status === 'pending') { acc.pending += amt; acc.pending_count++; }
+        return acc;
+      },
+      { paid: 0, pending: 0, overdue: 0, paid_count: 0, pending_count: 0, overdue_count: 0 }
+    );
+
+    const [monthly] = await db.execute(
+      `SELECT reference,
+              COALESCE(SUM(CASE WHEN status='paid' THEN amount ELSE 0 END), 0) AS paid_amount,
+              COALESCE(SUM(CASE WHEN status IN ('pending','overdue') THEN amount ELSE 0 END), 0) AS open_amount,
+              COUNT(*) AS total_invoices
+       FROM client_payments
+       WHERE reference IS NOT NULL AND reference != ''
+       GROUP BY reference
+       ORDER BY reference DESC
+       LIMIT 6`
+    ).catch(() => [[]]) as any;
+
+    return {
+      payments: list,
+      summary,
+      monthly: Array.isArray(monthly) ? monthly.reverse() : [],
+    };
+  });
+
+  app.post('/api/admin/payments/generate-monthly', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const now = new Date();
+    const defaultRef = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const reference = /^\d{4}-\d{2}$/.test(String(req.body?.reference ?? ''))
+      ? String(req.body.reference)
+      : defaultRef;
+    const [yearStr, monthStr] = reference.split('-');
+
+    const [activeClients] = await db.execute(
+      `SELECT id, name, monthly_value, payment_day, payment_method
+       FROM clients
+       WHERE is_active = 1 AND deleted_at IS NULL AND COALESCE(monthly_value, 0) > 0`
+    ) as any;
+
+    let created = 0;
+    let skipped = 0;
+    for (const c of Array.isArray(activeClients) ? activeClients : []) {
+      const [exists] = await db.execute(
+        `SELECT id FROM client_payments WHERE client_id=? AND reference=? LIMIT 1`,
+        [c.id, reference]
+      ) as any;
+      if (exists?.length) {
+        skipped++;
+        continue;
+      }
+      const day = Math.min(28, Math.max(1, Number(c.payment_day) || 10));
+      const dueDate = `${yearStr}-${monthStr}-${String(day).padStart(2, '0')}`;
+      await db.execute(
+        `INSERT INTO client_payments (id, client_id, reference, due_date, amount, payment_method, status, notes)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', 'Gerada em lote pelo Painel Gerencial')`,
+        [randomUUID(), c.id, reference, dueDate, Number(c.monthly_value), c.payment_method || 'boleto']
+      );
+      created++;
+    }
+    return { ok: true, reference, created, skipped };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Funil de Pilotos / Trials (14 dias)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/trials', { preHandler: requireSuperAdmin }, async () => {
+    const [rows] = await db.execute(
+      `SELECT c.id, c.name, c.contact_email, c.contact_phone, c.cnpj, c.plan, c.max_devices,
+              c.monthly_value, c.is_active, c.created_at,
+              (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.deleted_at IS NULL) AS machines_count,
+              (SELECT COUNT(*) FROM machines m WHERE m.client_id=c.id AND m.status='online' AND m.deleted_at IS NULL) AS machines_online
+       FROM clients c
+       WHERE c.deleted_at IS NULL
+         AND c.id != 'default'
+         AND (COALESCE(c.monthly_value, 0) = 0 OR c.max_devices <= 10)
+       ORDER BY c.created_at DESC`
+    ).catch(() => [[]]) as any;
+
+    const nowMs = Date.now();
+    return (Array.isArray(rows) ? rows : []).map((c: any) => {
+      const createdMs = c.created_at ? new Date(c.created_at).getTime() : nowMs;
+      const daysElapsed = Math.max(0, Math.floor((nowMs - createdMs) / 86_400_000));
+      const daysRemaining = Math.max(0, 14 - daysElapsed);
+      return {
+        ...c,
+        days_elapsed: daysElapsed,
+        days_remaining: daysRemaining,
+        trial_status: !c.is_active ? 'suspended' : daysRemaining === 0 ? 'expired' : 'active',
+      };
+    });
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Saúde da Plataforma, Versões, Upsell & Renovações (NOC)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/platform-health', { preHandler: requireSuperAdmin }, async () => {
+    let dbOk = true;
+    try { await db.execute('SELECT 1'); } catch { dbOk = false; }
+    let redisOk = false;
+    try {
+      await cache.setex('admin:health:ping', 15, '1');
+      redisOk = true;
+    } catch { redisOk = false; }
+
+    const [[agentVersions], [upsellCandidates], [expiringContracts], [clientFleet]]: any = await Promise.all([
+      db.execute(
+        `SELECT COALESCE(NULLIF(agent_version,''), 'desconhecida') AS version,
+                COUNT(*) AS total,
+                SUM(status='online') AS online_count
+         FROM machines
+         WHERE deleted_at IS NULL AND status != 'archived'
+         GROUP BY version
+         ORDER BY total DESC`
+      ).catch(() => [[]]),
+      db.execute(
+        `SELECT c.id, c.name, c.plan, c.max_devices, c.monthly_value,
+                COUNT(m.id) AS machines_count
+         FROM clients c
+         LEFT JOIN machines m ON m.client_id = c.id AND m.deleted_at IS NULL AND m.status != 'archived'
+         WHERE c.is_active = 1 AND c.deleted_at IS NULL AND c.max_devices > 0
+         GROUP BY c.id, c.name, c.plan, c.max_devices, c.monthly_value
+         HAVING machines_count >= GREATEST(1, FLOOR(c.max_devices * 0.8))
+         ORDER BY (machines_count / c.max_devices) DESC`
+      ).catch(() => [[]]),
+      db.execute(
+        `SELECT id, name, plan, monthly_value, contract_end,
+                DATEDIFF(contract_end, CURDATE()) AS days_to_end
+         FROM clients
+         WHERE is_active = 1 AND deleted_at IS NULL
+           AND contract_end IS NOT NULL
+           AND contract_end <= DATE_ADD(CURDATE(), INTERVAL 45 DAY)
+         ORDER BY contract_end ASC`
+      ).catch(() => [[]]),
+      db.execute(
+        `SELECT COUNT(*) AS total_machines,
+                SUM(status='online') AS online_machines,
+                SUM(uptime_hours >= 336 AND status='online') AS high_uptime_machines,
+                SUM(agent_version IS NOT NULL AND agent_version != '' AND agent_version != ?) AS outdated_machines
+         FROM machines
+         WHERE deleted_at IS NULL AND status != 'archived'`,
+        [AGENT_VERSION]
+      ).catch(() => [[{ total_machines: 0, online_machines: 0, high_uptime_machines: 0, outdated_machines: 0 }]]),
+    ]);
+
+    const openSockets = Array.from(agentSockets.values()).filter((s: any) => s && s.readyState === 1).length;
+    return {
+      services: {
+        api: true,
+        mysql: dbOk,
+        redis: redisOk,
+        ws_connected_agents: openSockets,
+        target_agent_version: AGENT_VERSION,
+        uptime_seconds: Math.round(process.uptime()),
+      },
+      fleet: clientFleet?.[0] ?? { total_machines: 0, online_machines: 0, high_uptime_machines: 0, outdated_machines: 0 },
+      agent_versions: Array.isArray(agentVersions) ? agentVersions : [],
+      upsell_radar: Array.isArray(upsellCandidates) ? upsellCandidates : [],
+      expiring_contracts: Array.isArray(expiringContracts) ? expiringContracts : [],
+    };
   });
 
   // ══════════════════════════════════════════════════════════════

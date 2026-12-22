@@ -5,16 +5,21 @@ import {
   LayoutDashboard, Package, CreditCard,
   Plus, Search, RefreshCw, LogOut, ShieldCheck,
   ChevronRight, TrendingUp, Monitor, AlertTriangle,
-  Building2, DollarSign, ArrowLeft, Check, X,
+  Building2, ArrowLeft, Check, X,
   FileBarChart2, ScrollText, Settings, ExternalLink,
+  Rocket, Activity, Pencil,
 } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { apiFetch, getApiBase } from '@/lib/auth';
 import {
-  Badge, KpiCard, fmt, fmtDate, sortPlans,
+  Badge, KpiCard, fmt, sortPlans,
 } from '@/components/admin/admin-shared';
 import { ClientDetailModal } from '@/components/admin/ClientDetailModal';
 import { NewClientModal } from '@/components/admin/NewClientModal';
+import { PlanEditModal, PLAN_FEATURE_LABELS } from '@/components/admin/PlanEditModal';
+import { FinancialTab } from '@/components/admin/FinancialTab';
+import { TrialsTab } from '@/components/admin/TrialsTab';
+import { PlatformOpsTab } from '@/components/admin/PlatformOpsTab';
 
 const API = getApiBase();
 
@@ -24,11 +29,11 @@ const API = getApiBase();
 export default function AdminPage() {
   const router = useRouter();
   const { t, locale, setLocale } = useI18n();
-  const [tab, setTab] = useState<'dashboard'|'clients'|'plans'|'financial'>('dashboard');
+  const [tab, setTab] = useState<'dashboard'|'clients'|'trials'|'plans'|'financial'|'platform'>('dashboard');
   const [dash, setDash] = useState<any>(null);
   const [clients, setClients] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
-  const [payments, setPayments] = useState<any[]>([]);
+  const [editingPlan, setEditingPlan] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [filterPlan, setFilterPlan] = useState('');
   const [filterStatus, setFilterStatus] = useState('');
@@ -115,13 +120,7 @@ const filtered = clients.filter((c: any) => {
   // array of enabled keys, e.g. ["machines","inventory",...] — see
   // db/spektr_schema_railway.sql) and gated on in Sidebar.tsx. Order here
   // is display order in the plan card.
-  const FEAT_LABEL: Record<string, string> = {
-    machines: 'Máquinas', inventory: 'Inventário', telemetry: 'Telemetria',
-    map: 'Mapa', terminal: 'Terminal', deploy: 'Deploy', scripts: 'Scripts',
-    patches: 'Patches', usb: 'Controle de USB', processes: 'Processos',
-    rdp: 'Acesso Remoto (RDP)', ai: 'IA Preditiva', reports: 'Relatórios',
-    audit: 'Auditoria', resilience: 'Resiliência',
-  };
+  const FEAT_LABEL = PLAN_FEATURE_LABELS;
 
   return (
     <div className="min-h-screen bg-gray-950 text-white flex flex-col">
@@ -205,6 +204,20 @@ const filtered = clients.filter((c: any) => {
             </button>
 
             <button
+              onClick={() => setTab('trials')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'trials'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Rocket size={15} className={tab === 'trials' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>Pilotos &amp; Leads</span>
+              </span>
+            </button>
+
+            <button
               onClick={() => setTab('plans')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'plans'
@@ -243,6 +256,19 @@ const filtered = clients.filter((c: any) => {
             <p className="hidden md:block px-3 pt-4 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-500">
               Operação Global
             </p>
+            <button
+              onClick={() => setTab('platform')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'platform'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Activity size={15} className={tab === 'platform' ? 'text-[#00965E]' : 'text-gray-500'} />
+                <span>Saúde &amp; NOC</span>
+              </span>
+            </button>
             {[
               { label: 'Frota Global (RMM)', path: '/', icon: Monitor, badge: `${dash?.machines?.online ?? 0}/${dash?.machines?.total ?? 0}` },
               { label: 'Relatórios & ROI', path: '/reports', icon: FileBarChart2 },
@@ -455,45 +481,63 @@ const filtered = clients.filter((c: any) => {
             </div>
           )}
 
+          {/* ── TRIALS / PILOTOS 14D ── */}
+          {!loading && tab === 'trials' && (
+            <TrialsTab
+              onSelectClient={(cid) => setSelectedClient(cid)}
+              onRefreshAll={loadAll}
+            />
+          )}
+
           {/* ── PLANS ── */}
           {!loading && tab === 'plans' && (
             <div className="p-6 space-y-4">
-              <h1 className="text-xl font-bold text-white">Planos</h1>
+              <div className="flex items-center justify-between">
+                <div>
+                  <h1 className="text-xl font-bold text-white">Planos &amp; Precificação</h1>
+                  <p className="text-xs text-gray-500 mt-0.5">Clique em Editar para alterar preço mensal, limite de endpoints ou módulos.</p>
+                </div>
+              </div>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
                 {safePlans.map((p: any) => {
-                  // plans.features is a JSON *array* of enabled feature
-                  // keys (e.g. ["machines","inventory",...]), not a
-                  // {key: boolean} flags object — Object.entries() on an
-                  // array yields numeric-index keys ("0","1",...), which
-                  // is why this used to render as bare numbers with every
-                  // row checked (any non-empty string is truthy).
                   const raw = typeof p.features === 'string' ? JSON.parse(p.features || '[]') : (p.features ?? []);
                   const enabled: string[] = Array.isArray(raw) ? raw : Object.keys(raw).filter(k => raw[k]);
                   return (
-                    <div key={p.id} className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-white font-semibold">{p.name}</h3>
-                        <Badge plan={p.slug}/>
-                      </div>
-                      <p className="text-2xl font-bold text-amber-400">
-                        {p.price_monthly > 0 ? `R$ ${fmt(p.price_monthly)}` : 'Sob consulta'}
-                        {p.price_monthly > 0 && <span className="text-xs text-gray-500 font-normal">/mês</span>}
-                      </p>
-                      <div className="space-y-1 text-xs text-gray-400">
-                        <p>Até {p.max_machines >= 9999 ? 'ilimitadas' : p.max_machines} máquinas</p>
-                      </div>
-                      <div className="space-y-1">
-                        {Object.entries(FEAT_LABEL).map(([k, label]) => {
-                          const v = enabled.includes(k);
-                          return (
-                            <div key={k} className="flex items-center gap-2 text-xs">
-                              {v
-                                ? <Check size={11} className="text-emerald-400 flex-shrink-0"/>
-                                : <X size={11} className="text-gray-600 flex-shrink-0"/>}
-                              <span className={v ? 'text-gray-300' : 'text-gray-600'}>{label}</span>
-                            </div>
-                          );
-                        })}
+                    <div key={p.id} className="bg-gray-900 border border-gray-800 rounded-xl p-5 space-y-4 flex flex-col justify-between">
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <h3 className="text-white font-semibold">{p.name}</h3>
+                          <div className="flex items-center gap-1.5">
+                            <Badge plan={p.slug}/>
+                            <button
+                              onClick={() => setEditingPlan(p)}
+                              className="p-1.5 rounded-lg text-gray-400 hover:text-amber-400 hover:bg-white/5 transition-colors"
+                              title="Editar plano"
+                            >
+                              <Pencil size={13} />
+                            </button>
+                          </div>
+                        </div>
+                        <p className="text-2xl font-bold text-amber-400">
+                          {p.price_monthly > 0 ? `R$ ${fmt(p.price_monthly)}` : 'Sob consulta'}
+                          {p.price_monthly > 0 && <span className="text-xs text-gray-500 font-normal">/mês</span>}
+                        </p>
+                        <div className="space-y-1 text-xs text-gray-400">
+                          <p>Até {p.max_machines === 0 || p.max_machines >= 9999 ? 'ilimitadas' : p.max_machines} máquinas</p>
+                        </div>
+                        <div className="space-y-1">
+                          {Object.entries(FEAT_LABEL).map(([k, label]) => {
+                            const v = enabled.includes(k);
+                            return (
+                              <div key={k} className="flex items-center gap-2 text-xs">
+                                {v
+                                  ? <Check size={11} className="text-emerald-400 flex-shrink-0"/>
+                                  : <X size={11} className="text-gray-600 flex-shrink-0"/>}
+                                <span className={v ? 'text-gray-300' : 'text-gray-600'}>{label}</span>
+                              </div>
+                            );
+                          })}
+                        </div>
                       </div>
                       <div className="pt-2 border-t border-gray-800 flex justify-between text-xs text-gray-500">
                         <span><span className="text-emerald-400 font-semibold">{p.active_clients}</span> ativos</span>
@@ -508,49 +552,29 @@ const filtered = clients.filter((c: any) => {
 
           {/* ── FINANCIAL ── */}
           {!loading && tab === 'financial' && (
-            <div className="p-6 space-y-6">
-              <h1 className="text-xl font-bold text-white">Financeiro</h1>
-              <div className="grid grid-cols-3 gap-4">
-                <KpiCard icon={DollarSign}    label="MRR Total"        value={`R$ ${fmt(dash?.revenue?.mrr ?? 0)}`} color="emerald"/>
-                <KpiCard icon={AlertTriangle} label="Clientes vencidos" value={dash?.overdue?.count ?? 0} color="red"/>
-                <KpiCard icon={Building2}     label="Clientes ativos"  value={dash?.clients?.active ?? 0} color="amber"/>
-              </div>
-              <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
-                <div className="px-4 py-3 border-b border-gray-800">
-                  <h2 className="text-sm font-semibold text-gray-300">Receita por cliente</h2>
-                </div>
-                <table className="w-full">
-                  <thead><tr className="border-b border-gray-800">
-                    {['Cliente','Plano','Valor/mês','Vencimento','Contrato até'].map(h => (
-                      <th key={h} className="text-left text-xs text-gray-500 px-4 py-3 font-medium">{h}</th>
-                    ))}
-                  </tr></thead>
-                  <tbody>
-                    {clients.filter(c => c.is_active).sort((a, b) => b.monthly_value - a.monthly_value).map((c: any) => (
-                      <tr key={c.id} onClick={() => { setSelectedClient(c.id); setTab('clients'); }}
-                        className="border-b border-gray-800/50 hover:bg-gray-800/50 cursor-pointer transition-colors">
-                        <td className="px-4 py-3">
-                          <p className="text-sm text-gray-200">{c?.name ?? '—'}</p>
-                          <p className="text-xs text-gray-500">{c.contact_email}</p>
-                        </td>
-                        <td className="px-4 py-3"><Badge plan={c.plan}/></td>
-                        <td className="px-4 py-3 text-sm font-semibold text-amber-400">R$ {fmt(c.monthly_value)}</td>
-                        <td className="px-4 py-3 text-xs text-gray-400">Dia {c.payment_day || '—'} — {c.payment_method || '—'}</td>
-                        <td className="px-4 py-3 text-xs text-gray-500">{fmtDate(c.contract_end)}</td>
-                      </tr>
-                    ))}
-                    {clients.filter(c => c.is_active).length === 0 && (
-                      <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-600 text-sm">Nenhum cliente ativo.</td></tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <FinancialTab
+              dash={dash}
+              clients={clients}
+              onSelectClient={(cid) => setSelectedClient(cid)}
+              onRefreshAll={loadAll}
+            />
+          )}
+
+          {/* ── PLATFORM OPS / NOC ── */}
+          {!loading && tab === 'platform' && (
+            <PlatformOpsTab onSelectClient={(cid) => setSelectedClient(cid)} />
           )}
         </main>
       </div>
 
       {showNew && <NewClientModal plans={safePlans} onClose={() => setShowNew(false)} onCreated={loadAll}/>}
+      {editingPlan && (
+        <PlanEditModal
+          plan={editingPlan}
+          onClose={() => setEditingPlan(null)}
+          onSaved={loadAll}
+        />
+      )}
       {selectedClient && (
         <ClientDetailModal
           clientId={selectedClient}
