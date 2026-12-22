@@ -5,8 +5,13 @@ import { randomUUID } from 'crypto';
 import {
   db, requireAuth, validate,
   PatchJobCreateSchema, ThirdPartyScanSchema, ThirdPartyUpgradeSchema,
+  PatchRingAssignSchema, PatchRingRolloutCreateSchema,
   dispatchOrQueueCommand,
 } from '../lib/context';
+import {
+  partitionMachinesIntoRings, dispatchRingStage, nextRing,
+  RING_ORDER, type PatchRingName,
+} from '../lib/patch-rings';
 
 export const patchesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/patches', { preHandler: requireAuth }, async (req: any) => {
@@ -235,5 +240,171 @@ export const patchesRoutes: FastifyPluginAsync = async (app) => {
       cid ? [cid] : []
     ) as any;
     return r;
+  });
+
+  // ── Patching em Anéis (Canary -> Piloto -> Produção) ─────────
+  app.get('/api/patches/rings', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(
+      `SELECT m.id as machine_id, m.hostname, m.status, COALESCE(pra.ring, 'production') as ring, pra.updated_at
+       FROM machines m
+       LEFT JOIN patch_ring_assignments pra ON pra.machine_id = m.id
+       WHERE m.deleted_at IS NULL AND m.status != 'archived' ${cid ? 'AND m.client_id=?' : ''}
+       ORDER BY FIELD(COALESCE(pra.ring, 'production'), 'canary', 'pilot', 'production'), m.hostname`,
+      cid ? [cid] : []
+    ) as any;
+    return rows ?? [];
+  });
+
+  app.put('/api/patches/rings/:machineId', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(PatchRingAssignSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [mRows] = await db.execute(
+      `SELECT id, client_id FROM machines WHERE id=? ${cid ? 'AND client_id=?' : ''} LIMIT 1`,
+      cid ? [req.params.machineId, cid] : [req.params.machineId]
+    ) as any;
+    const m = mRows?.[0];
+    if (!m) return reply.status(404).send({ error: 'Máquina não encontrada' });
+
+    await db.execute(
+      `INSERT INTO patch_ring_assignments (machine_id, client_id, ring)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE ring=VALUES(ring), updated_at=NOW()`,
+      [m.id, m.client_id ?? cid ?? null, v.data.ring]
+    );
+    return { ok: true, machine_id: m.id, ring: v.data.ring };
+  });
+
+  app.get('/api/patches/rollouts', { preHandler: requireAuth }, async (req: any) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(
+      `SELECT id, client_id, name, patch_kind, targets_json, rings_json, current_ring,
+              current_job_id, status, max_failure_pct, bake_minutes, halt_reason,
+              stage_started_at, completed_at, created_at, updated_at
+       FROM patch_ring_rollouts
+       ${cid ? 'WHERE client_id=?' : ''}
+       ORDER BY created_at DESC LIMIT 50`,
+      cid ? [cid] : []
+    ) as any;
+    return (rows ?? []).map((r: any) => ({
+      ...r,
+      targets: typeof r.targets_json === 'string' ? JSON.parse(r.targets_json) : r.targets_json,
+      rings: typeof r.rings_json === 'string' ? JSON.parse(r.rings_json) : r.rings_json,
+    }));
+  });
+
+  app.post('/api/patches/rollouts', { preHandler: requireAuth }, async (req: any, reply) => {
+    const v = validate(PatchRingRolloutCreateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+
+    if (cid) {
+      const [owned] = await db.query(`SELECT id FROM machines WHERE id IN (?) AND client_id=?`, [v.data.machine_ids, cid]) as any;
+      const ownedSet = new Set((owned ?? []).map((x: any) => x.id));
+      if (v.data.machine_ids.some((id: string) => !ownedSet.has(id))) {
+        return reply.status(403).send({ error: 'Uma ou mais máquinas não pertencem à sua organização' });
+      }
+    }
+
+    const [assignedRows] = await db.query(
+      `SELECT machine_id, ring FROM patch_ring_assignments WHERE machine_id IN (?)`,
+      [v.data.machine_ids]
+    ) as any;
+    const explicitRings: Record<string, PatchRingName> = {};
+    for (const row of (assignedRows ?? [])) {
+      explicitRings[row.machine_id] = row.ring;
+    }
+
+    const rings = partitionMachinesIntoRings(v.data.machine_ids, explicitRings, {
+      canaryPct: v.data.canary_pct,
+      pilotPct: v.data.pilot_pct,
+    });
+
+    const firstRing = RING_ORDER.find((rn) => rings[rn].length > 0) ?? 'production';
+    const rolloutId = randomUUID();
+    const dispatched = await dispatchRingStage({
+      rolloutId,
+      clientId: cid,
+      name: v.data.name,
+      ring: firstRing,
+      patchKind: v.data.patch_kind,
+      machineIds: rings[firstRing],
+      targets: v.data.targets,
+    });
+
+    await db.execute(
+      `INSERT INTO patch_ring_rollouts
+         (id, client_id, name, patch_kind, targets_json, rings_json, current_ring,
+          current_job_id, status, max_failure_pct, bake_minutes, stage_started_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?, NOW())`,
+      [
+        rolloutId, cid, v.data.name, v.data.patch_kind,
+        JSON.stringify(v.data.targets), JSON.stringify(rings),
+        firstRing, dispatched.jobId, v.data.max_failure_pct, v.data.bake_minutes,
+      ]
+    );
+
+    return reply.status(201).send({
+      id: rolloutId,
+      current_ring: firstRing,
+      current_job_id: dispatched.jobId,
+      rings,
+      delivered_count: dispatched.delivered,
+      queued_count: dispatched.queued,
+    });
+  });
+
+  app.post('/api/patches/rollouts/:id/halt', { preHandler: requireAuth }, async (req: any, reply) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [res] = await db.execute(
+      `UPDATE patch_ring_rollouts SET status='halted', halt_reason='Pausado manualmente por operador', updated_at=NOW()
+       WHERE id=? AND status='running' ${cid ? 'AND client_id=?' : ''}`,
+      cid ? [req.params.id, cid] : [req.params.id]
+    ) as any;
+    if (res.affectedRows === 0) return reply.status(404).send({ error: 'Rollout ativo não encontrado' });
+    return { ok: true, status: 'halted' };
+  });
+
+  app.post('/api/patches/rollouts/:id/promote', { preHandler: requireAuth }, async (req: any, reply) => {
+    const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
+    const [rows] = await db.execute(
+      `SELECT id, client_id, name, patch_kind, targets_json, rings_json, current_ring, status
+       FROM patch_ring_rollouts WHERE id=? ${cid ? 'AND client_id=?' : ''} LIMIT 1`,
+      cid ? [req.params.id, cid] : [req.params.id]
+    ) as any;
+    const r = rows?.[0];
+    if (!r || !['running', 'halted'].includes(r.status)) {
+      return reply.status(404).send({ error: 'Rollout elegível não encontrado' });
+    }
+    const rings = typeof r.rings_json === 'string' ? JSON.parse(r.rings_json) : r.rings_json;
+    const targets = typeof r.targets_json === 'string' ? JSON.parse(r.targets_json) : r.targets_json;
+    let nextStage = nextRing(r.current_ring as PatchRingName);
+    while (nextStage && (!Array.isArray(rings[nextStage]) || rings[nextStage].length === 0)) {
+      nextStage = nextRing(nextStage);
+    }
+    if (!nextStage) {
+      await db.execute(
+        `UPDATE patch_ring_rollouts SET status='completed', completed_at=NOW(), updated_at=NOW() WHERE id=?`,
+        [r.id]
+      );
+      return { ok: true, status: 'completed' };
+    }
+    const dispatched = await dispatchRingStage({
+      rolloutId: r.id,
+      clientId: r.client_id,
+      name: r.name,
+      ring: nextStage,
+      patchKind: r.patch_kind,
+      machineIds: rings[nextStage],
+      targets,
+    });
+    await db.execute(
+      `UPDATE patch_ring_rollouts
+       SET status='running', current_ring=?, current_job_id=?, halt_reason=NULL, stage_started_at=NOW(), updated_at=NOW()
+       WHERE id=?`,
+      [nextStage, dispatched.jobId, r.id]
+    );
+    return { ok: true, current_ring: nextStage, current_job_id: dispatched.jobId, ...dispatched };
   });
 };

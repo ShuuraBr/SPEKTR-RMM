@@ -52,6 +52,39 @@ export const RefreshTokenSchema = z.object({
 export const LogoutSchema = z.object({
   refresh_token: z.string().optional(),
 });
+export const PatchRingAssignSchema = z.object({
+  ring: z.enum(['canary', 'pilot', 'production']),
+});
+export const PatchRingRolloutCreateSchema = z.object({
+  name: z.string().trim().min(2, 'Nome do rollout obrigatório').max(160),
+  patch_kind: z.enum(['windows', 'third_party']).default('windows'),
+  machine_ids: idList.min(1, 'Selecione ao menos uma máquina'),
+  targets: z.array(z.string().trim().min(1)).min(1, 'Informe ao menos um KB ou pacote').max(200),
+  max_failure_pct: z.coerce.number().min(0).max(100).default(10),
+  bake_minutes: z.coerce.number().min(0).max(10080).default(60),
+  canary_pct: z.coerce.number().min(0).max(50).default(10),
+  pilot_pct: z.coerce.number().min(0).max(70).default(25),
+});
+export const SsoProviderUpsertSchema = z.object({
+  provider_type: z.enum(['entra', 'google', 'oidc']),
+  display_name: z.string().trim().min(2).max(120),
+  issuer_url: z.string().trim().min(2).max(500),
+  oauth_client_id: z.string().trim().min(4).max(255),
+  oauth_client_secret: z.string().trim().min(4).max(500),
+  allowed_domains: z.array(z.string().trim().min(2)).max(30).optional().default([]),
+  auto_provision: z.boolean().optional().default(true),
+  default_role: z.enum(['admin', 'technician', 'viewer']).optional().default('technician'),
+  enabled: z.boolean().optional().default(true),
+});
+export const AsaasSubscribeSchema = z.object({
+  client_id: z.string().trim().optional(),
+  plan_slug: z.enum(['Básico', 'Intermediário', 'Premium', 'Enterprise']),
+  billing_type: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD']).default('PIX'),
+  cycle: z.enum(['MONTHLY', 'QUARTERLY', 'SEMIANNUALLY', 'YEARLY']).default('MONTHLY'),
+  value_brl: z.coerce.number().positive('Valor deve ser positivo'),
+  cpf_cnpj: z.string().trim().min(11, 'Informe CPF ou CNPJ válido').max(20),
+  next_due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use formato YYYY-MM-DD').optional(),
+});
 
 export const ClientUpsertSchema = z.object({
   name: z.string().trim().min(1, 'Nome obrigatório'),

@@ -40,6 +40,8 @@ import { backstageRoutes } from './routes/backstage.routes';
 import { networkRoutes } from './routes/network.routes';
 import { ticketsRoutes } from './routes/tickets.routes';
 import { mobileRoutes } from './routes/mobile.routes';
+import { ssoRoutes } from './routes/sso.routes';
+import { billingRoutes } from './routes/billing.routes';
 import { wsRoutes } from './routes/ws.routes';
 
 const app = Fastify({ logger: true, trustProxy: true });
@@ -274,6 +276,8 @@ async function main() {
   await app.register(networkRoutes);
   await app.register(ticketsRoutes);
   await app.register(mobileRoutes);
+  await app.register(ssoRoutes);
+  await app.register(billingRoutes);
   await app.register(wsRoutes);
 
   await initWsClusterBus(app.log).catch((err) => {

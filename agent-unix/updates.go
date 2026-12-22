@@ -141,21 +141,25 @@ func scanUnixPendingPatches() []UnixPendingPackage {
 	}
 	if _, err := exec.LookPath("dnf"); err == nil {
 		out, _ := execBounded(30*time.Second, "dnf", "-q", "check-update")
-		var list []UnixPendingPackage
-		for _, line := range strings.Split(out, "\n") {
-			f := strings.Fields(line)
-			if len(f) >= 2 && strings.Contains(f[0], ".") && validUnixPkgRegex.MatchString(f[0]) {
-				list = append(list, UnixPendingPackage{
-					PackageID:        f[0],
-					Name:             f[0],
-					AvailableVersion: f[1],
-					Source:           "dnf",
-				})
-			}
-		}
-		return list
+		return parseDnfCheckUpdate(out)
 	}
 	return nil
+}
+
+func parseDnfCheckUpdate(output string) []UnixPendingPackage {
+	var list []UnixPendingPackage
+	for _, line := range strings.Split(output, "\n") {
+		f := strings.Fields(strings.TrimSpace(line))
+		if len(f) >= 2 && strings.Contains(f[0], ".") && validUnixPkgRegex.MatchString(f[0]) {
+			list = append(list, UnixPendingPackage{
+				PackageID:        f[0],
+				Name:             f[0],
+				AvailableVersion: f[1],
+				Source:           "dnf",
+			})
+		}
+	}
+	return list
 }
 
 func installUnixPatches(pkgIDs []string) (string, int) {

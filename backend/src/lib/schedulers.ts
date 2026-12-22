@@ -8,6 +8,7 @@ import { checkMaintenanceWindows } from './maintenance';
 import { pollAllNetworkDevices } from '../routes/network.routes';
 import { runMonthlyExecutiveReportsCron } from './executive-email';
 import { checkHighUptimeAlerts } from './uptime-monitor';
+import { advanceEligibleRingRollouts } from './patch-rings';
 
 export function startSchedulers(app: FastifyInstance): void {
   // Background Workers & Tasks (Autonomous AI & Predictive Health)
@@ -81,5 +82,10 @@ export function startSchedulers(app: FastifyInstance): void {
   // Alerta proativo de uptime contínuo > 14 dias (todo dia às 09:00)
   new CronJob('0 9 * * *', async () => {
     await checkHighUptimeAlerts(app.log);
+  }, null, true, 'America/Sao_Paulo');
+
+  // Patching em Anéis (Canary -> Piloto -> Produção): avaliação automática a cada 5 min
+  new CronJob('*/5 * * * *', async () => {
+    await advanceEligibleRingRollouts(app.log);
   }, null, true, 'America/Sao_Paulo');
 }

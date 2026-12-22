@@ -106,7 +106,62 @@ export const ticketsRoutes: FastifyPluginAsync = async (app) => {
   });
 
   // ══════════════════════════════════════════════════════════════
-  // 2. LISTAR CHAMADOS (MULTI-TENANT)
+  // 2. RESUMO DE SLA (Critical 1h / High 4h / Normal 24h / Low 72h)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/tickets/sla-summary', { preHandler: requireAuth }, async (req: any) => {
+    const isSuper = req.user?.role === 'superadmin';
+    const cid = isSuper ? null : (req.user?.client_id ?? 'default');
+    const [rows]: any = await db.execute(
+      `SELECT priority, status, created_at, resolved_at
+       FROM support_tickets
+       ${cid ? 'WHERE client_id=?' : ''}
+       ORDER BY created_at DESC LIMIT 500`,
+      cid ? [cid] : []
+    );
+
+    const slaHoursByPriority: Record<string, number> = {
+      critical: 1,
+      high: 4,
+      normal: 24,
+      low: 72,
+    };
+    const now = Date.now();
+    let total = 0;
+    let openCount = 0;
+    let breachedOpen = 0;
+    let atRiskOpen = 0;
+    let metCount = 0;
+
+    for (const r of (rows ?? [])) {
+      total++;
+      const slaMs = (slaHoursByPriority[r.priority] ?? 24) * 3_600_000;
+      const createdMs = new Date(r.created_at).getTime();
+      const dueMs = createdMs + slaMs;
+      const isClosed = r.status === 'resolved' || r.status === 'closed';
+      if (isClosed) {
+        const endMs = r.resolved_at ? new Date(r.resolved_at).getTime() : now;
+        if (endMs <= dueMs) metCount++;
+      } else {
+        openCount++;
+        if (now > dueMs) breachedOpen++;
+        else if (dueMs - now <= slaMs * 0.25) atRiskOpen++;
+        else metCount++;
+      }
+    }
+
+    const compliancePct = total > 0 ? Number(((metCount / total) * 100).toFixed(1)) : 100;
+    return {
+      sla_targets_hours: slaHoursByPriority,
+      total_evaluated: total,
+      open_count: openCount,
+      breached_open: breachedOpen,
+      at_risk_open: atRiskOpen,
+      compliance_pct: compliancePct,
+    };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // 3. LISTAR CHAMADOS (MULTI-TENANT)
   // ══════════════════════════════════════════════════════════════
   app.get('/api/tickets', { preHandler: requireAuth }, async (req: any) => {
     const isSuper = req.user?.role === 'superadmin';

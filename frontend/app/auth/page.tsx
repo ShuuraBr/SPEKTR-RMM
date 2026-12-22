@@ -10,11 +10,20 @@ function AuthReceiver() {
   const params = useSearchParams();
 
   useEffect(() => {
-    const token = params.get('_t');
-    const user  = params.get('_u');
+    // Suporta hash fragment (#_t=...&_rt=...&_u=... — usado no callback OIDC SSO sem expor token em logs)
+    // e query params (?_t=...&_u=... — retrocompatibilidade localhost->IP).
+    const hashRaw = typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : '';
+    const hashParams = hashRaw ? new URLSearchParams(hashRaw) : null;
+    const token = hashParams?.get('_t') || params.get('_t');
+    const refreshToken = hashParams?.get('_rt') || params.get('_rt');
+    const user = hashParams?.get('_u') || params.get('_u');
+
     if (token) {
       localStorage.setItem('spektr_token', token);
       document.cookie = `spektr_token=${token}; path=/; max-age=86400; SameSite=Lax`;
+    }
+    if (refreshToken) {
+      localStorage.setItem('spektr_refresh_token', refreshToken);
     }
     if (user) {
       try {

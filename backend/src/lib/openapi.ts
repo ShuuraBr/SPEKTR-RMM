@@ -15,6 +15,10 @@ import {
   CompanyUserUpdateSchema,
   AdminImpersonateSchema,
   AgentUpdateNotifySchema,
+  PatchRingAssignSchema,
+  PatchRingRolloutCreateSchema,
+  SsoProviderUpsertSchema,
+  AsaasSubscribeSchema,
 } from './schemas';
 
 function safeZodToSchema(schema: z.ZodTypeAny): Record<string, any> {
@@ -42,6 +46,10 @@ export function buildOpenApiSpec(version: string, serverUrl = 'https://api-spekt
     CompanyUserUpdateRequest: safeZodToSchema(CompanyUserUpdateSchema),
     AdminImpersonateRequest: safeZodToSchema(AdminImpersonateSchema),
     AgentUpdateNotifyRequest: safeZodToSchema(AgentUpdateNotifySchema),
+    PatchRingAssignRequest: safeZodToSchema(PatchRingAssignSchema),
+    PatchRingRolloutCreateRequest: safeZodToSchema(PatchRingRolloutCreateSchema),
+    SsoProviderUpsertRequest: safeZodToSchema(SsoProviderUpsertSchema),
+    AsaasSubscribeRequest: safeZodToSchema(AsaasSubscribeSchema),
     ErrorResponse: {
       type: 'object',
       properties: { error: { type: 'string' } },
@@ -241,6 +249,61 @@ export function buildOpenApiSpec(version: string, serverUrl = 'https://api-spekt
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: jsonBody('AdminImpersonateRequest'),
           responses: { '200': { description: 'Token temporário de impersonação' } },
+        },
+      },
+      '/api/patches/rollouts': {
+        get: {
+          tags: ['Machines'],
+          summary: 'Listar rollouts progressivos em anéis (Canary -> Piloto -> Produção)',
+          security: bearer,
+          responses: { '200': { description: 'Lista de rollouts' } },
+        },
+        post: {
+          tags: ['Machines'],
+          summary: 'Iniciar rollout progressivo de patches por anéis com auto-halt',
+          security: bearer,
+          requestBody: jsonBody('PatchRingRolloutCreateRequest'),
+          responses: { '201': { description: 'Rollout iniciado no anel Canary' } },
+        },
+      },
+      '/api/sso/providers': {
+        post: {
+          tags: ['Auth'],
+          summary: 'Configurar provedor SSO OIDC (Microsoft Entra ID / Google Workspace / OIDC)',
+          security: bearer,
+          requestBody: jsonBody('SsoProviderUpsertRequest'),
+          responses: { '200': { description: 'Provedor salvo' } },
+        },
+      },
+      '/api/auth/sso/discover': {
+        get: {
+          tags: ['Auth'],
+          summary: 'Descobrir provedor SSO ativo por domínio de e-mail',
+          responses: { '200': { description: 'Provedores correspondentes' } },
+        },
+      },
+      '/api/billing/asaas/subscribe': {
+        post: {
+          tags: ['Admin'],
+          summary: 'Criar assinatura recorrente Asaas (PIX / Boleto / Cartão)',
+          security: bearer,
+          requestBody: jsonBody('AsaasSubscribeRequest'),
+          responses: { '201': { description: 'Assinatura e cobrança inicial criadas' } },
+        },
+      },
+      '/api/billing/asaas/webhook': {
+        post: {
+          tags: ['Admin'],
+          summary: 'Webhook Asaas (autenticado por asaas-access-token)',
+          responses: { '200': { description: 'Evento processado' } },
+        },
+      },
+      '/api/tickets/sla-summary': {
+        get: {
+          tags: ['Machines'],
+          summary: 'Resumo de cumprimento de SLA dos chamados de Help Desk',
+          security: bearer,
+          responses: { '200': { description: 'Métricas de SLA' } },
         },
       },
     },
