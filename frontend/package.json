@@ -7,7 +7,8 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --no-warnings --experimental-strip-types --test test/*.test.ts"
+    "test": "node --no-warnings --experimental-strip-types --test test/*.test.ts",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@tailwindcss/postcss": "^4.3.5",
@@ -46,5 +47,8 @@
     "semver@6": "^6.3.2",
     "semver@7": "^7.8.6",
     "undici": "^7.30.5"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1"
   }
 }

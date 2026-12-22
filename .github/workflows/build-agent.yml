@@ -24,7 +24,7 @@ jobs:
 
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.23'
+          go-version: '1.26.0'
 
       - name: Test Unix agent
         working-directory: agent-unix
@@ -79,6 +79,36 @@ jobs:
           GOOS=linux  GOARCH=arm64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-linux-arm64 .
           GOOS=darwin GOARCH=amd64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-darwin-amd64 .
           GOOS=darwin GOARCH=arm64 go build -ldflags="-s -w" -o ../backend/agent-binary/spektr-agent-darwin-arm64 .
+
+      - name: Publish binaries to GitHub Release (latest)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="agent-latest"
+          sha256sum backend/agent-binary/spektr-agent.exe \
+                    backend/agent-binary/spektr-agent-linux-amd64 \
+                    backend/agent-binary/spektr-agent-linux-arm64 \
+                    backend/agent-binary/spektr-agent-darwin-amd64 \
+                    backend/agent-binary/spektr-agent-darwin-arm64 > backend/agent-binary/SHA256SUMS.txt
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" \
+              backend/agent-binary/spektr-agent.exe \
+              backend/agent-binary/spektr-agent-linux-amd64 \
+              backend/agent-binary/spektr-agent-linux-arm64 \
+              backend/agent-binary/spektr-agent-darwin-amd64 \
+              backend/agent-binary/spektr-agent-darwin-arm64 \
+              backend/agent-binary/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" \
+              backend/agent-binary/spektr-agent.exe \
+              backend/agent-binary/spektr-agent-linux-amd64 \
+              backend/agent-binary/spektr-agent-linux-arm64 \
+              backend/agent-binary/spektr-agent-darwin-amd64 \
+              backend/agent-binary/spektr-agent-darwin-arm64 \
+              backend/agent-binary/SHA256SUMS.txt \
+              --title "Spektr Agent (Latest Automated Build)" \
+              --notes "Binários oficiais gerados pelo CI com SHA256SUMS.txt."
+          fi
 
       - name: Commit binary if it changed
         run: |
