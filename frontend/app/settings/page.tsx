@@ -650,7 +650,25 @@ export default function SettingsPage() {
 
                 {currentMod.id === 'sso' && <SsoProvidersPanel />}
 
-                {currentMod.id === 'billing' && <AsaasBillingPanel />}
+                {currentMod.id === 'billing' && (
+                  isSuperAdmin ? (
+                    <div className="bg-[#0B1224] border border-gray-800 rounded-xl p-6 space-y-3">
+                      <h3 className="text-sm font-semibold text-white">Conta Proprietária da Plataforma (Superadmin)</h3>
+                      <p className="text-xs text-gray-400 leading-relaxed">
+                        Você é o dono da aplicação Spektr RMM — sua conta não possui plano comercial nem assinatura vinculada.
+                        Para emitir cobranças PIX/Boleto, Links de Pagamento, NFS-e e acompanhar faturas dos clientes, acesse o Painel Gerencial.
+                      </p>
+                      <a
+                        href="/admin"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold"
+                      >
+                        Abrir Painel Gerencial (/admin)
+                      </a>
+                    </div>
+                  ) : (
+                    <AsaasBillingPanel />
+                  )
+                )}
 
                 {currentMod.id === 'security' && (
                   <div className="space-y-6">

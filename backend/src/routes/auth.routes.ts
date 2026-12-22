@@ -32,6 +32,10 @@ function otpEmailHtml(code: string) {
   `;
 }
 
+const ALL_PLATFORM_FEATURES: string[] = Object.values(PLAN_FEATURES)
+  .flat()
+  .filter((v, i, a) => a.indexOf(v) === i);
+
 async function finishLogin(user: any, clientIp = '127.0.0.1', userAgent = '') {
   await db.execute('UPDATE users SET last_login=NOW() WHERE id=?', [user.id]);
   recordAuthEvent('login');
@@ -43,9 +47,10 @@ async function finishLogin(user: any, clientIp = '127.0.0.1', userAgent = '') {
     details: { role: user.role, name: user.name },
     ip: clientIp,
   }).catch(() => {});
+  const isSuperAdmin = user.role === 'superadmin';
   let client = null;
   let plan = null;
-  if (user.client_id) {
+  if (!isSuperAdmin && user.client_id) {
     const [clients] = await db.execute(`SELECT id,name,plan,max_devices FROM clients WHERE id=?`, [user.client_id]) as any;
     if (clients.length) {
       client = clients[0];
@@ -63,9 +68,10 @@ async function finishLogin(user: any, clientIp = '127.0.0.1', userAgent = '') {
   } catch {
     // Non-fatal if user_refresh_tokens table is still initializing
   }
-  const planSlug: string = resolvePlanSlug(client?.plan);
-  const features: string[] = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
-  const isSuperAdmin = user.role === 'superadmin';
+  const planSlug: string | null = isSuperAdmin ? null : resolvePlanSlug(client?.plan);
+  const features: string[] = isSuperAdmin
+    ? ALL_PLATFORM_FEATURES
+    : (PLAN_FEATURES[planSlug ?? 'Básico'] ?? PLAN_FEATURES['Básico']);
   return {
     token,
     ...(refreshToken ? { refresh_token: refreshToken } : {}),
@@ -74,9 +80,9 @@ async function finishLogin(user: any, clientIp = '127.0.0.1', userAgent = '') {
       email: user.email,
       name: user.name,
       role: user.role,
-      client_id: user.client_id,
+      client_id: isSuperAdmin ? null : user.client_id,
       plan: planSlug,
-      features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v, i, a) => a.indexOf(v) === i) : features,
+      features,
     },
     client,
     plan,
@@ -285,7 +291,8 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
     let client = null;
     let plan = null;
-    if (user.client_id) {
+    const isSuperAdmin = user.role === 'superadmin';
+    if (!isSuperAdmin && user.client_id) {
       const [clients] = await db.execute(`SELECT id,name,plan,max_devices FROM clients WHERE id=?`, [user.client_id]) as any;
       if (clients.length) {
         client = clients[0];
@@ -300,9 +307,10 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       role: user.role,
       client_id: user.client_id ?? null,
     });
-    const planSlug = resolvePlanSlug(client?.plan);
-    const features = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
-    const isSuperAdmin = user.role === 'superadmin';
+    const planSlug: string | null = isSuperAdmin ? null : resolvePlanSlug(client?.plan);
+    const features = isSuperAdmin
+      ? ALL_PLATFORM_FEATURES
+      : (PLAN_FEATURES[planSlug ?? 'Básico'] ?? PLAN_FEATURES['Básico']);
     recordAuthEvent('refresh');
 
     return {
@@ -313,9 +321,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
         email: user.email,
         name: user.name,
         role: user.role,
-        client_id: user.client_id,
+        client_id: isSuperAdmin ? null : user.client_id,
         plan: planSlug,
-        features: isSuperAdmin ? Object.values(PLAN_FEATURES).flat().filter((v, i, a) => a.indexOf(v) === i) : features,
+        features,
       },
       client,
       plan,
@@ -361,6 +369,16 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     ) as any;
     const u = rows[0];
     if (!u) return null;
+    if (u.role === 'superadmin') {
+      return {
+        ...u,
+        client_id: null,
+        client_name: null,
+        plan: null,
+        max_devices: null,
+        features: ALL_PLATFORM_FEATURES,
+      };
+    }
     const plan: string = resolvePlanSlug(u.plan);
     const features: string[] = PLAN_FEATURES[plan] ?? PLAN_FEATURES['Básico'];
     return { ...u, plan, features };
@@ -370,6 +388,9 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const role = req.user?.role;
     if (!['superadmin', 'owner', 'admin'].includes(role)) {
       return reply.status(403).send({ error: 'Apenas Administradores ou Proprietários podem alterar o plano da organização.' });
+    }
+    if (role === 'superadmin' && (!req.user.client_id || req.user.client_id === 'default')) {
+      return reply.status(400).send({ error: 'Conta proprietária da plataforma não possui plano comercial vinculado.' });
     }
     const v = validate(ClientPlanSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
@@ -564,7 +585,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     let companies: any[] | undefined;
     if (isSuperAdmin) {
       const [cRows] = await db.execute(
-        `SELECT id, name, plan FROM clients WHERE is_active=1 ORDER BY CASE WHEN id='default' THEN 0 ELSE 1 END, name ASC`
+        `SELECT id, name, plan FROM clients WHERE is_active=1 AND id != 'default' AND deleted_at IS NULL ORDER BY name ASC`
       ) as any;
       companies = cRows;
     }

@@ -514,7 +514,7 @@ export default function Sidebar() {
               <p className="text-xs text-gray-300 truncate font-medium">{user.name}</p>
               <p className="text-[10px] text-gray-500 truncate">{user.role}</p>
             </div>
-            {user.plan && (
+            {!isSuperAdmin && user.plan && (
               <button onClick={() => setShowPlanModal(true)}
                 className="px-1.5 py-0.5 rounded text-[9px] font-semibold hover:opacity-80 transition-opacity"
                 style={{background: user.plan==='Premium'?'#f59e0b':user.plan==='Intermediário'?'#3b82f6':'#6b7280', color:'#0a0f1e'}}
@@ -522,7 +522,7 @@ export default function Sidebar() {
                 {user.plan}
               </button>
             )}
-            {showPlanModal && (
+            {!isSuperAdmin && showPlanModal && (
               <PlanModal
                 currentPlan={user.plan ?? 'Básico'}
                 onClose={() => setShowPlanModal(false)}
