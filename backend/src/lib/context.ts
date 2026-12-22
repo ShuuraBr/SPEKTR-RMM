@@ -6,7 +6,9 @@ import { getCache, CacheClient } from './redis';
 import { sendMail } from './mailer';
 import { signCommand, verifyCommand } from './hmac';
 import { isTokenRevoked } from './sessions';
-import { recordAuthEvent } from './metrics';
+import { recordAuthEvent, recordOfflineAlert } from './metrics';
+import { WsClusterBus } from './ws-bus';
+import { OfflineAlertCorrelator } from './alert-correlator';
 import jwt from 'jsonwebtoken';
 import { TOTP, Secret } from 'otpauth';
 import { randomBytes, randomInt, randomUUID, createHash } from 'crypto';
@@ -20,6 +22,7 @@ export * from './schemas';
 
 export const db: Pool = getDB();
 export const cache: CacheClient = getCache();
+export const wsBus = new WsClusterBus(cache);
 
 export const n = (v: any): any => (v === undefined || v === '' ? null : v);
 export const JWT_SECRET = (() => {
@@ -85,19 +88,86 @@ export const agentRequests = new Map<string, {
   timer: ReturnType<typeof setTimeout>;
 }>();
 
-export function agentRequest(machineId: string, msgType: string, payload: any = {}, timeoutMs = 15000): Promise<any> {
-  const socket = agentSockets.get(machineId);
-  if (!socket) return Promise.reject(new Error('Agente offline'));
-  const requestId = randomBytes(16).toString('hex');
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      agentRequests.delete(requestId);
-      reject(new Error('Timeout aguardando resposta do agente'));
-    }, timeoutMs);
-    agentRequests.set(requestId, { resolve, reject, timer });
-    const signed = signCommand(msgType, { ...payload, request_id: requestId });
-    socket.send(JSON.stringify(signed));
+export function initWsClusterBus(log?: { info: (m: string) => void; warn: (m: string) => void }): Promise<void> {
+  return wsBus.start({
+    log,
+    onRemoteCommand: async (env) => {
+      const sock = agentSockets.get(env.machineId);
+      if (!sock || sock.readyState !== sock.OPEN) {
+        if (env.kind === 'rpc' && env.replyTo && env.requestId) {
+          await wsBus.publishRpcError(env.replyTo, env.requestId, 'Agente offline');
+        }
+        return;
+      }
+      if (env.kind === 'rpc' && env.replyTo && env.requestId) {
+        wsBus.trackRemoteRpc(env.requestId, env.replyTo);
+        const signed = signCommand(env.commandType, { ...env.payload, request_id: env.requestId });
+        sock.send(JSON.stringify(signed));
+        return;
+      }
+      const signed = signCommand(env.commandType, env.payload);
+      sock.send(JSON.stringify(signed));
+    },
+    onRemoteRpcReply: (reply) => {
+      const pending = agentRequests.get(reply.requestId);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      agentRequests.delete(reply.requestId);
+      if (reply.error) pending.reject(new Error(reply.error));
+      else pending.resolve(reply.payload);
+    },
   });
+}
+
+export async function agentRequest(machineId: string, msgType: string, payload: any = {}, timeoutMs = 15000): Promise<any> {
+  const socket = agentSockets.get(machineId);
+  if (socket && socket.readyState === socket.OPEN) {
+    const requestId = randomBytes(16).toString('hex');
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        agentRequests.delete(requestId);
+        reject(new Error('Timeout aguardando resposta do agente'));
+      }, timeoutMs);
+      agentRequests.set(requestId, { resolve, reject, timer });
+      const signed = signCommand(msgType, { ...payload, request_id: requestId });
+      socket.send(JSON.stringify(signed));
+    });
+  }
+
+  // Multi-instance Redis Pub/Sub relay fallback
+  if (wsBus.isClusterReady()) {
+    const owner = await wsBus.getOwner(machineId);
+    if (owner && owner !== wsBus.instanceId) {
+      const requestId = randomBytes(16).toString('hex');
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          agentRequests.delete(requestId);
+          reject(new Error('Timeout aguardando resposta do agente (cluster)'));
+        }, timeoutMs);
+        agentRequests.set(requestId, { resolve, reject, timer });
+        wsBus.publishCommand(owner, {
+          kind: 'rpc',
+          machineId,
+          commandType: msgType,
+          payload,
+          requestId,
+          replyTo: wsBus.instanceId,
+        }).then((sent) => {
+          if (!sent) {
+            clearTimeout(timer);
+            agentRequests.delete(requestId);
+            reject(new Error('Agente offline'));
+          }
+        }).catch((err) => {
+          clearTimeout(timer);
+          agentRequests.delete(requestId);
+          reject(err);
+        });
+      });
+    }
+  }
+
+  return Promise.reject(new Error('Agente offline'));
 }
 
 // ── Persistent Offline Command Queue ──────────────────────────
@@ -108,7 +178,7 @@ export interface DispatchResult {
 }
 
 /**
- * Envia comando imediatamente se o agente estiver conectado via WebSocket.
+ * Envia comando imediatamente se o agente estiver conectado via WebSocket (nesta ou em outra réplica).
  * Caso contrário, persiste na tabela `agent_command_queue` para entrega automática
  * com assinatura HMAC fresca assim que o agente reconectar.
  */
@@ -129,6 +199,22 @@ export async function dispatchOrQueueCommand(
       // Fallback silencioso para fila persistente caso o socket tenha caído no instante do envio
     }
   }
+
+  if (wsBus.isClusterReady()) {
+    const owner = await wsBus.getOwner(machineId);
+    if (owner && owner !== wsBus.instanceId) {
+      const relayed = await wsBus.publishCommand(owner, {
+        kind: 'command',
+        machineId,
+        commandType,
+        payload,
+      });
+      if (relayed) {
+        return { delivered: true, queued: false };
+      }
+    }
+  }
+
   const queueId = randomUUID();
   await db.execute(
     `INSERT INTO agent_command_queue (id, machine_id, client_id, command_type, payload, status, expires_at)
@@ -285,40 +371,107 @@ export function alertEmailHtml(title: string, lines: string[], color: string) {
   `;
 }
 
-export function scheduleOfflineAlert(machineId: string) {
-  const existing = offlineAlertTimers.get(machineId);
-  if (existing) clearTimeout(existing);
-  const timer = setTimeout(async () => {
-    offlineAlertTimers.delete(machineId);
+const offlineAlertCorrelator = new OfflineAlertCorrelator({
+  debounceMs: OFFLINE_ALERT_DELAY_MS,
+  correlationWindowMs: Number(process.env.OFFLINE_CORRELATION_WINDOW_MS ?? 10_000),
+  correlationThreshold: Number(process.env.OFFLINE_CORRELATION_THRESHOLD ?? 3),
+  resolveMachine: async (machineId) => {
     const [rows] = await db.execute(
-      `SELECT m.hostname, m.status, m.client_id, c.contact_email FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
+      `SELECT m.id, m.hostname, m.status, m.client_id, m.ip_local, m.ip_public, c.contact_email
+       FROM machines m LEFT JOIN clients c ON c.id=m.client_id WHERE m.id=?`,
       [machineId]
     ) as any;
-    const m = rows[0];
-    if (!m || m.status !== 'offline') return;
-    if (m.contact_email) {
-      await sendMail(m.contact_email, `⚠️ Máquina offline: ${m.hostname}`,
+    const m = rows?.[0];
+    if (!m || m.status !== 'offline') return null;
+    return {
+      machineId: m.id,
+      hostname: m.hostname,
+      clientId: m.client_id ?? 'default',
+      contactEmail: m.contact_email ?? null,
+      ipLocal: m.ip_local ?? null,
+      ipPublic: m.ip_public ?? null,
+    };
+  },
+  onSingleAlert: async (m) => {
+    recordOfflineAlert('individual');
+    if (m.contactEmail) {
+      await sendMail(
+        m.contactEmail,
+        `⚠️ Máquina offline: ${m.hostname}`,
         alertEmailHtml('Máquina offline', [
           `A máquina <strong>${m.hostname}</strong> está desconectada há mais de 2 minutos.`,
-        ], '#ef4444'));
+        ], '#ef4444')
+      );
     }
     const { emitWebhookEvent } = await import('./webhooks');
     await emitWebhookEvent({
-      clientId: m.client_id,
+      clientId: m.clientId,
       event: 'machine_offline',
       severity: 'critical',
       title: `Máquina Offline: ${m.hostname}`,
       message: `A máquina ${m.hostname} está desconectada há mais de 2 minutos.`,
-      machineId,
+      machineId: m.machineId,
       hostname: m.hostname,
     });
-  }, OFFLINE_ALERT_DELAY_MS);
-  offlineAlertTimers.set(machineId, timer);
+  },
+  onCorrelatedOutage: async (incident) => {
+    recordOfflineAlert('correlated');
+    const hostnames = incident.machines.map((m) => m.hostname);
+    const previewHosts = hostnames.slice(0, 12).join(', ') + (hostnames.length > 12 ? ` (+${hostnames.length - 12})` : '');
+    const title = `Queda Correlacionada (${incident.machines.length} máquinas) — ${incident.subnetLabel}`;
+    const summary = `${incident.machines.length} máquinas desconectaram simultaneamente em ${incident.subnetLabel}. Provável falha de switch, energia ou link WAN. Afetadas: ${previewHosts}.`;
+
+    if (incident.contactEmail) {
+      await sendMail(
+        incident.contactEmail,
+        `🚨 ${title}`,
+        alertEmailHtml(title, [
+          `Detectamos <strong>${incident.machines.length} máquinas offline simultaneamente</strong> em <strong>${incident.subnetLabel}</strong>.`,
+          `Causa provável: falha de link WAN, switch ou queda de energia (alertas individuais consolidados para evitar spam).`,
+          `<strong>Máquinas afetadas:</strong> ${previewHosts}`,
+        ], '#ef4444')
+      );
+    }
+
+    const { emitWebhookEvent } = await import('./webhooks');
+    await emitWebhookEvent({
+      clientId: incident.clientId,
+      event: 'machine_offline',
+      severity: 'critical',
+      title,
+      message: summary,
+      hostname: incident.subnetLabel,
+      metadata: {
+        correlated: true,
+        group_key: incident.groupKey,
+        subnet_label: incident.subnetLabel,
+        affected_count: incident.machines.length,
+        machine_ids: incident.machines.map((m) => m.machineId),
+        hostnames,
+      },
+    });
+
+    await insertAudit({
+      userId: 'system',
+      clientId: incident.clientId,
+      action: 'correlated_outage_alert',
+      resource: incident.groupKey,
+      details: { subnet: incident.subnetLabel, affected_count: incident.machines.length, hostnames },
+      ip: '127.0.0.1',
+    }).catch(() => {});
+  },
+});
+
+export function getPendingOfflineAlertCount(): number {
+  return offlineAlertCorrelator.pendingCount;
+}
+
+export function scheduleOfflineAlert(machineId: string) {
+  offlineAlertCorrelator.schedule(machineId);
 }
 
 export function cancelOfflineAlert(machineId: string) {
-  const existing = offlineAlertTimers.get(machineId);
-  if (existing) { clearTimeout(existing); offlineAlertTimers.delete(machineId); }
+  offlineAlertCorrelator.cancel(machineId);
 }
 
 export async function sendResilienceAlert(machineId: string, service: string, event: string) {

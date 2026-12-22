@@ -12,12 +12,14 @@ import { existsSync } from 'fs';
 
 import {
   AGENT_EXE_PATH, AGENT_VERSION,
-  db, cache, agentSockets, rdpBinarySockets, agentRequests, offlineAlertTimers,
-  requireSuperAdmin,
+  db, cache, wsBus, initWsClusterBus,
+  agentSockets, rdpBinarySockets, agentRequests, getPendingOfflineAlertCount,
+  requireAuth, requireSuperAdmin,
 } from './lib/context';
 import { ensureSchema } from './lib/bootstrap-schema';
 import { startSchedulers } from './lib/schedulers';
 import { recordHttpRequest, renderPrometheusMetrics } from './lib/metrics';
+import { buildOpenApiSpec, renderApiDocsHtml } from './lib/openapi';
 import { timingSafeEqual } from 'crypto';
 
 // Route modules
@@ -173,9 +175,12 @@ async function main() {
         cache: { ok: cacheOk },
       },
       runtime: {
+        instance_id: wsBus.instanceId,
+        ws_cluster_mode: wsBus.mode,
         ws_agents: agentSockets.size,
         rdp_sessions: rdpBinarySockets.size,
         agent_requests_inflight: agentRequests.size,
+        offline_alerts_pending: getPendingOfflineAlertCount(),
       },
     };
     return reply.status(dbOk ? 200 : 503).send(payload);
@@ -207,10 +212,26 @@ async function main() {
       wsAgentsConnected: agentSockets.size,
       rdpSessionsActive: rdpBinarySockets.size,
       agentRequestsInflight: agentRequests.size,
-      offlineTimersPending: offlineAlertTimers.size,
+      offlineTimersPending: getPendingOfflineAlertCount(),
       cacheAvailable: cache.isAvailable(),
     });
     return reply.type('text/plain; version=0.0.4; charset=utf-8').send(body);
+  });
+
+  // OpenAPI 3.1 Spec & Interactive Docs (open in dev or when ENABLE_API_DOCS=true; auth-protected otherwise)
+  const guardApiDocs = async (req: any, reply: any) => {
+    if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_API_DOCS === 'true') return;
+    await requireAuth(req, reply);
+  };
+
+  app.get('/openapi.json', { preHandler: guardApiDocs }, async (req: any) => {
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    const host = (req.headers['host'] as string) || 'api-spektr.objetivaatacadista.com.br';
+    return buildOpenApiSpec(AGENT_VERSION, `${proto}://${host}`);
+  });
+
+  app.get('/docs', { preHandler: guardApiDocs }, async (_req, reply) => {
+    return reply.type('text/html; charset=utf-8').send(renderApiDocsHtml('/openapi.json', AGENT_VERSION));
   });
 
   app.get('/', async (_req, reply) => {
@@ -224,6 +245,8 @@ async function main() {
         health: '/health',
         ready: '/health/ready',
         metrics: '/metrics',
+        openapi: '/openapi.json',
+        docs: '/docs',
         agent_version: '/api/agent/version',
         agent_download: '/download/spektr-agent.exe',
         desktop_download: '/download/spektr-desktop.exe',
@@ -252,6 +275,10 @@ async function main() {
   await app.register(ticketsRoutes);
   await app.register(mobileRoutes);
   await app.register(wsRoutes);
+
+  await initWsClusterBus(app.log).catch((err) => {
+    app.log.warn(`[WS-BUS] Init warning: ${err?.message || err}`);
+  });
 
   startSchedulers(app);
 

@@ -1,9 +1,10 @@
 // backend/src/routes/agent.routes.ts
 // Spektr RMM — Agent Binaries, Embedded Configurations & Version Management
 import { FastifyPluginAsync } from 'fastify';
-import { existsSync, readFileSync, createReadStream, statSync } from 'fs';
+import { existsSync, readFileSync, createReadStream, statSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { join } from 'path';
+import { tmpdir } from 'os';
 import {
   db,
   requireAuth,
@@ -70,6 +71,46 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     }
   }
 
+  // Suporte a hospedagem externa de binários (GitHub Releases / R2 / S3) para retirar .exe/.apk do Git
+  const AGENT_RELEASE_URL = process.env.AGENT_RELEASE_URL?.trim() || null;
+  const AGENT_RELEASE_SHA256 = process.env.AGENT_RELEASE_SHA256?.trim().toLowerCase() || null;
+  const DESKTOP_RELEASE_URL = process.env.DESKTOP_RELEASE_URL?.trim() || null;
+  const REMOTE_CACHE_PATH = join(tmpdir(), `spektr-agent-${AGENT_VERSION}.exe`);
+
+  async function resolveAgentBinaryBuffer(): Promise<Buffer | null> {
+    if (existsSync(AGENT_EXE_PATH)) {
+      return readFileSync(AGENT_EXE_PATH);
+    }
+    if (!AGENT_RELEASE_URL) return null;
+
+    if (existsSync(REMOTE_CACHE_PATH)) {
+      const cached = readFileSync(REMOTE_CACHE_PATH);
+      const hash = createHash('sha256').update(cached).digest('hex');
+      if (!AGENT_RELEASE_SHA256 || hash === AGENT_RELEASE_SHA256) {
+        return cached;
+      }
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
+    try {
+      const resp = await fetch(AGENT_RELEASE_URL, { signal: controller.signal });
+      if (!resp.ok) return null;
+      const buf = Buffer.from(await resp.arrayBuffer());
+      const hash = createHash('sha256').update(buf).digest('hex');
+      if (AGENT_RELEASE_SHA256 && hash !== AGENT_RELEASE_SHA256) {
+        app.log.error(`[AGENT] SHA-256 mismatch from AGENT_RELEASE_URL (expected=${AGENT_RELEASE_SHA256}, got=${hash})`);
+        return null;
+      }
+      try { writeFileSync(REMOTE_CACHE_PATH, buf); } catch {}
+      return buf;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   // ══════════════════════════════════════════════════════════════
   // VERSION CHECK
   // ══════════════════════════════════════════════════════════════
@@ -82,8 +123,8 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     const meta = getAgentBinaryMeta();
     return {
       version: AGENT_VERSION,
-      download_url: `${proto}://${host}/api/agent/download`,
-      sha256: meta?.sha256 ?? null,
+      download_url: meta ? `${proto}://${host}/api/agent/download` : (AGENT_RELEASE_URL ?? `${proto}://${host}/api/agent/download`),
+      sha256: meta?.sha256 ?? AGENT_RELEASE_SHA256 ?? null,
       size_bytes: meta?.size ?? null,
     };
   });
@@ -105,8 +146,9 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/agent/download/:keyId', async (req: any, reply) => {
     const { keyId } = req.params;
 
-    if (!existsSync(AGENT_EXE_PATH)) {
-      return reply.status(404).send({ error: 'Agent binary não encontrado. Compile o agente primeiro.' });
+    const exeBase = await resolveAgentBinaryBuffer();
+    if (!exeBase) {
+      return reply.status(404).send({ error: 'Agent binary não encontrado (configure AGENT_EXE_PATH ou AGENT_RELEASE_URL).' });
     }
 
     const [keys] = await db.execute(`
@@ -135,7 +177,6 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
 
     // Marcador: \x00SPEKTR: (null byte + "SPEKTR:")
     const MARKER = Buffer.from([0x00, 0x53, 0x50, 0x45, 0x4B, 0x54, 0x52, 0x3A]);
-    const exeBase = readFileSync(AGENT_EXE_PATH);
     const configBuf = Buffer.from(embeddedCfg, 'utf8');
     const output = Buffer.concat([exeBase, MARKER, configBuf]);
 
@@ -151,6 +192,7 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   // GET /api/agent/download — download genérico (sem config embutida)
   app.get('/api/agent/download', async (req: any, reply) => {
     if (!existsSync(AGENT_EXE_PATH)) {
+      if (AGENT_RELEASE_URL) return reply.redirect(AGENT_RELEASE_URL, 302);
       return reply.status(404).send({ error: 'Agent binary not found' });
     }
     const meta = getAgentBinaryMeta();
@@ -165,6 +207,7 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   // GET /download/spektr-agent.exe e /spektr-agent.exe — URLs diretas para o agente
   const serveAgentExe = async (req: any, reply: any) => {
     if (!existsSync(AGENT_EXE_PATH)) {
+      if (AGENT_RELEASE_URL) return reply.redirect(AGENT_RELEASE_URL, 302);
       return reply.status(404).send({ error: 'Agent binary not found' });
     }
     reply.header('Content-Type', 'application/octet-stream');
@@ -190,6 +233,7 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
         return reply.send(createReadStream(p));
       }
     }
+    if (DESKTOP_RELEASE_URL) return reply.redirect(DESKTOP_RELEASE_URL, 302);
     return reply.status(404).send({ error: 'Desktop application binary not found' });
   };
   app.get('/download/spektr-desktop.exe', serveDesktopExe);

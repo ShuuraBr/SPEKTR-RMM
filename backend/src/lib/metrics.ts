@@ -40,6 +40,7 @@ const httpDuration: HistogramState = {
 };
 const webhookDeliveries = new Map<string, number>();
 const authEvents = new Map<string, number>();
+const offlineAlerts = new Map<string, number>();
 
 function escapeLabel(val: string): string {
   return val.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
@@ -86,6 +87,10 @@ export function recordAuthEvent(event: AuthMetricEvent): void {
   authEvents.set(event, (authEvents.get(event) ?? 0) + 1);
 }
 
+export function recordOfflineAlert(mode: 'individual' | 'correlated'): void {
+  offlineAlerts.set(mode, (offlineAlerts.get(mode) ?? 0) + 1);
+}
+
 export function resetMetrics(): void {
   httpRequests.clear();
   httpDuration.buckets = DURATION_BUCKETS_MS.map(() => 0);
@@ -93,6 +98,7 @@ export function resetMetrics(): void {
   httpDuration.sumMs = 0;
   webhookDeliveries.clear();
   authEvents.clear();
+  offlineAlerts.clear();
 }
 
 export function renderPrometheusMetrics(gauges: RuntimeGauges): string {
@@ -162,6 +168,12 @@ export function renderPrometheusMetrics(gauges: RuntimeGauges): string {
   lines.push('# TYPE spektr_auth_events_total counter');
   for (const [event, count] of authEvents.entries()) {
     lines.push(`spektr_auth_events_total{event="${escapeLabel(event)}"} ${count}`);
+  }
+
+  lines.push('# HELP spektr_offline_alerts_total Offline alerts dispatched (individual vs correlated mass outage).');
+  lines.push('# TYPE spektr_offline_alerts_total counter');
+  for (const [mode, count] of offlineAlerts.entries()) {
+    lines.push(`spektr_offline_alerts_total{mode="${escapeLabel(mode)}"} ${count}`);
   }
 
   return lines.join('\n') + '\n';

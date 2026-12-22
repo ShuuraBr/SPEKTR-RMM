@@ -5,6 +5,7 @@ import { randomUUID } from 'crypto';
 import {
   db,
   cache,
+  wsBus,
   agentSockets,
   sessionCallbacks,
   rdpBinarySockets,
@@ -79,6 +80,7 @@ export const wsRoutes: FastifyPluginAsync = async (app) => {
     }
     db.execute('UPDATE machines SET status=?, last_seen=NOW() WHERE id=?', ['online', machineId]).catch(() => {});
     await cache.setex(`machine:online:${machineId}`, 120, 'online');
+    await wsBus.registerOwner(machineId);
     cancelOfflineAlert(machineId);
 
     // Descarregar comandos represados na fila offline (deploy, patches, scripts, winget)
@@ -386,6 +388,8 @@ export const wsRoutes: FastifyPluginAsync = async (app) => {
               clearTimeout(pending.timer);
               agentRequests.delete(reqId);
               pending.resolve(msg.payload);
+            } else if (reqId) {
+              await wsBus.forwardRpcReplyIfRemote(reqId, msg.payload);
             }
             break;
           }
@@ -418,6 +422,8 @@ export const wsRoutes: FastifyPluginAsync = async (app) => {
         return;
       }
       socket.send(JSON.stringify({ type: 'ping' }));
+      cache.setex(`machine:online:${machineId}`, 120, 'online').catch(() => {});
+      wsBus.registerOwner(machineId).catch(() => {});
     }, 30_000);
 
     socket.on('close', async () => {
@@ -431,6 +437,7 @@ export const wsRoutes: FastifyPluginAsync = async (app) => {
       app.log.info(`[WS] Disconnected: ${machineId}`);
       agentSockets.delete(machineId);
       await cache.del(`machine:online:${machineId}`).catch(() => {});
+      await wsBus.clearOwner(machineId).catch(() => {});
       db.execute('UPDATE machines SET status=? WHERE id=?', ['offline', machineId]).catch(() => {});
       scheduleOfflineAlert(machineId);
 
