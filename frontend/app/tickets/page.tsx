@@ -72,17 +72,25 @@ export default function TicketsPage() {
   const [loadingShotId, setLoadingShotId] = useState<string | null>(null);
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
   const [noteText, setNoteText] = useState('');
+  const [sla, setSla] = useState<{
+    compliance_pct: number;
+    breached_open: number;
+    at_risk_open: number;
+    total_evaluated: number;
+  } | null>(null);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const qs = filterStatus ? `?status=${encodeURIComponent(filterStatus)}` : '';
-      const [tRes, mRes] = await Promise.all([
+      const [tRes, mRes, sRes] = await Promise.all([
         authFetch(`${API}/api/tickets${qs}`).then(r => r.json()).catch(() => []),
         authFetch(`${API}/api/machines`).then(r => r.json()).catch(() => []),
+        authFetch(`${API}/api/tickets/sla-summary`).then(r => r.json()).catch(() => null),
       ]);
       setTickets(Array.isArray(tRes) ? tRes : []);
       setMachines(Array.isArray(mRes) ? mRes.filter((m: any) => m.status !== 'inactive' && !m.deleted_at) : []);
+      if (sRes && typeof sRes.compliance_pct === 'number') setSla(sRes);
     } finally {
       setLoading(false);
     }
@@ -217,6 +225,27 @@ export default function TicketsPage() {
           <p className="text-3xl font-bold text-emerald-400 mt-1">{resolvedCount}</p>
         </div>
       </div>
+
+      {/* Barra de SLA (Critical 1h / High 4h / Normal 24h / Low 72h) */}
+      {sla && (
+        <div className="bg-[#000928]/80 border border-gray-800 rounded-xl px-4 py-3 flex items-center justify-between flex-wrap gap-3 text-xs">
+          <div className="flex items-center gap-4 flex-wrap">
+            <span className="text-gray-400">
+              Conformidade SLA:{' '}
+              <strong className={sla.compliance_pct >= 90 ? 'text-[#00965E]' : sla.compliance_pct >= 75 ? 'text-amber-400' : 'text-red-400'}>
+                {sla.compliance_pct}%
+              </strong>
+            </span>
+            <span className="text-gray-400">
+              SLA violado: <strong className={sla.breached_open > 0 ? 'text-red-400' : 'text-gray-200'}>{sla.breached_open}</strong>
+            </span>
+            <span className="text-gray-400">
+              Em risco (&lt;25%): <strong className={sla.at_risk_open > 0 ? 'text-amber-400' : 'text-gray-200'}>{sla.at_risk_open}</strong>
+            </span>
+          </div>
+          <span className="text-[11px] text-gray-500">Metas: Crítica 1h · Alta 4h · Normal 24h · Baixa 72h</span>
+        </div>
+      )}
 
       {/* Filtros de status */}
       <div className="flex items-center gap-2 flex-wrap">

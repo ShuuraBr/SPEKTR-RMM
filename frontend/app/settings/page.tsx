@@ -4,11 +4,13 @@ import Link from 'next/link';
 import {
   Settings, Server, Bell, ShieldCheck, Database, Save, Eye, EyeOff,
   CheckCircle, Loader2, Download, FileLock2, Building2, MonitorPlay,
-  Webhook, Sparkles, Lock, AlertTriangle, ExternalLink, Users
+  Webhook, Sparkles, Lock, AlertTriangle, ExternalLink, Users, KeyRound, CreditCard
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import WebhooksPanel from '@/components/WebhooksPanel';
 import CompanyUsersPanel from '@/components/CompanyUsersPanel';
+import SsoProvidersPanel from '@/components/SsoProvidersPanel';
+import AsaasBillingPanel from '@/components/AsaasBillingPanel';
 import { authFetch } from '@/lib/auth';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -16,6 +18,8 @@ const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 type ModuleId =
   | 'company'
   | 'team'
+  | 'sso'
+  | 'billing'
   | 'remote'
   | 'alerts'
   | 'webhooks'
@@ -48,6 +52,22 @@ const MODULES: ModuleDef[] = [
     label: 'Equipe & Acessos',
     description: 'Crie o acesso Master da empresa (sem Super Admin) e usuários de controle para operar as máquinas.',
     icon: Users,
+    group: 'operation',
+    managerOnly: true,
+  },
+  {
+    id: 'sso',
+    label: 'SSO Corporativo',
+    description: 'Single Sign-On via OIDC (Microsoft Entra ID, Google Workspace ou provedor corporativo).',
+    icon: KeyRound,
+    group: 'operation',
+    managerOnly: true,
+  },
+  {
+    id: 'billing',
+    label: 'Faturamento Asaas',
+    description: 'Assinatura recorrente via PIX, Boleto ou Cartão e histórico de faturas em tempo real.',
+    icon: CreditCard,
     group: 'operation',
     managerOnly: true,
   },
@@ -627,6 +647,10 @@ export default function SettingsPage() {
                     />
                   </div>
                 )}
+
+                {currentMod.id === 'sso' && <SsoProvidersPanel />}
+
+                {currentMod.id === 'billing' && <AsaasBillingPanel />}
 
                 {currentMod.id === 'security' && (
                   <div className="space-y-6">

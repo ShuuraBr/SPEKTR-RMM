@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
+import PatchRingsPanel from '@/components/PatchRingsPanel';
 import { authFetch } from '@/lib/auth';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
@@ -75,7 +76,7 @@ export default function PatchesPage() {
   const [jobResults, setJobResults] = useState<PatchResult[]>([]);
   const [installing, setInstalling] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const [tab, setTab] = useState<'summary' | 'patches' | 'thirdparty' | 'jobs' | 'maintenance'>('summary');
+  const [tab, setTab] = useState<'summary' | 'patches' | 'thirdparty' | 'rings' | 'jobs' | 'maintenance'>('summary');
   const [windows, setWindows] = useState<MaintenanceWindow[]>([]);
   const [mwName, setMwName] = useState('');
   const [mwAction, setMwAction] = useState<'winget_upgrade_all' | 'windows_update' | 'clean_temp' | 'reboot'>('winget_upgrade_all');
@@ -385,6 +386,7 @@ export default function PatchesPage() {
           ['summary', 'Resumo por Máquina'],
           ['thirdparty', `Apps de Terceiros (${totalThirdParty})`],
           ['patches', 'Windows Update (KBs)'],
+          ['rings', 'Anéis & Rollouts'],
           ['maintenance', `Janelas de Manutenção (${windows.length})`],
           ['jobs', `Histórico (${jobs.length})`],
         ] as const).map(([k, l]) => (
@@ -392,6 +394,9 @@ export default function PatchesPage() {
             className={`px-4 py-2 text-sm whitespace-nowrap transition-colors border-b-2 -mb-px ${tab === k ? 'border-amber-400 text-amber-400 font-medium' : 'border-transparent text-gray-500 hover:text-gray-300'}`}>{l}</button>
         ))}
       </div>
+
+      {/* ── TAB RINGS (Canary -> Pilot -> Production) ── */}
+      {tab === 'rings' && <PatchRingsPanel />}
 
       {/* ── TAB SUMMARY ── */}
       {tab === 'summary' && (

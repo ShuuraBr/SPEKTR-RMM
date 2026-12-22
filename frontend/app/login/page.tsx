@@ -3,7 +3,7 @@ import { useState, useEffect, useRef } from 'react';
 import Script from 'next/script';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, KeyRound } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { SpektrLogo } from '@/components/SpektrLogo';
 import { APP_VERSION, CONTACT_EMAIL } from '@/lib/agent-content';
@@ -46,8 +46,38 @@ export default function LoginPage() {
   const [newPwd2, setNewPwd2] = useState('');
   const [needsConsent, setNeedsConsent] = useState<any>(null);
   const [turnstileToken, setTurnstileToken] = useState('');
+  const [ssoProviders, setSsoProviders] = useState<Array<{ id: string; provider_type: string; display_name: string; start_url: string }>>([]);
   const turnstileRef  = useRef<HTMLDivElement>(null);
   const turnstileId   = useRef<string | null>(null);
+
+  // Lê eventual erro retornado no callback OIDC (?sso_error=...)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    const ssoErr = sp.get('sso_error');
+    if (ssoErr) setError(`SSO: ${ssoErr}`);
+  }, []);
+
+  // Descoberta automática de provedor SSO pelo domínio do e-mail (debounce 400ms)
+  useEffect(() => {
+    const clean = email.trim().toLowerCase();
+    if (!clean.includes('@') || clean.split('@')[1].length < 3) {
+      setSsoProviders([]);
+      return;
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const r = await fetch(`${API}/api/auth/sso/discover?email=${encodeURIComponent(clean)}`);
+        if (r.ok) {
+          const d = await r.json();
+          setSsoProviders(Array.isArray(d.providers) ? d.providers : []);
+        }
+      } catch {
+        // Ignora silenciosamente
+      }
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [email]);
 
   // Renders on script load and after a failed attempt (tokens are
   // single-use — Turnstile has to re-issue one for the retry).
@@ -278,6 +308,25 @@ export default function LoginPage() {
                   {loading ? 'Entrando...' : t('login.submit', 'Entrar')}
                 </button>
               </form>
+              {ssoProviders.length > 0 && (
+                <div className="mt-4 space-y-2">
+                  <div className="flex items-center gap-2 text-[11px] text-gray-500">
+                    <span className="flex-1 h-px bg-gray-800" />
+                    <span>ou acesse com SSO corporativo</span>
+                    <span className="flex-1 h-px bg-gray-800" />
+                  </div>
+                  {ssoProviders.map((sp) => (
+                    <a
+                      key={sp.id}
+                      href={`${API}${sp.start_url}?email=${encodeURIComponent(email.trim())}`}
+                      className="w-full inline-flex items-center justify-center gap-2 bg-[#0E2E9B] hover:bg-blue-700 text-white font-semibold rounded-lg py-2.5 text-sm transition-colors"
+                    >
+                      <KeyRound size={15} />
+                      {sp.display_name}
+                    </a>
+                  ))}
+                </div>
+              )}
               <div className="mt-5 pt-4 border-t border-gray-800 text-center text-xs text-gray-400">
                 Novo por aqui?{' '}
                 <a href="/register" className="text-emerald-400 hover:text-emerald-300 font-semibold">
