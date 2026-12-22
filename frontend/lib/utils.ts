@@ -40,10 +40,22 @@ export function maskCpfCnpj(value: string): string {
 
 // Field-keyed dispatcher so a single generic form loop can mask by key name
 export function maskField(key: string, value: string): string {
-  if (key === 'cnpj') return maskCNPJ(value);
-  if (key === 'cpf_cnpj') return maskCpfCnpj(value);
+  if (key === 'cnpj' || key === 'cpf_cnpj') return maskCpfCnpj(value);
   if (key === 'contact_phone' || key === 'responsible_phone' || key === 'phone') return maskPhone(value);
   return value;
+}
+
+export function maskYearMonth(value: string): string {
+  const d = value.replace(/\D/g, '').slice(0, 6);
+  if (d.length <= 4) return d;
+  const year = d.slice(0, 4);
+  let month = d.slice(4, 6);
+  if (month.length === 2) {
+    const mNum = parseInt(month, 10);
+    if (mNum === 0) month = '01';
+    else if (mNum > 12) month = '12';
+  }
+  return `${year}-${month}`;
 }
 
 // Currency (BRL) — typed digits fill from the right, like a calculator (Nubank/PagSeguro style)

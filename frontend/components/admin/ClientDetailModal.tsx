@@ -4,7 +4,9 @@ import {
   Building2, Download, Pencil, Plus, RefreshCw, Trash2, UserPlus, Wifi, WifiOff, X, Zap,
 } from 'lucide-react';
 import { apiFetch } from '@/lib/auth';
-import { maskField, formatBRLNumber, unmaskCurrencyToNumber } from '@/lib/utils';
+import {
+  maskField, maskCurrencyBRL, maskYearMonth, formatBRLNumber, unmaskCurrencyToNumber,
+} from '@/lib/utils';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import {
   Badge, CopyBtn, fmt, fmtDate, formatPlanOptionLabel, normalizePlanSlug,
@@ -19,11 +21,13 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
   const [showDownload, setShowDownload] = useState(false);
   const [form, setForm] = useState<any>({});
   const [saving, setSaving] = useState(false);
-  const [newPayRef, setNewPayRef] = useState('');
+  const [newPayRef, setNewPayRef] = useState(() => new Date().toISOString().slice(0, 7));
   const [newPayAmt, setNewPayAmt] = useState('');
-  const [newPayDate, setNewPayDate] = useState('');
+  const [newPayDate, setNewPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [newPayMethod, setNewPayMethod] = useState('boleto');
+  const [addingPay, setAddingPay] = useState(false);
   const [msg, setMsg] = useState('');
+  const [okMsg, setOkMsg] = useState('');
 
   const orderedPlans = sortPlans(plans);
 
@@ -38,6 +42,19 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
           : Number(d.monthly_value ?? 0);
       setData(d);
       setForm({ ...d, plan: normalizedPlan, monthly_value: syncedMonthly });
+      if (syncedMonthly > 0) {
+        setNewPayAmt((cur) => cur || formatBRLNumber(syncedMonthly));
+      }
+      if (d.payment_method) {
+        setNewPayMethod(d.payment_method);
+      }
+      if (d.payment_day) {
+        const now = new Date();
+        const day = String(Math.min(28, Math.max(1, Number(d.payment_day) || 10))).padStart(2, '0');
+        const ym = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+        setNewPayRef((cur) => cur || ym);
+        setNewPayDate((cur) => cur || `${ym}-${day}`);
+      }
     } catch (e: any) {
       setMsg(e.message);
     }
@@ -55,25 +72,65 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
   };
 
   const addPayment = async () => {
-    if (!newPayRef || !newPayAmt || !newPayDate) return;
+    setMsg('');
+    setOkMsg('');
+    const cleanRef = newPayRef.trim() || (newPayDate ? newPayDate.slice(0, 7) : '');
+    const numericAmt = unmaskCurrencyToNumber(newPayAmt);
+    if (!/^\d{4}-\d{2}$/.test(cleanRef)) {
+      setMsg('Informe a referência no formato AAAA-MM (ex.: 2026-12).');
+      return;
+    }
+    if (!newPayDate) {
+      setMsg('Informe a data de vencimento da cobrança.');
+      return;
+    }
+    if (numericAmt <= 0) {
+      setMsg('Informe um valor maior que R$ 0,00.');
+      return;
+    }
+    setAddingPay(true);
     try {
       await apiFetch(`/api/admin/clients/${clientId}/payments`, {
         method: 'POST',
-        body: JSON.stringify({ reference: newPayRef, due_date: newPayDate, amount: newPayAmt, payment_method: newPayMethod }),
+        body: JSON.stringify({
+          reference: cleanRef,
+          due_date: newPayDate,
+          amount: numericAmt,
+          payment_method: newPayMethod,
+        }),
       });
-      setNewPayRef(''); setNewPayAmt(''); setNewPayDate('');
-      load();
-    } catch (e: any) { setMsg(e.message); }
+      setOkMsg(`Cobrança ${cleanRef} (R$ ${formatBRLNumber(numericAmt)}) registrada com sucesso.`);
+      onUpdated();
+      await load();
+    } catch (e: any) {
+      setMsg(e?.message || 'Erro ao registrar cobrança.');
+    } finally {
+      setAddingPay(false);
+    }
   };
 
   const markPaid = async (pid: string) => {
+    setMsg(''); setOkMsg('');
     try {
       await apiFetch(`/api/admin/clients/${clientId}/payments/${pid}`, {
         method: 'PATCH',
         body: JSON.stringify({ status: 'paid', paid_date: new Date().toISOString().slice(0, 10) }),
       });
-      load();
-    } catch (e: any) { setMsg(e.message); }
+      setOkMsg('Cobrança marcada como paga.');
+      onUpdated();
+      await load();
+    } catch (e: any) { setMsg(e?.message || 'Erro ao marcar como pago.'); }
+  };
+
+  const deletePayment = async (pid: string) => {
+    if (!window.confirm('Remover/cancelar esta cobrança?')) return;
+    setMsg(''); setOkMsg('');
+    try {
+      await apiFetch(`/api/admin/clients/${clientId}/payments/${pid}`, { method: 'DELETE' });
+      setOkMsg('Cobrança removida.');
+      onUpdated();
+      await load();
+    } catch (e: any) { setMsg(e?.message || 'Erro ao remover cobrança.'); }
   };
 
   const genKey = async () => {
@@ -89,7 +146,11 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
   const [createdCreds, setCreatedCreds] = useState<{email:string;password:string;emailSent:boolean}|null>(null);
 
   const addUser = async () => {
-    if (!newUser.email || !newUser.name) return;
+    setMsg(''); setOkMsg('');
+    if (!newUser.name.trim() || !newUser.email.trim()) {
+      setMsg('Informe nome e e-mail do usuário.');
+      return;
+    }
     setAddingUser(true);
     try {
       const d = await apiFetch<any>(`/api/admin/clients/${clientId}/users`, {
@@ -179,7 +240,8 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
             ))}
           </div>
 
-          {msg && <div className="mx-6 mt-3 text-xs text-red-400 bg-red-500/10 rounded p-2">{msg}</div>}
+          {msg && <div className="mx-6 mt-3 text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg px-3 py-2">{msg}</div>}
+          {okMsg && <div className="mx-6 mt-3 text-xs text-emerald-300 bg-[#00965E]/15 border border-[#00965E]/40 rounded-lg px-3 py-2">{okMsg}</div>}
 
           <div className="flex-1 overflow-y-auto p-6">
             {tab === 'dados' && (
@@ -211,15 +273,23 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                     ['name', 'Razão Social / Nome'],
                     ['contact_email', 'E-mail'],
                     ['contact_phone', 'Telefone'],
-                    ['cnpj', 'CNPJ'],
+                    ['cnpj', 'CPF / CNPJ'],
                     ['responsible_name', 'Responsável'],
                     ['responsible_phone', 'Tel. Responsável'],
                   ].map(([k, lbl]) => (
                     <div key={k}>
                       <p className={labelCls}>{lbl}</p>
                       {editing
-                        ? <input className={inputCls} value={maskField(k, form[k] ?? '')} onChange={e => setForm((f: any) => ({ ...f, [k]: maskField(k, e.target.value) }))} />
-                        : <p className="text-sm text-gray-200">{data[k] || '—'}</p>}
+                        ? <input
+                            className={`${inputCls} ${k === 'cnpj' || k.includes('phone') ? 'font-mono' : ''}`}
+                            inputMode={k === 'cnpj' ? 'numeric' : k.includes('phone') ? 'tel' : undefined}
+                            maxLength={k === 'cnpj' ? 18 : k.includes('phone') ? 15 : undefined}
+                            value={maskField(k, form[k] ?? '')}
+                            onChange={e => setForm((f: any) => ({ ...f, [k]: maskField(k, e.target.value) }))}
+                          />
+                        : <p className={`text-sm text-gray-200 ${k === 'cnpj' || k.includes('phone') ? 'font-mono' : ''}`}>
+                            {data[k] ? maskField(k, String(data[k])) : '—'}
+                          </p>}
                     </div>
                   ))}
                   <div>
@@ -297,19 +367,22 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                     <p className={labelCls}>Valor Mensal (R$)</p>
                     {editing
                       ? <>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            className={`${inputCls} disabled:opacity-60`}
-                            disabled={normalizePlanSlug(form.plan) !== 'enterprise'}
-                            value={formatBRLNumber(form.monthly_value)}
-                            onChange={e => setForm((f: any) => ({ ...f, monthly_value: unmaskCurrencyToNumber(e.target.value) }))}
-                          />
+                          <div className="relative">
+                            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className={`${inputCls} pl-9 font-mono tabular-nums disabled:opacity-60`}
+                              disabled={normalizePlanSlug(form.plan) !== 'enterprise'}
+                              value={formatBRLNumber(form.monthly_value)}
+                              onChange={e => setForm((f: any) => ({ ...f, monthly_value: unmaskCurrencyToNumber(e.target.value) }))}
+                            />
+                          </div>
                           {normalizePlanSlug(form.plan) !== 'enterprise' && (
                             <p className="text-[10px] text-gray-500 mt-1">Valor definido pelo plano — editável apenas no Empresarial</p>
                           )}
                         </>
-                      : <p className="text-2xl font-bold text-amber-400">R$ {fmt(data.monthly_value)}</p>}
+                      : <p className="text-2xl font-bold text-amber-400 tabular-nums">R$ {fmt(data.monthly_value)}</p>}
                   </div>
                   <div>
                     <p className={labelCls}>Dia de Vencimento</p>
@@ -339,15 +412,42 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <p className={labelCls}>Referência (AAAA-MM)</p>
-                      <input className={inputCls} placeholder="2026-06" value={newPayRef} onChange={e => setNewPayRef(e.target.value)} />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={7}
+                        className={`${inputCls} font-mono`}
+                        placeholder="2026-12"
+                        value={newPayRef}
+                        onChange={e => setNewPayRef(maskYearMonth(e.target.value))}
+                      />
                     </div>
                     <div>
                       <p className={labelCls}>Vencimento</p>
-                      <input type="date" className={inputCls} value={newPayDate} onChange={e => setNewPayDate(e.target.value)} />
+                      <input
+                        type="date"
+                        className={inputCls}
+                        value={newPayDate}
+                        onChange={e => {
+                          const nextDate = e.target.value;
+                          setNewPayDate(nextDate);
+                          if (nextDate.length >= 7) setNewPayRef(nextDate.slice(0, 7));
+                        }}
+                      />
                     </div>
                     <div>
                       <p className={labelCls}>Valor (R$)</p>
-                      <input type="number" step="0.01" className={inputCls} value={newPayAmt} onChange={e => setNewPayAmt(e.target.value)} />
+                      <div className="relative">
+                        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="0,00"
+                          className={`${inputCls} pl-9 font-mono tabular-nums`}
+                          value={newPayAmt}
+                          onChange={e => setNewPayAmt(maskCurrencyBRL(e.target.value))}
+                        />
+                      </div>
                     </div>
                     <div>
                       <p className={labelCls}>Forma</p>
@@ -359,35 +459,96 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                       </select>
                     </div>
                   </div>
-                  <button onClick={addPayment} className="px-4 py-1.5 text-xs bg-amber-500 text-black rounded-lg font-medium hover:bg-amber-400">
-                    + Registrar
+                  <button
+                    type="button"
+                    disabled={addingPay}
+                    onClick={addPayment}
+                    className="px-4 py-1.5 text-xs bg-amber-500 text-black rounded-lg font-semibold hover:bg-amber-400 disabled:opacity-50"
+                  >
+                    {addingPay ? 'Registrando…' : '+ Registrar'}
                   </button>
                 </div>
 
                 <div className="space-y-2">
-                  {(data.payments ?? []).length === 0 && <p className="text-sm text-gray-600 text-center py-4">Nenhuma cobrança registrada.</p>}
+                  <p className="text-xs font-medium text-gray-400">Competências Internas ({(data.payments ?? []).length})</p>
+                  {(data.payments ?? []).length === 0 && <p className="text-sm text-gray-600 text-center py-3">Nenhuma cobrança interna registrada.</p>}
                   {(data.payments ?? []).map((p: any) => (
-                    <div key={p.id} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-lg px-4 py-3">
+                    <div key={p.id} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-lg px-4 py-3 flex-wrap gap-2">
                       <div className="flex items-center gap-3">
-                        <span className={`text-xs px-2 py-0.5 rounded-full ${PAY_COLOR[p.status]}`}>{PAY_LABEL[p.status]}</span>
+                        <span className={`text-xs px-2 py-0.5 rounded-full ${PAY_COLOR[p.status] ?? 'bg-gray-800 text-gray-300'}`}>{PAY_LABEL[p.status] ?? p.status}</span>
                         <span className="text-sm text-gray-300 font-mono">{p.reference}</span>
                         <span className="text-xs text-gray-500">venc. {fmtDate(p.due_date)}</span>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-sm font-semibold text-amber-400">R$ {fmt(p.amount)}</span>
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-sm font-semibold text-amber-400 tabular-nums">R$ {fmt(p.amount)}</span>
                         {p.status !== 'paid' && p.status !== 'cancelled' && (
-                          <button
-                            onClick={() => markPaid(p.id)}
-                            className="text-xs px-2 py-1 bg-emerald-500/10 text-emerald-400 rounded hover:bg-emerald-500/20"
-                          >
-                            Marcar pago
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => markPaid(p.id)}
+                              className="text-xs px-2 py-1 bg-[#00965E]/20 text-emerald-300 rounded hover:bg-[#00965E]/35"
+                            >
+                              Marcar pago
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deletePayment(p.id)}
+                              className="text-xs px-2 py-1 bg-red-500/15 text-red-300 rounded hover:bg-red-500/30"
+                            >
+                              Cancelar
+                            </button>
+                          </>
                         )}
                         {p.paid_date && <span className="text-xs text-gray-500">pago {fmtDate(p.paid_date)}</span>}
                       </div>
                     </div>
                   ))}
                 </div>
+
+                {(data.asaas_invoices ?? []).length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-gray-800">
+                    <p className="text-xs font-medium text-blue-300">Histórico Asaas — PIX / Boleto / Cartão ({data.asaas_invoices.length})</p>
+                    {data.asaas_invoices.map((inv: any) => (
+                      <div key={inv.id} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-lg px-4 py-2.5 flex-wrap gap-2 text-xs">
+                        <div className="flex items-center gap-2.5">
+                          <span className={`px-2 py-0.5 rounded-full ${PAY_COLOR[inv.status] ?? 'bg-gray-800 text-gray-300'}`}>
+                            {PAY_LABEL[inv.status] ?? inv.status}
+                          </span>
+                          <span className="font-mono text-gray-300">{inv.asaas_payment_id}</span>
+                          <span className="text-gray-500">{inv.billing_type} · venc. {fmtDate(inv.due_date)}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-semibold text-amber-400 tabular-nums">R$ {fmt(inv.value_brl)}</span>
+                          {inv.invoice_url && (
+                            <a href={inv.invoice_url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">
+                              Fatura
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(data.asaas_nfse ?? []).length > 0 && (
+                  <div className="space-y-2 pt-2 border-t border-gray-800">
+                    <p className="text-xs font-medium text-emerald-300">Notas Fiscais NFS-e ({data.asaas_nfse.length})</p>
+                    {data.asaas_nfse.map((n: any) => (
+                      <div key={n.id} className="flex items-center justify-between bg-gray-900 border border-gray-800 rounded-lg px-4 py-2.5 flex-wrap gap-2 text-xs">
+                        <div className="flex items-center gap-2.5">
+                          <span className="px-2 py-0.5 rounded-full bg-[#00965E]/15 text-emerald-300 font-mono">{n.status}</span>
+                          <span className="font-mono text-gray-300">{n.nfse_number ? `NFS-e Nº ${n.nfse_number}` : n.asaas_invoice_id}</span>
+                          <span className="text-gray-500">{fmtDate(n.effective_date)}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-amber-400 tabular-nums">R$ {fmt(n.value_brl)}</span>
+                          {n.pdf_url && <a href={n.pdf_url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">PDF</a>}
+                          {n.xml_url && <a href={n.xml_url} target="_blank" rel="noopener noreferrer" className="text-gray-300 hover:underline">XML</a>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -492,9 +653,9 @@ export function ClientDetailModal({ clientId, plans, onClose, onUpdated }: any) 
                       <span className="flex-1 truncate">{k.key_value}</span>
                       <CopyBtn text={k.key_value} />
                     </div>
-                    <p className="text-xs text-gray-600 mt-1">
-                      Comando: <span className="font-mono text-gray-500">spektr-agent.exe --install --key={k.key_value} --server=http://IP:3001</span>
-                      <CopyBtn text={`spektr-agent.exe --install --key=${k.key_value} --server=http://SEU_IP:3001`} />
+                    <p className="text-xs text-gray-600 mt-1 flex items-center gap-2">
+                      <span className="truncate">Comando: <span className="font-mono text-gray-400">spektr-agent.exe -service install -key &quot;{k.key_value}&quot;</span></span>
+                      <CopyBtn text={`spektr-agent.exe -service install -key "${k.key_value}"`} />
                     </p>
                     <div className="text-[11px] text-gray-500 mt-1.5 flex items-center justify-between pt-1.5 border-t border-gray-800/80">
                       <span className="flex items-center gap-1 text-amber-400">

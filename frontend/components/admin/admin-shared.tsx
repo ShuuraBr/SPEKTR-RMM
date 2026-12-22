@@ -57,23 +57,36 @@ export const PLAN_COLOR: Record<string, string> = {
 export const PAY_LABEL: Record<string, string> = {
   pending: 'Pendente',
   paid: 'Pago',
+  received: 'Recebido',
+  confirmed: 'Confirmado',
   overdue: 'Vencido',
+  refunded: 'Estornado',
   cancelled: 'Cancelado',
+  canceled: 'Cancelado',
 };
 
 export const PAY_COLOR: Record<string, string> = {
   pending: 'bg-yellow-500/10 text-yellow-400',
   paid: 'bg-emerald-500/10 text-emerald-400',
+  received: 'bg-emerald-500/10 text-emerald-400',
+  confirmed: 'bg-emerald-500/10 text-emerald-400',
   overdue: 'bg-red-500/10 text-red-400',
+  refunded: 'bg-violet-500/15 text-violet-300',
   cancelled: 'bg-gray-500/10 text-gray-400',
+  canceled: 'bg-gray-500/10 text-gray-400',
 };
 
 export function fmt(v: number) {
-  return Number(v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  return Number(v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 export function fmtDate(d: any) {
-  return d ? new Date(d).toLocaleDateString('pt-BR') : '—';
+  if (!d) return '—';
+  const raw = String(d);
+  const iso = raw.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const dt = new Date(raw);
+  return Number.isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString('pt-BR');
 }
 
 export function toDateInput(d: any) {
@@ -102,7 +115,7 @@ export function KpiCard({ icon: Icon, label, value, sub, color = 'amber' }: any)
       </div>
       <div>
         <p className="text-xs text-gray-500 mb-0.5">{label}</p>
-        <p className={`text-2xl font-bold ${cl[color]}`}>{value}</p>
+        <p className={`text-2xl font-bold tabular-nums ${cl[color]}`}>{value}</p>
         {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
       </div>
     </div>

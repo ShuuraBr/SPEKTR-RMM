@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle, Building2, CheckCircle2, DollarSign, Plus, RefreshCw, TrendingUp,
   QrCode, Barcode, Link2, FileText, Copy, Check, ExternalLink, Loader2, XCircle,
+  History, Download, Search,
 } from 'lucide-react';
 import { apiFetch, authFetch } from '@/lib/auth';
 import { Badge, fmt, fmtDate, KpiCard, PAY_COLOR, PAY_LABEL } from './admin-shared';
@@ -18,7 +19,7 @@ interface FinancialTabProps {
   onRefreshAll: () => void;
 }
 
-type SubTab = 'overview' | 'charge' | 'links' | 'nfse';
+type SubTab = 'overview' | 'history' | 'charge' | 'links' | 'nfse';
 
 interface ArtifactResult {
   title: string;
@@ -94,6 +95,14 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
   const [nfSubmitting, setNfSubmitting] = useState(false);
   const [nfBusyId, setNfBusyId] = useState<string | null>(null);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  // Filtros da aba Histórico & Extrato Unificado
+  const [histClient, setHistClient] = useState('');
+  const [histSource, setHistSource] = useState<'all' | 'asaas' | 'interno'>('all');
+  const [histStatus, setHistStatus] = useState('');
+  const [histSearch, setHistSearch] = useState('');
+  const [histFrom, setHistFrom] = useState('');
+  const [histTo, setHistTo] = useState('');
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -185,6 +194,21 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
       onRefreshAll();
     } catch (e: any) {
       setNotice({ ok: false, text: e?.message || 'Erro ao marcar pagamento.' });
+    }
+  };
+
+  const deleteInternalPayment = async (clientId: string, paymentId: string) => {
+    if (!window.confirm('Remover/cancelar esta competência interna?')) return;
+    setBusyActionId(paymentId);
+    try {
+      await apiFetch(`/api/admin/clients/${clientId}/payments/${paymentId}`, { method: 'DELETE' });
+      setNotice({ ok: true, text: 'Cobrança interna removida.' });
+      await loadAll();
+      onRefreshAll();
+    } catch (e: any) {
+      setNotice({ ok: false, text: e?.message || 'Erro ao remover cobrança interna.' });
+    } finally {
+      setBusyActionId(null);
     }
   };
 
@@ -411,6 +435,125 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
   const mrr = Number(dash?.revenue?.mrr ?? 0);
   const arr = mrr * 12;
 
+  // Extrato Unificado (Asaas + Controle Interno)
+  const unifiedHistory = [
+    ...asaas.invoices.map((i: any) => ({
+      uid: `asaas-${i.id}`,
+      source: 'asaas' as const,
+      client_id: i.client_id,
+      client_name: i.client_name || i.client_id,
+      ref: i.asaas_payment_id,
+      due_date: String(i.due_date ?? '').slice(0, 10),
+      paid_date: i.paid_at ? String(i.paid_at).slice(0, 10) : '',
+      method: i.billing_type || 'PIX',
+      amount: Number(i.value_brl ?? 0),
+      status: String(i.status ?? 'pending').toLowerCase(),
+      url: i.invoice_url || null,
+    })),
+    ...data.payments.map((p: any) => ({
+      uid: `int-${p.id}`,
+      source: 'interno' as const,
+      client_id: p.client_id,
+      client_name: p.client_name || p.client_id,
+      ref: p.reference || p.id.slice(0, 8),
+      due_date: String(p.due_date ?? '').slice(0, 10),
+      paid_date: p.paid_date ? String(p.paid_date).slice(0, 10) : '',
+      method: (p.payment_method || 'boleto').toUpperCase(),
+      amount: Number(p.amount ?? 0),
+      status: String(p.status ?? 'pending').toLowerCase(),
+      url: null,
+    })),
+  ].sort((a, b) => (b.due_date || '').localeCompare(a.due_date || ''));
+
+  const filteredHistory = unifiedHistory.filter((row) => {
+    if (histClient && row.client_id !== histClient) return false;
+    if (histSource !== 'all' && row.source !== histSource) return false;
+    if (histStatus && row.status !== histStatus) return false;
+    if (histFrom && row.due_date && row.due_date < histFrom) return false;
+    if (histTo && row.due_date && row.due_date > histTo) return false;
+    if (histSearch.trim()) {
+      const q = histSearch.trim().toLowerCase();
+      if (!`${row.client_name} ${row.ref} ${row.method} ${PAY_LABEL[row.status] ?? row.status}`.toLowerCase().includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const histTotals = filteredHistory.reduce(
+    (acc, r) => {
+      if (r.status === 'paid' || r.status === 'received' || r.status === 'confirmed') acc.paid += r.amount;
+      else if (r.status === 'overdue') acc.overdue += r.amount;
+      else if (r.status === 'pending') acc.pending += r.amount;
+      else acc.cancelled += r.amount;
+      return acc;
+    },
+    { paid: 0, pending: 0, overdue: 0, cancelled: 0 }
+  );
+
+  const exportHistoryCsv = () => {
+    const header = ['Origem', 'Cliente', 'Referencia_ID', 'Vencimento', 'Pago_Em', 'Forma', 'Valor_BRL', 'Status'];
+    const rows = filteredHistory.map((r) => [
+      r.source === 'asaas' ? 'Asaas' : 'Interno',
+      `"${String(r.client_name).replace(/"/g, '""')}"`,
+      `"${r.ref}"`,
+      fmtDate(r.due_date),
+      fmtDate(r.paid_date),
+      r.method,
+      fmt(r.amount),
+      PAY_LABEL[r.status] ?? r.status,
+    ].join(';'));
+    const blob = new Blob(['\uFEFF' + [header.join(';'), ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `spektr-extrato-cobrancas-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportHistoryPdf = async () => {
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+      import('jspdf'),
+      import('jspdf-autotable'),
+    ]);
+    const doc = new jsPDF({ orientation: 'landscape' });
+    doc.setFillColor(0, 9, 40);
+    doc.rect(0, 0, 297, 24, 'F');
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(14);
+    doc.text('Spektr RMM — Extrato Financeiro & Histórico de Cobranças', 14, 15);
+    doc.setFontSize(9);
+    doc.setTextColor(0, 150, 94);
+    doc.text(`Emitido em ${new Date().toLocaleString('pt-BR')} · ${filteredHistory.length} registro(s)`, 200, 15);
+
+    doc.setTextColor(30, 41, 59);
+    doc.setFontSize(10);
+    doc.text(
+      `Recebido: R$ ${fmt(histTotals.paid)}   |   Em Aberto: R$ ${fmt(histTotals.pending)}   |   Vencido: R$ ${fmt(histTotals.overdue)}   |   Estornado/Cancelado: R$ ${fmt(histTotals.cancelled)}`,
+      14,
+      33
+    );
+
+    autoTable(doc, {
+      startY: 39,
+      head: [['Origem', 'Cliente', 'Ref. / ID', 'Vencimento', 'Pago em', 'Forma', 'Valor (R$)', 'Status']],
+      body: filteredHistory.map((r) => [
+        r.source === 'asaas' ? 'Asaas' : 'Interno',
+        r.client_name,
+        r.ref,
+        fmtDate(r.due_date),
+        fmtDate(r.paid_date),
+        r.method,
+        `R$ ${fmt(r.amount)}`,
+        PAY_LABEL[r.status] ?? r.status,
+      ]),
+      headStyles: { fillColor: [14, 46, 155], textColor: [255, 255, 255] },
+      styles: { fontSize: 8 },
+    });
+    doc.save(`spektr-extrato-financeiro-${new Date().toISOString().slice(0, 10)}.pdf`);
+  };
+
   return (
     <div className="p-6 space-y-6">
       {/* Header */}
@@ -451,6 +594,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
       <div className="flex gap-1.5 border-b border-gray-800 overflow-x-auto pb-0.5">
         {([
           { id: 'overview', label: 'Visão Geral & Faturas', icon: DollarSign },
+          { id: 'history',  label: `Histórico & Extrato (${unifiedHistory.length})`, icon: History },
           { id: 'charge',   label: 'Gerar PIX / Boleto / Assinatura', icon: QrCode },
           { id: 'links',    label: `Links de Pagamento (${asaas.payment_links.length})`, icon: Link2 },
           { id: 'nfse',     label: `Notas Fiscais NFS-e (${asaas.nfse.length})`, icon: FileText },
@@ -702,12 +846,21 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                       </td>
                       <td className="px-4 py-3">
                         {p.status !== 'paid' && p.status !== 'cancelled' ? (
-                          <button
-                            onClick={() => markPaid(p.client_id, p.id)}
-                            className="text-xs px-2.5 py-1 rounded bg-[#00965E]/20 text-emerald-300 hover:bg-[#00965E]/35 font-medium"
-                          >
-                            Marcar Pago
-                          </button>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              onClick={() => markPaid(p.client_id, p.id)}
+                              className="text-xs px-2.5 py-1 rounded bg-[#00965E]/20 text-emerald-300 hover:bg-[#00965E]/35 font-medium"
+                            >
+                              Marcar Pago
+                            </button>
+                            <button
+                              disabled={busyActionId === p.id}
+                              onClick={() => deleteInternalPayment(p.client_id, p.id)}
+                              className="text-xs px-2 py-1 rounded bg-red-500/15 text-red-300 hover:bg-red-500/30 disabled:opacity-50"
+                            >
+                              Cancelar
+                            </button>
+                          </div>
                         ) : (
                           <span className="text-xs text-gray-500">{p.paid_date ? `Pago ${fmtDate(p.paid_date)}` : '—'}</span>
                         )}
@@ -751,6 +904,135 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* ═══ SUB-TAB 1B: HISTÓRICO & EXTRATO UNIFICADO ═══ */}
+      {subTab === 'history' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <p className="text-[11px] text-gray-500 uppercase">Recebido no Filtro</p>
+              <p className="text-xl font-bold text-[#5DCAA5] mt-1 tabular-nums">R$ {fmt(histTotals.paid)}</p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <p className="text-[11px] text-gray-500 uppercase">Em Aberto</p>
+              <p className="text-xl font-bold text-amber-400 mt-1 tabular-nums">R$ {fmt(histTotals.pending)}</p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <p className="text-[11px] text-gray-500 uppercase">Vencido</p>
+              <p className="text-xl font-bold text-red-400 mt-1 tabular-nums">R$ {fmt(histTotals.overdue)}</p>
+            </div>
+            <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
+              <p className="text-[11px] text-gray-500 uppercase">Estornado / Cancelado</p>
+              <p className="text-xl font-bold text-violet-300 mt-1 tabular-nums">R$ {fmt(histTotals.cancelled)}</p>
+            </div>
+          </div>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+                <input
+                  value={histSearch}
+                  onChange={(e) => setHistSearch(e.target.value)}
+                  placeholder="Buscar cliente, ID Asaas, competência ou forma..."
+                  className="w-full bg-gray-950 border border-gray-800 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white focus:outline-none focus:border-[#0E2E9B]"
+                />
+              </div>
+              <select value={histClient} onChange={(e) => setHistClient(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-gray-200">
+                <option value="">Todos os clientes</option>
+                {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <select value={histSource} onChange={(e) => setHistSource(e.target.value as any)} className="bg-gray-950 border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-gray-200">
+                <option value="all">Todas origens</option>
+                <option value="asaas">Asaas</option>
+                <option value="interno">Controle Interno</option>
+              </select>
+              <select value={histStatus} onChange={(e) => setHistStatus(e.target.value)} className="bg-gray-950 border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-gray-200">
+                <option value="">Todos status</option>
+                <option value="paid">Pago</option>
+                <option value="pending">Pendente</option>
+                <option value="overdue">Vencido</option>
+                <option value="refunded">Estornado</option>
+                <option value="cancelled">Cancelado</option>
+              </select>
+              <input type="date" value={histFrom} onChange={(e) => setHistFrom(e.target.value)} title="De" className="bg-gray-950 border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-gray-200" />
+              <input type="date" value={histTo} onChange={(e) => setHistTo(e.target.value)} title="Até" className="bg-gray-950 border border-gray-800 rounded-lg px-2.5 py-1.5 text-xs text-gray-200" />
+            </div>
+
+            <div className="flex items-center justify-between flex-wrap gap-2 pt-1 border-t border-gray-800">
+              <span className="text-xs text-gray-400">
+                Exibindo <strong className="text-white tabular-nums">{formatIntBR(filteredHistory.length)}</strong> movimentação(ões)
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={exportHistoryCsv}
+                  className="px-3 py-1.5 rounded-lg bg-gray-800 hover:bg-gray-700 text-xs text-gray-200 inline-flex items-center gap-1.5"
+                >
+                  <Download size={12} /> Exportar CSV
+                </button>
+                <button
+                  onClick={exportHistoryPdf}
+                  className="px-3 py-1.5 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-xs text-white font-semibold inline-flex items-center gap-1.5"
+                >
+                  <FileText size={12} /> Exportar Relatório PDF
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="border-b border-gray-800 text-gray-500 uppercase text-[11px]">
+                    {['Origem', 'Cliente', 'Ref. / ID', 'Vencimento', 'Pago em', 'Forma', 'Valor', 'Status', 'Link'].map((h) => (
+                      <th key={h} className="text-left px-4 py-3 font-medium">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-800/60">
+                  {filteredHistory.map((r) => (
+                    <tr key={r.uid} className="hover:bg-gray-800/35">
+                      <td className="px-4 py-2.5">
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase ${
+                          r.source === 'asaas' ? 'bg-[#0E2E9B]/30 text-blue-200' : 'bg-gray-800 text-gray-400'
+                        }`}>
+                          {r.source === 'asaas' ? 'Asaas' : 'Interno'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <button onClick={() => onSelectClient(r.client_id)} className="text-gray-200 hover:text-amber-400 font-medium text-left">
+                          {r.client_name}
+                        </button>
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-gray-400">{r.ref}</td>
+                      <td className="px-4 py-2.5 text-gray-300 tabular-nums">{fmtDate(r.due_date)}</td>
+                      <td className="px-4 py-2.5 text-gray-400 tabular-nums">{fmtDate(r.paid_date)}</td>
+                      <td className="px-4 py-2.5 text-gray-300">{r.method}</td>
+                      <td className="px-4 py-2.5 text-amber-400 font-semibold tabular-nums">R$ {fmt(r.amount)}</td>
+                      <td className="px-4 py-2.5">
+                        <span className={`px-2 py-0.5 rounded-full text-[11px] ${PAY_COLOR[r.status] ?? 'bg-gray-800 text-gray-300'}`}>
+                          {PAY_LABEL[r.status] ?? r.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-2.5">
+                        {r.url ? (
+                          <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline inline-flex items-center gap-1">
+                            Fatura <ExternalLink size={10} />
+                          </a>
+                        ) : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredHistory.length === 0 && (
+                    <tr><td colSpan={9} className="px-4 py-8 text-center text-gray-500">Nenhuma movimentação encontrada neste filtro.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}

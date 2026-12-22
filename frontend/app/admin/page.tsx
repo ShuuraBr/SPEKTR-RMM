@@ -6,8 +6,8 @@ import {
   Plus, Search, RefreshCw, LogOut, ShieldCheck,
   ChevronRight, TrendingUp, Monitor, AlertTriangle,
   Building2, ArrowLeft, Check, X,
-  FileBarChart2, ScrollText, Settings, ExternalLink,
-  Rocket, Activity, Pencil, Users,
+  FileBarChart2, ScrollText, Settings,
+  Rocket, Activity, Pencil, Users, LifeBuoy,
 } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { apiFetch, getApiBase } from '@/lib/auth';
@@ -24,6 +24,8 @@ import { UsersGlobalTab } from '@/components/admin/UsersGlobalTab';
 import { AdminReportsTab } from '@/components/admin/AdminReportsTab';
 import { AdminAuditTab } from '@/components/admin/AdminAuditTab';
 import { AdminSettingsTab } from '@/components/admin/AdminSettingsTab';
+import { AdminFleetTab } from '@/components/admin/AdminFleetTab';
+import { AdminTicketsTab } from '@/components/admin/AdminTicketsTab';
 
 const API = getApiBase();
 
@@ -33,7 +35,7 @@ const API = getApiBase();
 export default function AdminPage() {
   const router = useRouter();
   const { t, locale, setLocale } = useI18n();
-  const [tab, setTab] = useState<'dashboard'|'clients'|'trials'|'plans'|'financial'|'platform'|'users'|'reports'|'audit'|'settings'>('dashboard');
+  const [tab, setTab] = useState<'dashboard'|'clients'|'trials'|'plans'|'financial'|'fleet'|'tickets'|'platform'|'users'|'reports'|'audit'|'settings'>('dashboard');
   const [dash, setDash] = useState<any>(null);
   const [clients, setClients] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
@@ -317,6 +319,37 @@ const filtered = clients.filter((c: any) => {
             </button>
 
             <button
+              onClick={() => setTab('fleet')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'fleet'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Monitor size={15} className={tab === 'fleet' ? 'text-[#5DCAA5]' : 'text-gray-500'} />
+                <span>Frota Global</span>
+              </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[#1D9E75]/15 text-[#5DCAA5] tabular-nums">
+                {dash?.machines?.online ?? 0}/{dash?.machines?.total ?? 0}
+              </span>
+            </button>
+
+            <button
+              onClick={() => setTab('tickets')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'tickets'
+                  ? 'bg-[#EF9F27]/15 text-amber-300 border border-[#EF9F27]/45 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <LifeBuoy size={15} className={tab === 'tickets' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>Service Desk</span>
+              </span>
+            </button>
+
+            <button
               onClick={() => setTab('settings')}
               className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
                 tab === 'settings'
@@ -327,19 +360,6 @@ const filtered = clients.filter((c: any) => {
               <span className="flex items-center gap-2.5">
                 <Settings size={15} className={tab === 'settings' ? 'text-amber-400' : 'text-gray-500'} />
                 <span>Configurações &amp; SSO</span>
-              </span>
-            </button>
-
-            <button
-              onClick={() => router.push('/')}
-              className="hidden md:flex items-center justify-between gap-2.5 px-3 py-2 mt-2 rounded-xl text-xs text-gray-400 hover:text-white hover:bg-white/5 transition-colors border-t border-gray-800/70 pt-3"
-            >
-              <span className="flex items-center gap-2.5">
-                <Monitor size={14} className="text-gray-500" />
-                <span>Frota Global (RMM)</span>
-              </span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-md bg-[#1D9E75]/15 text-[#5DCAA5] inline-flex items-center gap-1">
-                {dash?.machines?.online ?? 0}/{dash?.machines?.total ?? 0} <ExternalLink size={10} />
               </span>
             </button>
           </div>
@@ -634,6 +654,19 @@ const filtered = clients.filter((c: any) => {
           {/* ── AUDITORIA & LOGS (NATIVO ADMIN) ── */}
           {!loading && tab === 'audit' && (
             <AdminAuditTab clients={clients} />
+          )}
+
+          {/* ── FROTA GLOBAL MULTI-TENANT (NATIVO ADMIN) ── */}
+          {!loading && tab === 'fleet' && (
+            <AdminFleetTab onSelectClient={(cid) => setSelectedClient(cid)} />
+          )}
+
+          {/* ── SERVICE DESK GLOBAL (NATIVO ADMIN) ── */}
+          {!loading && tab === 'tickets' && (
+            <AdminTicketsTab
+              clients={clients}
+              onSelectClient={(cid) => setSelectedClient(cid)}
+            />
           )}
 
           {/* ── CONFIGURAÇÕES & SSO (NATIVO ADMIN) ── */}

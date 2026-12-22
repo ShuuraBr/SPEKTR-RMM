@@ -154,12 +154,14 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     let payments: any[] = [];
     try {
       const [r] = await db.execute(
-        `SELECT id, client_id, reference, due_date, amount, payment_method, status, paid_date, notes, created_at, updated_at
+        `SELECT id, client_id, reference, due_date, amount, payment_method, status, paid_date, notes, created_at
          FROM client_payments WHERE client_id=? ORDER BY due_date DESC LIMIT 36`,
         [id]
       ) as any;
       payments = r as any[];
-    } catch (_) {}
+    } catch (err: any) {
+      req.log?.warn?.(`[ADMIN] Falha ao listar client_payments de ${id}: ${err?.message || err}`);
+    }
 
     let users: any[] = [];
     try {
@@ -184,7 +186,27 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       machines = r as any[];
     } catch (_) {}
 
-    return { ...client, payments, users, keys, machines };
+    let asaasInvoices: any[] = [];
+    try {
+      const [r] = await db.execute(
+        `SELECT id, asaas_payment_id, billing_type, value_brl, status, due_date, paid_at, invoice_url, created_at
+         FROM billing_invoices WHERE client_id=? ORDER BY created_at DESC LIMIT 36`,
+        [id]
+      ) as any;
+      asaasInvoices = r as any[];
+    } catch (_) {}
+
+    let asaasNfse: any[] = [];
+    try {
+      const [r] = await db.execute(
+        `SELECT id, asaas_invoice_id, asaas_payment_id, value_brl, effective_date, status, nfse_number, pdf_url, xml_url, created_at
+         FROM billing_nfse WHERE client_id=? ORDER BY created_at DESC LIMIT 36`,
+        [id]
+      ) as any;
+      asaasNfse = r as any[];
+    } catch (_) {}
+
+    return { ...client, payments, asaas_invoices: asaasInvoices, asaas_nfse: asaasNfse, users, keys, machines };
   });
 
   app.post('/api/admin/clients', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
@@ -357,7 +379,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/clients/:id/payments', { preHandler: requireSuperAdmin }, async (req: any) => {
     const [rows] = await db.execute(
-      `SELECT id, client_id, reference, due_date, amount, payment_method, status, paid_date, notes, created_at, updated_at
+      `SELECT id, client_id, reference, due_date, amount, payment_method, status, paid_date, notes, created_at
        FROM client_payments WHERE client_id=? ORDER BY due_date DESC`,
       [req.params.id]
     ) as any;
@@ -368,10 +390,15 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(PaymentCreateSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { reference, due_date, amount, payment_method, notes } = v.data;
+    const safeRef = (reference || '').trim() || String(due_date).slice(0, 7);
+    const numAmt = Number(amount);
+    if (!Number.isFinite(numAmt) || numAmt <= 0) {
+      return reply.status(400).send({ error: 'Valor da cobrança deve ser maior que zero.' });
+    }
     const pid = randomUUID();
     await db.execute(
       `INSERT INTO client_payments (id,client_id,reference,due_date,amount,payment_method,notes) VALUES (?,?,?,?,?,?,?)`,
-      [pid, req.params.id, reference, due_date, Number(amount), payment_method || null, notes || null]);
+      [pid, req.params.id, safeRef, due_date, numAmt, payment_method || null, notes || null]);
     return { id: pid };
   });
 
@@ -382,6 +409,17 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     await db.execute(
       `UPDATE client_payments SET status=?,paid_date=?,notes=? WHERE id=? AND client_id=?`,
       [status, paid_date || null, notes || null, req.params.pid, req.params.id]);
+    return { ok: true };
+  });
+
+  app.delete('/api/admin/clients/:id/payments/:pid', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const [res] = await db.execute(
+      `DELETE FROM client_payments WHERE id=? AND client_id=?`,
+      [req.params.pid, req.params.id]
+    ) as any;
+    if ((res?.affectedRows ?? 0) === 0) {
+      return reply.status(404).send({ error: 'Cobrança não encontrada.' });
+    }
     return { ok: true };
   });
 
@@ -851,6 +889,65 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   // SUPER ADMIN — Forçar Atualização em Massa de Agentes
   // ══════════════════════════════════════════════════════════════
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Frota Global Multi-Tenant (Clientes + Máquinas)
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/fleet', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const clientId = String(req.query?.client_id ?? '').trim();
+    const status = String(req.query?.status ?? '').trim();
+    const search = String(req.query?.search ?? '').trim();
+
+    const where: string[] = ['m.deleted_at IS NULL', "m.status != 'archived'"];
+    const params: any[] = [];
+    if (clientId) {
+      where.push('m.client_id = ?');
+      params.push(clientId);
+    }
+    if (status === 'online') {
+      where.push("m.status = 'online'");
+    } else if (status === 'offline') {
+      where.push("m.status != 'online'");
+    }
+    if (search) {
+      where.push('(m.hostname LIKE ? OR m.ip_local LIKE ? OR m.ip_public LIKE ? OR m.os_name LIKE ? OR c.name LIKE ?)');
+      const like = `%${search}%`;
+      params.push(like, like, like, like, like);
+    }
+
+    const [machines] = await db.execute(
+      `SELECT m.id, m.client_id, COALESCE(c.name, 'Sem organização') AS client_name,
+              COALESCE(c.plan, 'basico') AS client_plan, COALESCE(c.is_active, 1) AS client_active,
+              m.hostname, m.os_name, m.os_version, m.ip_local, m.ip_public,
+              m.agent_version, m.status, m.last_seen, m.uptime_seconds, m.current_user
+       FROM machines m
+       LEFT JOIN clients c ON c.id = m.client_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY FIELD(m.status, 'online', 'offline'), c.name ASC, m.hostname ASC
+       LIMIT 500`,
+      params
+    ).catch(() => [[]]) as any;
+
+    const [byClient] = await db.execute(
+      `SELECT c.id AS client_id, c.name AS client_name, c.plan AS client_plan, c.is_active,
+              COUNT(m.id) AS total,
+              SUM(CASE WHEN m.status='online' THEN 1 ELSE 0 END) AS online,
+              SUM(CASE WHEN m.status!='online' THEN 1 ELSE 0 END) AS offline,
+              SUM(CASE WHEN m.agent_version IS NULL OR m.agent_version != ? THEN 1 ELSE 0 END) AS outdated
+       FROM clients c
+       LEFT JOIN machines m ON m.client_id = c.id AND m.deleted_at IS NULL AND m.status != 'archived'
+       WHERE c.deleted_at IS NULL
+       GROUP BY c.id, c.name, c.plan, c.is_active
+       ORDER BY total DESC, c.name ASC`,
+      [AGENT_VERSION]
+    ).catch(() => [[]]) as any;
+
+    return {
+      target_agent_version: AGENT_VERSION,
+      machines: Array.isArray(machines) ? machines : [],
+      clients_summary: Array.isArray(byClient) ? byClient : [],
+    };
+  });
+
   app.post('/api/admin/agents/force-update', { preHandler: requireSuperAdmin }, async () => {
     let notified = 0;
     await db.execute("UPDATE machines SET agent_update_target=NULL WHERE agent_update_target < '2.50.50' OR agent_update_target = agent_version").catch(() => {});

@@ -54,10 +54,10 @@ export function NewClientModal({ plans, onClose, onCreated }: any) {
             <span className="flex-1">{result.key_value}</span>
             <CopyBtn text={result.key_value} />
           </div>
-          <p className="text-xs text-gray-500 mt-2">Comando de instalação:</p>
+          <p className="text-xs text-gray-500 mt-2">Comando de instalação (PowerShell Admin):</p>
           <div className="flex items-center gap-1 bg-gray-800 rounded px-2 py-1.5 font-mono text-xs text-gray-300">
-            <span className="flex-1 truncate">spektr-agent.exe --install --key={result.key_value} --server=http://SEU_IP:3001</span>
-            <CopyBtn text={`spektr-agent.exe --install --key=${result.key_value} --server=http://SEU_IP:3001`} />
+            <span className="flex-1 truncate">spektr-agent.exe -service install -key &quot;{result.key_value}&quot;</span>
+            <CopyBtn text={`spektr-agent.exe -service install -key "${result.key_value}"`} />
           </div>
         </div>
         <button onClick={() => { onCreated(); onClose(); }} className="w-full py-2 bg-amber-500 text-black rounded-lg font-medium text-sm hover:bg-amber-400">
@@ -79,14 +79,22 @@ export function NewClientModal({ plans, onClose, onCreated }: any) {
           {[
             ['name', 'Razão Social / Nome', 'text'],
             ['contact_email', 'E-mail', 'email'],
-            ['contact_phone', 'Telefone', 'text'],
-            ['cnpj', 'CNPJ', 'text'],
+            ['contact_phone', 'Telefone', 'tel'],
+            ['cnpj', 'CPF / CNPJ', 'numeric'],
             ['responsible_name', 'Responsável', 'text'],
-            ['responsible_phone', 'Tel. Responsável', 'text'],
+            ['responsible_phone', 'Tel. Responsável', 'tel'],
           ].map(([k, lbl, t]) => (
             <div key={k}>
               <p className={labelCls}>{lbl}</p>
-              <input type={t === 'email' ? 'email' : 'text'} className={inputCls} value={form[k] ?? ''} onChange={e => setForm((f: any) => ({ ...f, [k]: maskField(k, e.target.value) }))} />
+              <input
+                type={t === 'email' ? 'email' : 'text'}
+                inputMode={t === 'numeric' ? 'numeric' : t === 'tel' ? 'tel' : undefined}
+                maxLength={k === 'cnpj' ? 18 : k.includes('phone') ? 15 : undefined}
+                placeholder={k === 'cnpj' ? '000.000.000-00 ou 00.000.000/0001-00' : k.includes('phone') ? '(62) 99999-9999' : undefined}
+                className={`${inputCls} ${k === 'cnpj' || k.includes('phone') ? 'font-mono' : ''}`}
+                value={form[k] ?? ''}
+                onChange={e => setForm((f: any) => ({ ...f, [k]: maskField(k, e.target.value) }))}
+              />
             </div>
           ))}
           <div>
@@ -109,14 +117,17 @@ export function NewClientModal({ plans, onClose, onCreated }: any) {
           </div>
           <div>
             <p className={labelCls}>Valor Mensal (R$)</p>
-            <input
-              type="text"
-              inputMode="decimal"
-              className={inputCls}
-              disabled={form.plan !== 'enterprise'}
-              value={formatBRLNumber(form.monthly_value)}
-              onChange={e => setForm((f: any) => ({ ...f, monthly_value: unmaskCurrencyToNumber(e.target.value) }))}
-            />
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                className={`${inputCls} pl-9 font-mono tabular-nums disabled:opacity-60`}
+                disabled={form.plan !== 'enterprise'}
+                value={formatBRLNumber(form.monthly_value)}
+                onChange={e => setForm((f: any) => ({ ...f, monthly_value: unmaskCurrencyToNumber(e.target.value) }))}
+              />
+            </div>
             {form.plan !== 'enterprise' && <p className="text-[10px] text-gray-600 mt-1">Definido pelo plano — só editável no Empresarial</p>}
           </div>
           <div>

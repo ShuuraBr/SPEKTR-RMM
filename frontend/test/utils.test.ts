@@ -7,6 +7,7 @@ import {
   maskCNPJ,
   maskCpfCnpj,
   maskField,
+  maskYearMonth,
   formatBRLNumber,
   maskCurrencyBRL,
   unmaskCurrencyToNumber,
@@ -73,4 +74,9 @@ test('maskCpfCnpj, maskCurrencyBRL, maskPercentBR, maskServiceCode and BR format
   assert.equal(formatPercentBR(95, 1), '95,0%');
   assert.equal(formatDateBR('2026-12-22'), '22/12/2026');
   assert.equal(formatDateBR(null), '—');
+
+  assert.equal(maskYearMonth('202612'), '2026-12');
+  assert.equal(maskYearMonth('202699'), '2026-12');
+  assert.equal(maskYearMonth('202600'), '2026-01');
+  assert.equal(maskField('cnpj', '12345678901'), '123.456.789-01');
 });

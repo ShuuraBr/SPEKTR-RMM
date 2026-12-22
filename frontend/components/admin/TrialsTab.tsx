@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Clock, Monitor, RefreshCw, Rocket, Sparkles } from 'lucide-react';
 import { apiFetch } from '@/lib/auth';
 import { Badge, fmtDate } from './admin-shared';
+import { formatIntBR } from '@/lib/utils';
 
 interface TrialsTabProps {
   onSelectClient: (clientId: string) => void;
@@ -13,6 +14,7 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
   const [trials, setTrials] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -30,12 +32,17 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
     load();
   }, [load]);
 
-  const suspendClient = async (id: string) => {
+  const suspendClient = async (id: string, name: string) => {
+    if (!window.confirm(`Suspender a conta em trial "${name}"?`)) return;
     setBusyId(id);
+    setNotice(null);
     try {
       await apiFetch(`/api/admin/clients/${id}`, { method: 'DELETE' });
+      setNotice({ ok: true, text: `Conta "${name}" suspensa com sucesso.` });
       await load();
       onRefreshAll();
+    } catch (e: any) {
+      setNotice({ ok: false, text: e?.message || 'Erro ao suspender conta.' });
     } finally {
       setBusyId(null);
     }
@@ -63,18 +70,24 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
         </button>
       </div>
 
+      {notice && (
+        <div className={`px-4 py-2.5 rounded-xl text-xs border ${notice.ok ? 'bg-[#00965E]/15 border-[#00965E]/40 text-emerald-300' : 'bg-red-500/10 border-red-500/30 text-red-300'}`}>
+          {notice.text}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
           <p className="text-xs text-gray-500">Em Avaliação Ativa</p>
-          <p className="text-2xl font-bold text-[#5DCAA5] mt-1">{activeCount}</p>
+          <p className="text-2xl font-bold text-[#5DCAA5] mt-1 tabular-nums">{formatIntBR(activeCount)}</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
           <p className="text-xs text-gray-500">Trials Expirados (&gt; 14d)</p>
-          <p className="text-2xl font-bold text-red-400 mt-1">{expiredCount}</p>
+          <p className="text-2xl font-bold text-red-400 mt-1 tabular-nums">{formatIntBR(expiredCount)}</p>
         </div>
         <div className="bg-gray-900 border border-gray-800 rounded-xl p-4">
           <p className="text-xs text-gray-500">Total no Funil</p>
-          <p className="text-2xl font-bold text-amber-400 mt-1">{trials.length}</p>
+          <p className="text-2xl font-bold text-amber-400 mt-1 tabular-nums">{formatIntBR(trials.length)}</p>
         </div>
       </div>
 
@@ -141,7 +154,7 @@ export function TrialsTab({ onSelectClient, onRefreshAll }: TrialsTabProps) {
                         </button>
                         {t.is_active ? (
                           <button
-                            onClick={() => suspendClient(t.id)}
+                            onClick={() => suspendClient(t.id, t.name)}
                             disabled={busyId === t.id}
                             className="text-xs px-2 py-1 rounded-lg border border-red-500/30 text-red-400 hover:bg-red-500/10 disabled:opacity-50"
                           >

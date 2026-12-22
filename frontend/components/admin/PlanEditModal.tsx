@@ -99,13 +99,16 @@ export function PlanEditModal({ plan, onClose, onSaved }: PlanEditModalProps) {
             </div>
             <div>
               <p className="text-xs text-gray-500 mb-1">Valor Mensal (R$)</p>
-              <input
-                type="text"
-                inputMode="decimal"
-                className={inputCls}
-                value={formatBRLNumber(priceMonthly)}
-                onChange={(e) => setPriceMonthly(unmaskCurrencyToNumber(e.target.value))}
-              />
+              <div className="relative">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className={`${inputCls} pl-9 font-mono tabular-nums`}
+                  value={formatBRLNumber(priceMonthly)}
+                  onChange={(e) => setPriceMonthly(unmaskCurrencyToNumber(e.target.value))}
+                />
+              </div>
             </div>
             <div>
               <p className="text-xs text-gray-500 mb-1">Limite de Máquinas</p>

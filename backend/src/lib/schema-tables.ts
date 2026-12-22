@@ -407,7 +407,7 @@ export const SCHEMA_TABLES: { name: string; sql: string }[] = [
       due_date        DATE          NOT NULL,
       amount          DECIMAL(10,2) NOT NULL,
       payment_method  VARCHAR(30)   NULL,
-      status          ENUM('pending','paid','overdue') NOT NULL DEFAULT 'pending',
+      status          ENUM('pending','paid','overdue','cancelled') NOT NULL DEFAULT 'pending',
       paid_date       DATE          NULL,
       notes           TEXT          NULL,
       created_at      DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
