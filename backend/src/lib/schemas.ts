@@ -85,6 +85,38 @@ export const AsaasSubscribeSchema = z.object({
   cpf_cnpj: z.string().trim().min(11, 'Informe CPF ou CNPJ válido').max(20),
   next_due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use formato YYYY-MM-DD').optional(),
 });
+export const AsaasChargeCreateSchema = z.object({
+  client_id: z.string().trim().min(1, 'Selecione o cliente'),
+  billing_type: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']).default('PIX'),
+  value_brl: z.coerce.number().positive('Valor deve ser positivo'),
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use formato YYYY-MM-DD').optional(),
+  description: z.string().trim().min(2, 'Descrição obrigatória').max(500),
+  cpf_cnpj: z.string().trim().min(11, 'CPF/CNPJ obrigatório').max(20).optional(),
+});
+export const AsaasPaymentLinkCreateSchema = z.object({
+  client_id: z.string().trim().optional().nullable(),
+  name: z.string().trim().min(2, 'Nome obrigatório').max(160),
+  description: z.string().trim().max(500).optional(),
+  billing_type: z.enum(['PIX', 'BOLETO', 'CREDIT_CARD', 'UNDEFINED']).default('UNDEFINED'),
+  charge_type: z.enum(['DETACHED', 'RECURRENT']).default('DETACHED'),
+  cycle: z.enum(['MONTHLY', 'QUARTERLY', 'SEMIANNUALLY', 'YEARLY']).default('MONTHLY'),
+  value_brl: z.coerce.number().positive('Valor deve ser positivo'),
+  due_date_limit_days: z.coerce.number().int().min(1).max(60).default(10),
+});
+export const AsaasNfseCreateSchema = z.object({
+  client_id: z.string().trim().min(1, 'Selecione o cliente'),
+  asaas_payment_id: z.string().trim().optional().nullable(),
+  service_description: z.string().trim().min(5, 'Descrição do serviço obrigatória').max(2000),
+  observations: z.string().trim().max(1000).optional(),
+  municipal_service_name: z.string().trim().min(3, 'Nome do serviço municipal obrigatório').max(255),
+  municipal_service_code: z.string().trim().max(40).optional(),
+  value_brl: z.coerce.number().positive('Valor deve ser positivo'),
+  effective_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use formato YYYY-MM-DD').optional(),
+  iss_pct: z.coerce.number().min(0).max(10).default(2),
+  retain_iss: z.boolean().default(false),
+  emit_now: z.boolean().default(true),
+  cpf_cnpj: z.string().trim().min(11).max(20).optional(),
+});
 
 export const ClientUpsertSchema = z.object({
   name: z.string().trim().min(1, 'Nome obrigatório'),

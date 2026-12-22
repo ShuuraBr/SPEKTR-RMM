@@ -1,5 +1,7 @@
 // backend/src/lib/asaas.ts
-// Spektr RMM — Asaas v3 Billing Integration (PIX Recorrente, Boleto & Cartão BR)
+// Spektr RMM — Asaas v3 Complete Billing & Fiscal Client
+// Supports Customers, One-Off Charges (PIX/Boleto/Card), Recurring Subscriptions,
+// Payment Links & NFS-e Electronic Service Invoices.
 import { timingSafeEqual } from 'crypto';
 
 export type AsaasBillingType = 'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'UNDEFINED';
@@ -37,6 +39,7 @@ export type BillingWebhookAction =
   | 'void_invoice'
   | 'cancel_subscription'
   | 'record_pending'
+  | 'nfse_updated'
   | 'ignore';
 
 export function mapAsaasEventToBillingAction(event: string): BillingWebhookAction {
@@ -57,6 +60,12 @@ export function mapAsaasEventToBillingAction(event: string): BillingWebhookActio
     case 'PAYMENT_CREATED':
     case 'PAYMENT_UPDATED':
       return 'record_pending';
+    case 'INVOICE_AUTHORIZED':
+    case 'INVOICE_SYNCHRONIZED':
+    case 'INVOICE_CANCELED':
+    case 'INVOICE_ERROR':
+    case 'INVOICE_PROCESSING_CANCELLATION':
+      return 'nfse_updated';
     default:
       return 'ignore';
   }
@@ -64,6 +73,44 @@ export function mapAsaasEventToBillingAction(event: string): BillingWebhookActio
 
 export function sanitizeCpfCnpj(raw: string | null | undefined): string {
   return (raw ?? '').replace(/\D/g, '');
+}
+
+export interface AsaasPaymentResponse {
+  id: string;
+  customer: string;
+  billingType: AsaasBillingType;
+  value: number;
+  dueDate: string;
+  status: string;
+  invoiceUrl?: string;
+  bankSlipUrl?: string;
+  invoiceNumber?: string;
+  nossoNumero?: string;
+}
+
+export interface AsaasPaymentLinkResponse {
+  id: string;
+  name: string;
+  url: string;
+  value?: number;
+  billingType: AsaasBillingType;
+  chargeType: 'DETACHED' | 'RECURRENT' | 'INSTALLMENT';
+  active: boolean;
+}
+
+export interface AsaasNfseResponse {
+  id: string;
+  status: string;
+  customer?: string;
+  payment?: string;
+  serviceDescription?: string;
+  value?: number;
+  effectiveDate?: string;
+  number?: string;
+  rpsNumber?: string;
+  pdfUrl?: string;
+  xmlUrl?: string;
+  statusDescription?: string;
 }
 
 export class AsaasClient {
@@ -102,6 +149,13 @@ export class AsaasClient {
     }
   }
 
+  async findCustomerByExternalRef(externalReference: string): Promise<{ id: string } | null> {
+    const res = await this.request<{ data?: Array<{ id: string }> }>(
+      `/customers?externalReference=${encodeURIComponent(externalReference)}&limit=1`
+    );
+    return res.data?.[0] ?? null;
+  }
+
   async createCustomer(input: {
     name: string;
     email: string;
@@ -121,6 +175,46 @@ export class AsaasClient {
     });
   }
 
+  async findOrCreateCustomer(input: {
+    name: string;
+    email: string;
+    cpfCnpj: string;
+    phone?: string;
+    externalReference: string;
+  }): Promise<{ id: string }> {
+    const existing = await this.findCustomerByExternalRef(input.externalReference).catch(() => null);
+    if (existing?.id) return existing;
+    return this.createCustomer(input);
+  }
+
+  // ── Cobrança Avulsa (PIX / Boleto / Cartão / UNDEFINED) ─────
+  async createPayment(input: {
+    customer: string;
+    billingType: AsaasBillingType;
+    value: number;
+    dueDate: string; // YYYY-MM-DD
+    description: string;
+    externalReference: string;
+  }): Promise<AsaasPaymentResponse> {
+    return this.request<AsaasPaymentResponse>('/payments', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  }
+
+  async getPaymentIdentificationField(paymentId: string): Promise<{
+    identificationField: string;
+    nossoNumero?: string;
+    barCode?: string;
+  }> {
+    return this.request(`/payments/${encodeURIComponent(paymentId)}/identificationField`);
+  }
+
+  async getPixQrCode(paymentId: string): Promise<{ encodedImage: string; payload: string; expirationDate: string }> {
+    return this.request(`/payments/${encodeURIComponent(paymentId)}/pixQrCode`);
+  }
+
+  // ── Assinaturas Recorrentes ──────────────────────────────────
   async createSubscription(input: {
     customer: string;
     billingType: AsaasBillingType;
@@ -136,17 +230,93 @@ export class AsaasClient {
     });
   }
 
-  async listSubscriptionPayments(subscriptionId: string): Promise<{ data: Array<{ id: string; invoiceUrl?: string; bankSlipUrl?: string; status: string; dueDate: string; value: number }> }> {
+  async listSubscriptionPayments(subscriptionId: string): Promise<{ data: AsaasPaymentResponse[] }> {
     return this.request(`/subscriptions/${encodeURIComponent(subscriptionId)}/payments?limit=5`);
-  }
-
-  async getPixQrCode(paymentId: string): Promise<{ encodedImage: string; payload: string; expirationDate: string }> {
-    return this.request(`/payments/${encodeURIComponent(paymentId)}/pixQrCode`);
   }
 
   async cancelSubscription(subscriptionId: string): Promise<{ deleted: boolean; id: string }> {
     return this.request(`/subscriptions/${encodeURIComponent(subscriptionId)}`, {
       method: 'DELETE',
+    });
+  }
+
+  // ── Links de Pagamento ───────────────────────────────────────
+  async createPaymentLink(input: {
+    name: string;
+    description?: string;
+    value?: number;
+    billingType: AsaasBillingType;
+    chargeType: 'DETACHED' | 'RECURRENT';
+    subscriptionCycle?: AsaasCycle;
+    dueDateLimitDays?: number;
+  }): Promise<AsaasPaymentLinkResponse> {
+    return this.request<AsaasPaymentLinkResponse>('/paymentLinks', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: input.name,
+        description: input.description,
+        value: input.value,
+        billingType: input.billingType,
+        chargeType: input.chargeType,
+        ...(input.chargeType === 'RECURRENT' ? { subscriptionCycle: input.subscriptionCycle ?? 'MONTHLY' } : {}),
+        dueDateLimitDays: input.dueDateLimitDays ?? 10,
+      }),
+    });
+  }
+
+  // ── Nota Fiscal de Serviço Eletrônica (NFS-e) ────────────────
+  async scheduleInvoice(input: {
+    payment?: string;
+    customer?: string;
+    serviceDescription: string;
+    observations?: string;
+    value: number;
+    deductions?: number;
+    effectiveDate: string; // YYYY-MM-DD
+    municipalServiceCode?: string;
+    municipalServiceName: string;
+    taxes?: {
+      retainIss?: boolean;
+      iss?: number;
+      cofins?: number;
+      csll?: number;
+      inss?: number;
+      ir?: number;
+      pis?: number;
+    };
+  }): Promise<AsaasNfseResponse> {
+    return this.request<AsaasNfseResponse>('/invoices', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(input.payment ? { payment: input.payment } : {}),
+        ...(input.customer ? { customer: input.customer } : {}),
+        serviceDescription: input.serviceDescription,
+        observations: input.observations,
+        value: input.value,
+        deductions: input.deductions ?? 0,
+        effectiveDate: input.effectiveDate,
+        municipalServiceCode: input.municipalServiceCode || undefined,
+        municipalServiceName: input.municipalServiceName,
+        taxes: input.taxes ?? { retainIss: false, iss: 2, cofins: 0, csll: 0, inss: 0, ir: 0, pis: 0 },
+      }),
+    });
+  }
+
+  async authorizeInvoice(invoiceId: string): Promise<AsaasNfseResponse> {
+    return this.request<AsaasNfseResponse>(`/invoices/${encodeURIComponent(invoiceId)}/authorize`, {
+      method: 'POST',
+      body: '{}',
+    });
+  }
+
+  async getInvoice(invoiceId: string): Promise<AsaasNfseResponse> {
+    return this.request<AsaasNfseResponse>(`/invoices/${encodeURIComponent(invoiceId)}`);
+  }
+
+  async cancelInvoice(invoiceId: string): Promise<AsaasNfseResponse> {
+    return this.request<AsaasNfseResponse>(`/invoices/${encodeURIComponent(invoiceId)}/cancel`, {
+      method: 'POST',
+      body: '{}',
     });
   }
 }

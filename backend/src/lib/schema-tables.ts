@@ -909,4 +909,47 @@ export const SCHEMA_TABLES: { name: string; sql: string }[] = [
       INDEX idx_bi_client_status (client_id, status, due_date)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   },
+  {
+    name: 'billing_payment_links',
+    sql: `CREATE TABLE IF NOT EXISTS billing_payment_links (
+      id             CHAR(36)      NOT NULL,
+      client_id      CHAR(36)      NULL,
+      asaas_link_id  VARCHAR(80)   NOT NULL,
+      name           VARCHAR(160)  NOT NULL,
+      description    VARCHAR(500)  NULL,
+      billing_type   VARCHAR(30)   NOT NULL DEFAULT 'UNDEFINED',
+      charge_type    VARCHAR(30)   NOT NULL DEFAULT 'DETACHED',
+      value_brl      DECIMAL(10,2) NULL,
+      url            VARCHAR(500)  NOT NULL,
+      active         TINYINT(1)    NOT NULL DEFAULT 1,
+      created_at     DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_bpl_asaas_link (asaas_link_id),
+      INDEX idx_bpl_client (client_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
+  {
+    name: 'billing_nfse',
+    sql: `CREATE TABLE IF NOT EXISTS billing_nfse (
+      id                     CHAR(36)      NOT NULL,
+      client_id              CHAR(36)      NOT NULL,
+      asaas_invoice_id       VARCHAR(80)   NOT NULL,
+      asaas_payment_id       VARCHAR(80)   NULL,
+      service_description    TEXT          NOT NULL,
+      municipal_service_name VARCHAR(255)  NOT NULL,
+      municipal_service_code VARCHAR(40)   NULL,
+      value_brl              DECIMAL(10,2) NOT NULL,
+      effective_date         DATE          NOT NULL,
+      status                 VARCHAR(40)   NOT NULL DEFAULT 'SCHEDULED',
+      nfse_number            VARCHAR(60)   NULL,
+      pdf_url                VARCHAR(500)  NULL,
+      xml_url                VARCHAR(500)  NULL,
+      error_message          TEXT          NULL,
+      created_at             DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+      updated_at             DATETIME(6)   NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_bn_asaas_inv (asaas_invoice_id),
+      INDEX idx_bn_client (client_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  },
 ];

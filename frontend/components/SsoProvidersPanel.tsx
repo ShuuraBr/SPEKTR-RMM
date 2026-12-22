@@ -24,13 +24,18 @@ const PROVIDER_LABELS: Record<string, string> = {
   oidc:   'OIDC Genérico (Keycloak / Okta / Auth0)',
 };
 
-export default function SsoProvidersPanel() {
+interface SsoProvidersPanelProps {
+  clients?: Array<{ id: string; name: string }>;
+}
+
+export default function SsoProvidersPanel({ clients }: SsoProvidersPanelProps = {}) {
   const [providers, setProviders] = useState<SsoProviderItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [selectedClientId, setSelectedClientId] = useState<string>('');
   const [providerType, setProviderType] = useState<'entra' | 'google' | 'oidc'>('entra');
   const [displayName, setDisplayName] = useState('Entrar com Microsoft');
   const [issuerUrl, setIssuerUrl] = useState('');
@@ -84,6 +89,7 @@ export default function SsoProvidersPanel() {
       const r = await authFetch('/api/sso/providers', {
         method: 'POST',
         body: JSON.stringify({
+          ...(selectedClientId ? { client_id: selectedClientId } : {}),
           provider_type: providerType,
           display_name: displayName.trim(),
           issuer_url: issuerUrl.trim() || (providerType === 'google' ? 'https://accounts.google.com' : ''),
@@ -148,6 +154,22 @@ export default function SsoProvidersPanel() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {clients && clients.length > 0 && (
+            <div className="sm:col-span-2">
+              <label className="text-xs text-gray-400 block mb-1">Empresa / Organização</label>
+              <select
+                value={selectedClientId}
+                onChange={(e) => setSelectedClientId(e.target.value)}
+                required
+                className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white"
+              >
+                <option value="">Selecione a empresa...</option>
+                {clients.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label className="text-xs text-gray-400 block mb-1">Provedor</label>
             <select
