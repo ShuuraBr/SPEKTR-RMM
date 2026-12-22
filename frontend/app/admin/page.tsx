@@ -7,7 +7,7 @@ import {
   ChevronRight, TrendingUp, Monitor, AlertTriangle,
   Building2, ArrowLeft, Check, X,
   FileBarChart2, ScrollText, Settings, ExternalLink,
-  Rocket, Activity, Pencil,
+  Rocket, Activity, Pencil, Users,
 } from 'lucide-react';
 import { useI18n, Language } from '@/lib/i18n';
 import { apiFetch, getApiBase } from '@/lib/auth';
@@ -20,6 +20,7 @@ import { PlanEditModal, PLAN_FEATURE_LABELS } from '@/components/admin/PlanEditM
 import { FinancialTab } from '@/components/admin/FinancialTab';
 import { TrialsTab } from '@/components/admin/TrialsTab';
 import { PlatformOpsTab } from '@/components/admin/PlatformOpsTab';
+import { UsersGlobalTab } from '@/components/admin/UsersGlobalTab';
 
 const API = getApiBase();
 
@@ -29,7 +30,7 @@ const API = getApiBase();
 export default function AdminPage() {
   const router = useRouter();
   const { t, locale, setLocale } = useI18n();
-  const [tab, setTab] = useState<'dashboard'|'clients'|'trials'|'plans'|'financial'|'platform'>('dashboard');
+  const [tab, setTab] = useState<'dashboard'|'clients'|'trials'|'plans'|'financial'|'platform'|'users'>('dashboard');
   const [dash, setDash] = useState<any>(null);
   const [clients, setClients] = useState<any[]>([]);
   const [plans, setPlans] = useState<any[]>([]);
@@ -267,6 +268,20 @@ const filtered = clients.filter((c: any) => {
               <span className="flex items-center gap-2.5">
                 <Activity size={15} className={tab === 'platform' ? 'text-[#00965E]' : 'text-gray-500'} />
                 <span>Saúde &amp; NOC</span>
+              </span>
+            </button>
+
+            <button
+              onClick={() => setTab('users')}
+              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl text-xs sm:text-sm transition-all whitespace-nowrap ${
+                tab === 'users'
+                  ? 'bg-[#0E2E9B]/35 text-white border border-[#0E2E9B]/60 font-semibold shadow-sm'
+                  : 'text-gray-400 hover:text-white hover:bg-white/5 border border-transparent'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Users size={15} className={tab === 'users' ? 'text-amber-400' : 'text-gray-500'} />
+                <span>Usuários Globais</span>
               </span>
             </button>
             {[
@@ -563,6 +578,14 @@ const filtered = clients.filter((c: any) => {
           {/* ── PLATFORM OPS / NOC ── */}
           {!loading && tab === 'platform' && (
             <PlatformOpsTab onSelectClient={(cid) => setSelectedClient(cid)} />
+          )}
+
+          {/* ── USERS GLOBAL ── */}
+          {!loading && tab === 'users' && (
+            <UsersGlobalTab
+              clients={clients}
+              onSelectClient={(cid) => setSelectedClient(cid)}
+            />
           )}
         </main>
       </div>

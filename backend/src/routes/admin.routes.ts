@@ -3,18 +3,27 @@
 import { FastifyPluginAsync } from 'fastify';
 import { randomUUID, createHash, randomBytes } from 'crypto';
 import bcrypt from 'bcrypt';
+import jwt from 'jsonwebtoken';
 import {
   db,
   cache,
   requireSuperAdmin,
   agentSockets,
   validate,
+  insertAudit,
+  getClientIp,
+  JWT_SECRET,
+  resolvePlanSlug,
+  PLAN_FEATURES,
   ClientUpsertSchema,
   ClientUserCreateSchema,
   ClientKeySchema,
   PlanUpdateSchema,
   PaymentCreateSchema,
   PaymentUpdateSchema,
+  AdminResetPasswordSchema,
+  AdminUserStatusSchema,
+  AdminImpersonateSchema,
   sendMail,
   welcomeEmailHtml,
   generatePassword,
@@ -570,6 +579,272 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       agent_versions: Array.isArray(agentVersions) ? agentVersions : [],
       upsell_radar: Array.isArray(upsellCandidates) ? upsellCandidates : [],
       expiring_contracts: Array.isArray(expiringContracts) ? expiringContracts : [],
+    };
+  });
+
+  // ══════════════════════════════════════════════════════════════
+  // SUPER ADMIN — Usuários Globais, Reset 2FA/Senha & Impersonate Auditado
+  // ══════════════════════════════════════════════════════════════
+  app.get('/api/admin/users', { preHandler: requireSuperAdmin }, async (req: any) => {
+    const q = String(req.query?.search ?? '').trim();
+    const clientId = String(req.query?.client_id ?? '').trim();
+    const role = String(req.query?.role ?? '').trim();
+    const mfa = String(req.query?.mfa ?? '').trim();
+    const status = String(req.query?.status ?? '').trim();
+
+    const where: string[] = ['u.deleted_at IS NULL'];
+    const params: any[] = [];
+
+    if (q) {
+      where.push('(u.name LIKE ? OR u.email LIKE ? OR c.name LIKE ?)');
+      const like = `%${q}%`;
+      params.push(like, like, like);
+    }
+    if (clientId) {
+      where.push('u.client_id = ?');
+      params.push(clientId);
+    }
+    if (role && ['superadmin', 'owner', 'admin', 'technician', 'viewer'].includes(role)) {
+      where.push('u.role = ?');
+      params.push(role);
+    }
+    if (mfa === 'enabled') {
+      where.push('(u.totp_secret IS NOT NULL OR u.mfa_method IS NOT NULL)');
+    } else if (mfa === 'disabled') {
+      where.push('(u.totp_secret IS NULL AND u.mfa_method IS NULL)');
+    }
+    if (status === 'active') {
+      where.push('u.is_active = 1');
+    } else if (status === 'inactive') {
+      where.push('u.is_active = 0');
+    }
+
+    const [rows] = await db.execute(
+      `SELECT u.id, u.client_id, c.name AS client_name, c.plan AS client_plan,
+              u.name, u.email, u.role, u.is_active, u.mfa_method,
+              (u.totp_secret IS NOT NULL OR u.mfa_method IS NOT NULL) AS mfa_enabled,
+              u.must_change_password, u.last_login, u.created_at
+       FROM users u
+       LEFT JOIN clients c ON c.id = u.client_id
+       WHERE ${where.join(' AND ')}
+       ORDER BY u.is_active DESC, u.last_login DESC, u.created_at DESC
+       LIMIT 250`,
+      params
+    ).catch(() => [[]]) as any;
+
+    const list = Array.isArray(rows) ? rows : [];
+    const summary = list.reduce(
+      (acc: { total: number; active: number; inactive: number; mfa_enabled: number; superadmins: number }, u: any) => {
+        acc.total++;
+        if (u.is_active) acc.active++;
+        else acc.inactive++;
+        if (u.mfa_enabled) acc.mfa_enabled++;
+        if (u.role === 'superadmin') acc.superadmins++;
+        return acc;
+      },
+      { total: 0, active: 0, inactive: 0, mfa_enabled: 0, superadmins: 0 }
+    );
+
+    return { users: list, summary };
+  });
+
+  app.post('/api/admin/users/:id/reset-2fa', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const { id } = req.params;
+    const [rows] = await db.execute(
+      `SELECT id, client_id, email, name, role FROM users WHERE id=? AND deleted_at IS NULL LIMIT 1`,
+      [id]
+    ) as any;
+    const target = rows?.[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (target.role === 'superadmin') {
+      return reply.status(403).send({ error: 'Reset de 2FA não permitido para contas Superadmin por este fluxo.' });
+    }
+
+    await db.execute(
+      `UPDATE users SET totp_secret=NULL, mfa_method=NULL, updated_at=NOW() WHERE id=?`,
+      [id]
+    );
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id ?? 'system',
+      action: 'admin_reset_2fa',
+      resource: target.id,
+      details: { target_email: target.email, target_name: target.name, actor_email: req.user.email },
+      ip: getClientIp(req),
+    });
+
+    return { ok: true };
+  });
+
+  app.post('/api/admin/users/:id/reset-password', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(AdminResetPasswordSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    const [rows] = await db.execute(
+      `SELECT u.id, u.client_id, u.email, u.name, u.role, c.name AS client_name
+       FROM users u
+       LEFT JOIN clients c ON c.id = u.client_id
+       WHERE u.id=? AND u.deleted_at IS NULL LIMIT 1`,
+      [id]
+    ) as any;
+    const target = rows?.[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (target.role === 'superadmin') {
+      return reply.status(403).send({ error: 'Reset emergencial de senha não permitido para contas Superadmin.' });
+    }
+
+    const tempPassword = generatePassword();
+    const pwdHash = await bcrypt.hash(tempPassword, 12);
+    await db.execute(
+      `UPDATE users SET pwd_hash=?, must_change_password=1, updated_at=NOW() WHERE id=?`,
+      [pwdHash, id]
+    );
+
+    let emailSent = false;
+    if (v.data.send_email) {
+      emailSent = await sendMail(
+        target.email,
+        'Spektr RMM — Senha temporária de emergência',
+        welcomeEmailHtml(target.client_name ?? target.name, target.email, tempPassword)
+      ).catch(() => false);
+    }
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id ?? 'system',
+      action: 'admin_reset_password',
+      resource: target.id,
+      details: { target_email: target.email, actor_email: req.user.email, email_sent: emailSent },
+      ip: getClientIp(req),
+    });
+
+    return { ok: true, temporary_password: tempPassword, email_sent: emailSent };
+  });
+
+  app.patch('/api/admin/users/:id/status', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(AdminUserStatusSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, email, name, role FROM users WHERE id=? AND deleted_at IS NULL LIMIT 1`,
+      [id]
+    ) as any;
+    const target = rows?.[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (target.role === 'superadmin' || target.id === req.user.id) {
+      return reply.status(403).send({ error: 'Não é permitido alterar o status de contas Superadmin.' });
+    }
+
+    await db.execute(
+      `UPDATE users SET is_active=?, updated_at=NOW() WHERE id=?`,
+      [v.data.is_active ? 1 : 0, id]
+    );
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id ?? 'system',
+      action: v.data.is_active ? 'admin_activate_user' : 'admin_deactivate_user',
+      resource: target.id,
+      details: { target_email: target.email, actor_email: req.user.email, is_active: v.data.is_active },
+      ip: getClientIp(req),
+    });
+
+    return { ok: true, is_active: v.data.is_active };
+  });
+
+  app.post('/api/admin/users/:id/impersonate', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
+    const { id } = req.params;
+    const v = validate(AdminImpersonateSchema, req.body);
+    if ('error' in v) return reply.status(400).send({ error: v.error });
+
+    const [rows] = await db.execute(
+      `SELECT id, client_id, email, name, role, is_active
+       FROM users
+       WHERE id=? AND deleted_at IS NULL LIMIT 1`,
+      [id]
+    ) as any;
+    const target = rows?.[0];
+    if (!target) return reply.status(404).send({ error: 'Usuário não encontrado.' });
+    if (!target.is_active) return reply.status(400).send({ error: 'Usuário inativo não pode ser impersonado.' });
+    if (target.role === 'superadmin') {
+      return reply.status(403).send({ error: 'Impersonate não permitido para contas Superadmin.' });
+    }
+    if (!target.client_id) {
+      return reply.status(400).send({ error: 'Usuário sem empresa vinculada.' });
+    }
+
+    const [clients] = await db.execute(
+      `SELECT id, name, plan, max_devices FROM clients WHERE id=? LIMIT 1`,
+      [target.client_id]
+    ) as any;
+    const client = clients?.[0] ?? null;
+    const planSlug = resolvePlanSlug(client?.plan);
+    const features = PLAN_FEATURES[planSlug] ?? PLAN_FEATURES['Básico'];
+    const ttlMinutes = 30;
+    const startedAt = new Date();
+    const expiresAt = new Date(startedAt.getTime() + ttlMinutes * 60_000);
+
+    const token = jwt.sign(
+      {
+        id: target.id,
+        email: target.email,
+        name: target.name,
+        role: target.role,
+        client_id: target.client_id,
+        impersonated_by: req.user.id,
+        impersonated_by_email: req.user.email,
+      },
+      JWT_SECRET,
+      { expiresIn: `${ttlMinutes}m` }
+    );
+
+    await insertAudit({
+      userId: req.user.id,
+      clientId: target.client_id,
+      action: 'admin_impersonate',
+      resource: target.id,
+      details: {
+        actor_email: req.user.email,
+        actor_name: req.user.name,
+        target_email: target.email,
+        target_name: target.name,
+        target_role: target.role,
+        client_name: client?.name ?? null,
+        reason: v.data.reason,
+        ttl_minutes: ttlMinutes,
+      },
+      ip: getClientIp(req),
+    });
+
+    return {
+      token,
+      expires_in_minutes: ttlMinutes,
+      user: {
+        id: target.id,
+        email: target.email,
+        name: target.name,
+        role: target.role,
+        client_id: target.client_id,
+        plan: planSlug,
+        features,
+      },
+      client,
+      plan: client ? { slug: client.plan, max_devices: client.max_devices } : null,
+      impersonation: {
+        actor_id: req.user.id,
+        actor_email: req.user.email,
+        actor_name: req.user.name,
+        target_id: target.id,
+        target_email: target.email,
+        target_name: target.name,
+        client_name: client?.name ?? 'Empresa',
+        reason: v.data.reason,
+        started_at: startedAt.toISOString(),
+        expires_at: expiresAt.toISOString(),
+      },
     };
   });
 

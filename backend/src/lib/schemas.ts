@@ -69,6 +69,15 @@ export const ClientUserCreateSchema = z.object({
   role: z.string().trim().optional(),
   password: z.string().min(8).optional(),
 });
+export const AdminResetPasswordSchema = z.object({
+  send_email: z.boolean().optional().default(true),
+});
+export const AdminUserStatusSchema = z.object({
+  is_active: z.boolean(),
+});
+export const AdminImpersonateSchema = z.object({
+  reason: z.string().transform(cleanHiddenChars).pipe(z.string().min(5, 'Informe o motivo do suporte (mínimo 5 caracteres)').max(300)),
+});
 export const CompanyUserCreateSchema = z.object({
   email: z.string().transform(cleanHiddenChars).pipe(z.string().email('Email inválido')),
   name: z.string().transform(cleanHiddenChars).pipe(z.string().min(2, 'Nome muito curto').max(120)),

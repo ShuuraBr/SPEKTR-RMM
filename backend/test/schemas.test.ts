@@ -7,6 +7,9 @@ import {
   ClientPlanSchema,
   CompanyUserCreateSchema,
   MachineLocationSchema,
+  AdminImpersonateSchema,
+  AdminResetPasswordSchema,
+  AdminUserStatusSchema,
 } from '../src/lib/schemas';
 
 test('LoginSchema strips zero-width and bidi hidden characters from email', () => {
@@ -68,4 +71,26 @@ test('MachineLocationSchema coerces numeric strings to numbers', () => {
   assert.ok('data' in res);
   assert.equal(res.data.latitude, -16.6869);
   assert.equal(res.data.longitude, -49.2648);
+});
+
+test('AdminImpersonateSchema enforces non-empty audit reason and strips hidden chars', () => {
+  const tooShort = validate(AdminImpersonateSchema, { reason: 'ok' });
+  assert.ok('error' in tooShort);
+
+  const valid = validate(AdminImpersonateSchema, { reason: '\u200BChamado #42 — suporte remoto' });
+  assert.ok('data' in valid);
+  assert.equal(valid.data.reason, 'Chamado #42 — suporte remoto');
+});
+
+test('AdminResetPasswordSchema defaults send_email to true and AdminUserStatusSchema requires boolean', () => {
+  const def = validate(AdminResetPasswordSchema, {});
+  assert.ok('data' in def);
+  assert.equal(def.data.send_email, true);
+
+  const okStatus = validate(AdminUserStatusSchema, { is_active: false });
+  assert.ok('data' in okStatus);
+  assert.equal(okStatus.data.is_active, false);
+
+  const badStatus = validate(AdminUserStatusSchema, { is_active: 'yes' });
+  assert.ok('error' in badStatus);
 });

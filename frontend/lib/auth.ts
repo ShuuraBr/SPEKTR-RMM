@@ -43,6 +43,80 @@ export function authHeaders(extra: Record<string, string> = {}, hasBody = false)
   };
 }
 
+const IMPERSONATION_KEY = 'spektr_impersonation';
+const SUPERADMIN_BACKUP_KEY = 'spektr_superadmin_backup';
+
+export interface ImpersonationMeta {
+  actor_id: string;
+  actor_email: string;
+  actor_name: string;
+  target_id: string;
+  target_email: string;
+  target_name: string;
+  client_name: string;
+  reason: string;
+  started_at: string;
+  expires_at: string;
+}
+
+export function getImpersonationMeta(): ImpersonationMeta | null {
+  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return null;
+  try {
+    const raw = sessionStorage.getItem(IMPERSONATION_KEY);
+    return raw ? (JSON.parse(raw) as ImpersonationMeta) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function startImpersonationSession(payload: {
+  token: string;
+  user: any;
+  client: any;
+  impersonation: ImpersonationMeta;
+  expires_in_minutes?: number;
+}): void {
+  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return;
+  if (!sessionStorage.getItem(SUPERADMIN_BACKUP_KEY)) {
+    const backup = {
+      token: localStorage.getItem('spektr_token'),
+      user: localStorage.getItem('spektr_user'),
+      client: localStorage.getItem('spektr_client'),
+    };
+    sessionStorage.setItem(SUPERADMIN_BACKUP_KEY, JSON.stringify(backup));
+  }
+  sessionStorage.setItem(IMPERSONATION_KEY, JSON.stringify(payload.impersonation));
+  localStorage.setItem('spektr_token', payload.token);
+  localStorage.setItem('spektr_user', JSON.stringify(payload.user));
+  if (payload.client) {
+    localStorage.setItem('spektr_client', JSON.stringify(payload.client));
+  } else {
+    localStorage.removeItem('spektr_client');
+  }
+  const maxAge = Math.max(60, Number(payload.expires_in_minutes ?? 30) * 60);
+  document.cookie = `spektr_token=${payload.token}; path=/; max-age=${maxAge}; SameSite=Lax`;
+}
+
+export function restoreSuperadminSession(): boolean {
+  if (typeof window === 'undefined' || typeof sessionStorage === 'undefined') return false;
+  try {
+    const raw = sessionStorage.getItem(SUPERADMIN_BACKUP_KEY);
+    if (!raw) return false;
+    const backup = JSON.parse(raw) as { token: string | null; user: string | null; client: string | null };
+    if (!backup.token || !backup.user) return false;
+    localStorage.setItem('spektr_token', backup.token);
+    localStorage.setItem('spektr_user', backup.user);
+    if (backup.client) localStorage.setItem('spektr_client', backup.client);
+    else localStorage.removeItem('spektr_client');
+    document.cookie = `spektr_token=${backup.token}; path=/; max-age=86400; SameSite=Lax`;
+    sessionStorage.removeItem(SUPERADMIN_BACKUP_KEY);
+    sessionStorage.removeItem(IMPERSONATION_KEY);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function authFetch(path: string, opts: RequestInit = {}): Promise<Response> {
   const token = getToken();
   const apiBase = getApiBase();
@@ -64,10 +138,12 @@ export async function authFetch(path: string, opts: RequestInit = {}): Promise<R
       ...(opts.headers ?? {}),
     },
   });
-  // Token ausente/expirado/inválido — o middleware só checa se o cookie
-  // existe, não se ainda é válido, então isso é a única linha de defesa
-  // real contra ficar preso numa casca de dashboard autenticado sem dados.
+  // Token ausente/expirado/inválido — se estiver em impersonate, restaura Superadmin em vez de deslogar.
   if (res.status === 401) {
+    if (restoreSuperadminSession()) {
+      window.location.href = '/admin';
+      return res;
+    }
     localStorage.clear();
     document.cookie = 'spektr_token=; path=/; max-age=0';
     window.location.href = '/login';
@@ -78,6 +154,10 @@ export async function authFetch(path: string, opts: RequestInit = {}): Promise<R
 export async function apiFetch<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await authFetch(path, opts);
   if (res.status === 401) {
+    if (restoreSuperadminSession()) {
+      window.location.href = '/admin';
+      throw new Error('Sessão de suporte expirada');
+    }
     // Token expirado — redireciona para login
     localStorage.clear();
     window.location.href = '/login';
