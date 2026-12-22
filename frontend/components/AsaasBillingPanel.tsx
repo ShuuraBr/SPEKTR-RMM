@@ -5,6 +5,9 @@ import {
   CheckCircle2, XCircle, Loader2, RefreshCw,
 } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
+import {
+  maskCpfCnpj, maskCurrencyBRL, unmaskCurrencyToNumber, formatBRLNumber, formatDateBR,
+} from '@/lib/utils';
 
 interface BillingSub {
   id: string;
@@ -63,7 +66,7 @@ export default function AsaasBillingPanel() {
   const [planSlug, setPlanSlug] = useState<'Básico' | 'Intermediário' | 'Premium' | 'Enterprise'>('Premium');
   const [billingType, setBillingType] = useState<'PIX' | 'BOLETO' | 'CREDIT_CARD'>('PIX');
   const [cycle, setCycle] = useState<'MONTHLY' | 'QUARTERLY' | 'SEMIANNUALLY' | 'YEARLY'>('MONTHLY');
-  const [valueBrl, setValueBrl] = useState<number>(PLAN_PRICES['Premium']);
+  const [valueBrl, setValueBrl] = useState<string>(formatBRLNumber(PLAN_PRICES['Premium']));
   const [cpfCnpj, setCpfCnpj] = useState('');
 
   const loadBilling = useCallback(async () => {
@@ -85,11 +88,16 @@ export default function AsaasBillingPanel() {
 
   const handlePlanChange = (nextPlan: 'Básico' | 'Intermediário' | 'Premium' | 'Enterprise') => {
     setPlanSlug(nextPlan);
-    setValueBrl(PLAN_PRICES[nextPlan] ?? 599);
+    setValueBrl(formatBRLNumber(PLAN_PRICES[nextPlan] ?? 599));
   };
 
   const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
+    const numericVal = unmaskCurrencyToNumber(valueBrl);
+    if (numericVal < 5) {
+      setNotice({ ok: false, text: 'Informe um valor mínimo de R$ 5,00.' });
+      return;
+    }
     setSubmitting(true);
     setNotice(null);
     setPixData(null);
@@ -100,7 +108,7 @@ export default function AsaasBillingPanel() {
           plan_slug: planSlug,
           billing_type: billingType,
           cycle,
-          value_brl: Number(valueBrl),
+          value_brl: numericVal,
           cpf_cnpj: cpfCnpj.trim(),
         }),
       });
@@ -201,9 +209,9 @@ export default function AsaasBillingPanel() {
                   {(SUB_STATUS_BADGE[subscription.status] ?? SUB_STATUS_BADGE.pending).label}
                 </span>
               </div>
-              <p className="text-xs text-gray-400">
+              <p className="text-xs text-gray-400 tabular-nums">
                 {fmtBRL(subscription.value_brl)} · {subscription.billing_type} · Ciclo {subscription.cycle}
-                {subscription.next_due_date ? ` · Próx. vencimento: ${subscription.next_due_date}` : ''}
+                {subscription.next_due_date ? ` · Próx. vencimento: ${formatDateBR(subscription.next_due_date)}` : ''}
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -309,24 +317,30 @@ export default function AsaasBillingPanel() {
           </div>
           <div>
             <label className="text-xs text-gray-400 block mb-1">Valor (R$)</label>
-            <input
-              type="number"
-              step="0.01"
-              min="1"
-              value={valueBrl}
-              onChange={(e) => setValueBrl(Number(e.target.value))}
-              required
-              className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white"
-            />
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={valueBrl}
+                onChange={(e) => setValueBrl(maskCurrencyBRL(e.target.value))}
+                placeholder="0,00"
+                required
+                className="w-full bg-gray-950 border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-[#0E2E9B]"
+              />
+            </div>
           </div>
           <div className="sm:col-span-2">
             <label className="text-xs text-gray-400 block mb-1">CPF ou CNPJ do Pagador</label>
             <input
+              type="text"
+              inputMode="numeric"
+              maxLength={18}
               value={cpfCnpj}
-              onChange={(e) => setCpfCnpj(e.target.value)}
-              placeholder="00.000.000/0001-00"
+              onChange={(e) => setCpfCnpj(maskCpfCnpj(e.target.value))}
+              placeholder="000.000.000-00 ou 00.000.000/0001-00"
               required
-              className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white"
+              className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-[#0E2E9B]"
             />
           </div>
         </div>
@@ -363,9 +377,9 @@ export default function AsaasBillingPanel() {
               <tbody className="divide-y divide-gray-800/70">
                 {invoices.map((inv) => (
                   <tr key={inv.id}>
-                    <td className="py-2 pr-3 text-gray-300">{inv.due_date || '—'}</td>
+                    <td className="py-2 pr-3 text-gray-300 tabular-nums">{formatDateBR(inv.due_date)}</td>
                     <td className="py-2 pr-3 text-gray-400">{inv.billing_type}</td>
-                    <td className="py-2 pr-3 text-white font-medium">{fmtBRL(inv.value_brl)}</td>
+                    <td className="py-2 pr-3 text-white font-medium tabular-nums">{fmtBRL(inv.value_brl)}</td>
                     <td className="py-2 pr-3">
                       <span className={`px-2 py-0.5 rounded-full text-[11px] border ${
                         inv.status === 'paid'

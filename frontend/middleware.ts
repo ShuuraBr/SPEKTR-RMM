@@ -4,6 +4,7 @@ import { AGENT_LINK_HEADER, getMarkdownForPath } from '@/lib/agent-content';
 
 const PUBLIC_PAGES = new Set([
   '/login',
+  '/auth',
   '/register',
   '/sobre',
   '/contato',
@@ -15,7 +16,6 @@ const PROTECTED_PREFIXES = [
   '/admin',
   '/ai',
   '/audit',
-  '/auth',
   '/backstage',
   '/deploy',
   '/inventory',

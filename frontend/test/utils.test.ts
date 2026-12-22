@@ -3,10 +3,19 @@ import assert from 'node:assert/strict';
 import {
   cn,
   maskPhone,
+  maskCPF,
   maskCNPJ,
+  maskCpfCnpj,
   maskField,
   formatBRLNumber,
+  maskCurrencyBRL,
   unmaskCurrencyToNumber,
+  maskPercentBR,
+  parsePercentBR,
+  maskServiceCode,
+  formatIntBR,
+  formatPercentBR,
+  formatDateBR,
 } from '../lib/utils.ts';
 
 test('cn merges conflicting Tailwind classes cleanly', () => {
@@ -44,4 +53,24 @@ test('formatBRLNumber and unmaskCurrencyToNumber handle BR currency accurately',
   assert.equal(unmaskCurrencyToNumber(''), 0);
   assert.equal(unmaskCurrencyToNumber('R$ 1.234,50'), 1234.5);
   assert.equal(unmaskCurrencyToNumber('0050'), 0.5);
+});
+
+test('maskCpfCnpj, maskCurrencyBRL, maskPercentBR, maskServiceCode and BR formatters work accurately', () => {
+  assert.equal(maskCPF('12345678901'), '123.456.789-01');
+  assert.equal(maskCpfCnpj('12345678901'), '123.456.789-01');
+  assert.equal(maskCpfCnpj('12345678000199'), '12.345.678/0001-99');
+
+  assert.equal(maskCurrencyBRL('59900'), '599,00');
+  assert.equal(maskCurrencyBRL('125050'), '1.250,50');
+  assert.equal(maskCurrencyBRL(''), '');
+
+  assert.equal(maskPercentBR('2,50', 10), '2,50');
+  assert.equal(maskPercentBR('15', 10), '10');
+  assert.equal(parsePercentBR('2,50'), 2.5);
+
+  assert.equal(maskServiceCode('1.05abc'), '1.05');
+  assert.equal(formatIntBR(1250), '1.250');
+  assert.equal(formatPercentBR(95, 1), '95,0%');
+  assert.equal(formatDateBR('2026-12-22'), '22/12/2026');
+  assert.equal(formatDateBR(null), '—');
 });

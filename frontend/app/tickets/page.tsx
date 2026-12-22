@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
+import { formatIntBR, formatPercentBR } from '@/lib/utils';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -229,18 +230,18 @@ export default function TicketsPage() {
       {/* Barra de SLA (Critical 1h / High 4h / Normal 24h / Low 72h) */}
       {sla && (
         <div className="bg-[#000928]/80 border border-gray-800 rounded-xl px-4 py-3 flex items-center justify-between flex-wrap gap-3 text-xs">
-          <div className="flex items-center gap-4 flex-wrap">
+          <div className="flex items-center gap-4 flex-wrap tabular-nums">
             <span className="text-gray-400">
               Conformidade SLA:{' '}
               <strong className={sla.compliance_pct >= 90 ? 'text-[#00965E]' : sla.compliance_pct >= 75 ? 'text-amber-400' : 'text-red-400'}>
-                {sla.compliance_pct}%
+                {formatPercentBR(sla.compliance_pct, 1)}
               </strong>
             </span>
             <span className="text-gray-400">
-              SLA violado: <strong className={sla.breached_open > 0 ? 'text-red-400' : 'text-gray-200'}>{sla.breached_open}</strong>
+              SLA violado: <strong className={sla.breached_open > 0 ? 'text-red-400' : 'text-gray-200'}>{formatIntBR(sla.breached_open)}</strong>
             </span>
             <span className="text-gray-400">
-              Em risco (&lt;25%): <strong className={sla.at_risk_open > 0 ? 'text-amber-400' : 'text-gray-200'}>{sla.at_risk_open}</strong>
+              Em risco (&lt;25%): <strong className={sla.at_risk_open > 0 ? 'text-amber-400' : 'text-gray-200'}>{formatIntBR(sla.at_risk_open)}</strong>
             </span>
           </div>
           <span className="text-[11px] text-gray-500">Metas: Crítica 1h · Alta 4h · Normal 24h · Baixa 72h</span>

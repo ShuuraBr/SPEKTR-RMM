@@ -5,6 +5,7 @@ import {
   AlertTriangle, Clock, Search, ShieldCheck, Loader2,
 } from 'lucide-react';
 import { authFetch } from '@/lib/auth';
+import { formatIntBR, formatPercentBR } from '@/lib/utils';
 
 type PatchRingName = 'canary' | 'pilot' | 'production';
 
@@ -206,7 +207,7 @@ export default function PatchRingsPanel() {
           <div key={rn} className="bg-[#000928]/80 border border-gray-800 rounded-xl p-4 flex items-center justify-between">
             <div>
               <p className="text-[11px] uppercase tracking-wider text-gray-400">Anel {RING_META[rn].label}</p>
-              <p className="text-2xl font-bold text-white mt-1">{counts[rn]}</p>
+              <p className="text-2xl font-bold text-white mt-1 tabular-nums">{formatIntBR(counts[rn])}</p>
               <p className="text-[11px] text-gray-500 mt-0.5">
                 {rn === 'canary' ? 'Validação inicial (primeira onda)' : rn === 'pilot' ? 'Grupo piloto ampliado' : 'Parque geral em produção'}
               </p>
@@ -359,7 +360,7 @@ export default function PatchRingsPanel() {
                       <span className="text-[11px] text-gray-500 uppercase">{ro.patch_kind}</span>
                     </div>
                     <p className="text-xs text-gray-400 mt-1">
-                      Alvos: <span className="text-gray-200">{(ro.targets ?? []).slice(0, 6).join(', ')}</span> · Limite falha ≤ {ro.max_failure_pct}% · Bake {ro.bake_minutes}min
+                      Alvos: <span className="text-gray-200">{(ro.targets ?? []).slice(0, 6).join(', ')}</span> · Limite falha ≤ {formatPercentBR(ro.max_failure_pct, 0)} · Bake {formatIntBR(ro.bake_minutes)} min
                     </p>
                   </div>
 

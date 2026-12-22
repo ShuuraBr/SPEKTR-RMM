@@ -4,6 +4,7 @@ import {
   FileBarChart2, Download, TrendingUp, Building2, Monitor, DollarSign, ShieldCheck,
 } from 'lucide-react';
 import { Badge, fmt, KpiCard } from './admin-shared';
+import { formatIntBR, formatPercentBR } from '@/lib/utils';
 
 interface AdminReportsTabProps {
   dash: any;
@@ -77,9 +78,9 @@ export function AdminReportsTab({ dash, clients, onSelectClient }: AdminReportsT
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard icon={DollarSign} label="MRR / ARR" value={`R$ ${fmt(mrr)}`} sub={`ARR R$ ${fmt(arr)}`} color="emerald" />
-        <KpiCard icon={TrendingUp} label="ARPU (Ticket Médio)" value={`R$ ${fmt(arpu)}`} sub={`${activeClients.length} clientes ativos`} color="amber" />
-        <KpiCard icon={Monitor} label="Receita / Endpoint" value={`R$ ${fmt(revPerDevice)}`} sub={`${onlineMachines}/${totalMachines} online`} color="sky" />
-        <KpiCard icon={ShieldCheck} label="Taxa de Disponibilidade" value={`${totalMachines > 0 ? Math.round((onlineMachines / totalMachines) * 100) : 100}%`} sub="Frota ativa conectada" color="emerald" />
+        <KpiCard icon={TrendingUp} label="ARPU (Ticket Médio)" value={`R$ ${fmt(arpu)}`} sub={`${formatIntBR(activeClients.length)} clientes ativos`} color="amber" />
+        <KpiCard icon={Monitor} label="Receita / Endpoint" value={`R$ ${fmt(revPerDevice)}`} sub={`${formatIntBR(onlineMachines)}/${formatIntBR(totalMachines)} online`} color="sky" />
+        <KpiCard icon={ShieldCheck} label="Taxa de Disponibilidade" value={formatPercentBR(totalMachines > 0 ? (onlineMachines / totalMachines) * 100 : 100, 1)} sub="Frota ativa conectada" color="emerald" />
       </div>
 
       {/* Receita por plano */}
@@ -102,11 +103,11 @@ export function AdminReportsTab({ dash, clients, onSelectClient }: AdminReportsT
               {byPlan.map((row) => (
                 <tr key={row.plan} className="border-b border-gray-800/50">
                   <td className="px-4 py-3"><Badge plan={row.plan} /></td>
-                  <td className="px-4 py-3 text-right text-gray-200 font-mono">{row.clients}</td>
-                  <td className="px-4 py-3 text-right text-gray-300 font-mono">{row.machines}</td>
-                  <td className="px-4 py-3 text-right text-amber-400 font-semibold">R$ {fmt(row.mrr)}</td>
-                  <td className="px-4 py-3 text-right text-[#5DCAA5] font-mono">
-                    {mrr > 0 ? `${((row.mrr / mrr) * 100).toFixed(1)}%` : '0%'}
+                  <td className="px-4 py-3 text-right text-gray-200 font-mono tabular-nums">{formatIntBR(row.clients)}</td>
+                  <td className="px-4 py-3 text-right text-gray-300 font-mono tabular-nums">{formatIntBR(row.machines)}</td>
+                  <td className="px-4 py-3 text-right text-amber-400 font-semibold tabular-nums">R$ {fmt(row.mrr)}</td>
+                  <td className="px-4 py-3 text-right text-[#5DCAA5] font-mono tabular-nums">
+                    {formatPercentBR(mrr > 0 ? (row.mrr / mrr) * 100 : 0, 1)}
                   </td>
                 </tr>
               ))}

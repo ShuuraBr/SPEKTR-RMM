@@ -6,6 +6,10 @@ import {
 } from 'lucide-react';
 import { apiFetch, authFetch } from '@/lib/auth';
 import { Badge, fmt, fmtDate, KpiCard, PAY_COLOR, PAY_LABEL } from './admin-shared';
+import {
+  maskCpfCnpj, maskCurrencyBRL, unmaskCurrencyToNumber, formatBRLNumber,
+  maskPercentBR, parsePercentBR, maskServiceCode, formatIntBR,
+} from '@/lib/utils';
 
 interface FinancialTabProps {
   dash: any;
@@ -58,7 +62,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
   const [chargeMode, setChargeMode] = useState<'detached' | 'subscription'>('detached');
   const [chClientId, setChClientId] = useState('');
   const [chBillingType, setChBillingType] = useState<'PIX' | 'BOLETO' | 'CREDIT_CARD' | 'UNDEFINED'>('PIX');
-  const [chValue, setChValue] = useState('599');
+  const [chValue, setChValue] = useState('599,00');
   const [chDueDate, setChDueDate] = useState(() => new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10));
   const [chDesc, setChDesc] = useState('Mensalidade Spektr RMM Enterprise');
   const [chPlan, setChPlan] = useState<'Básico' | 'Intermediário' | 'Premium' | 'Enterprise'>('Premium');
@@ -70,7 +74,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
   const [lkClientId, setLkClientId] = useState('');
   const [lkName, setLkName] = useState('');
   const [lkDesc, setLkDesc] = useState('');
-  const [lkValue, setLkValue] = useState('599');
+  const [lkValue, setLkValue] = useState('599,00');
   const [lkBillingType, setLkBillingType] = useState<'UNDEFINED' | 'PIX' | 'BOLETO' | 'CREDIT_CARD'>('UNDEFINED');
   const [lkChargeType, setLkChargeType] = useState<'DETACHED' | 'RECURRENT'>('DETACHED');
   const [lkSubmitting, setLkSubmitting] = useState(false);
@@ -78,12 +82,12 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
   // Form: NFS-e
   const [nfClientId, setNfClientId] = useState('');
   const [nfPaymentId, setNfPaymentId] = useState('');
-  const [nfValue, setNfValue] = useState('599');
+  const [nfValue, setNfValue] = useState('599,00');
   const [nfDate, setNfDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [nfServiceName, setNfServiceName] = useState('1.05 - Licenciamento ou cessão de direito de uso de programas de computação');
   const [nfServiceCode, setNfServiceCode] = useState('1.05');
   const [nfDesc, setNfDesc] = useState('Licenciamento de software Spektr RMM — Monitoramento e gestão remota de ativos de TI.');
-  const [nfIssPct, setNfIssPct] = useState('2');
+  const [nfIssPct, setNfIssPct] = useState('2,00');
   const [nfRetainIss, setNfRetainIss] = useState(false);
   const [nfEmitNow, setNfEmitNow] = useState(true);
   const [nfCpfCnpj, setNfCpfCnpj] = useState('');
@@ -132,8 +136,8 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
     setChClientId(cid);
     const c = clients.find((x) => x.id === cid);
     if (c) {
-      if (c.cnpj) setChCpfCnpj(c.cnpj);
-      if (Number(c.monthly_value) > 0) setChValue(String(c.monthly_value));
+      if (c.cnpj) setChCpfCnpj(maskCpfCnpj(c.cnpj));
+      if (Number(c.monthly_value) > 0) setChValue(formatBRLNumber(c.monthly_value));
     }
   };
 
@@ -141,17 +145,17 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
     setNfClientId(cid);
     const c = clients.find((x) => x.id === cid);
     if (c) {
-      if (c.cnpj) setNfCpfCnpj(c.cnpj);
-      if (Number(c.monthly_value) > 0) setNfValue(String(c.monthly_value));
+      if (c.cnpj) setNfCpfCnpj(maskCpfCnpj(c.cnpj));
+      if (Number(c.monthly_value) > 0) setNfValue(formatBRLNumber(c.monthly_value));
     }
   };
 
   const prefillNfseFromInvoice = (inv: any) => {
     setNfClientId(inv.client_id);
     setNfPaymentId(inv.asaas_payment_id || '');
-    setNfValue(String(inv.value_brl || ''));
+    setNfValue(formatBRLNumber(inv.value_brl || 0));
     const c = clients.find((x) => x.id === inv.client_id);
-    if (c?.cnpj) setNfCpfCnpj(c.cnpj);
+    if (c?.cnpj) setNfCpfCnpj(maskCpfCnpj(c.cnpj));
     setSubTab('nfse');
   };
 
@@ -189,12 +193,17 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
     setNotice(null);
     setArtifact(null);
     try {
+      const numericValue = unmaskCurrencyToNumber(chValue);
+      if (numericValue < 5) {
+        setNotice({ ok: false, text: 'Informe um valor mínimo de R$ 5,00.' });
+        return;
+      }
       const endpoint = chargeMode === 'detached' ? '/api/admin/billing/charges' : '/api/billing/asaas/subscribe';
       const body = chargeMode === 'detached'
         ? {
             client_id: chClientId,
             billing_type: chBillingType,
-            value_brl: Number(chValue),
+            value_brl: numericValue,
             due_date: chDueDate,
             description: chDesc.trim(),
             ...(chCpfCnpj.trim() ? { cpf_cnpj: chCpfCnpj.trim() } : {}),
@@ -204,7 +213,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
             plan_slug: chPlan,
             billing_type: chBillingType === 'UNDEFINED' ? 'PIX' : chBillingType,
             cycle: chCycle,
-            value_brl: Number(chValue),
+            value_brl: numericValue,
             cpf_cnpj: chCpfCnpj.trim(),
             next_due_date: chDueDate,
           };
@@ -252,6 +261,11 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
     setLkSubmitting(true);
     setNotice(null);
     try {
+      const numericValue = unmaskCurrencyToNumber(lkValue);
+      if (numericValue < 5) {
+        setNotice({ ok: false, text: 'Informe um valor mínimo de R$ 5,00.' });
+        return;
+      }
       const r = await authFetch('/api/admin/billing/payment-links', {
         method: 'POST',
         body: JSON.stringify({
@@ -260,7 +274,7 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
           description: lkDesc.trim() || undefined,
           billing_type: lkBillingType,
           charge_type: lkChargeType,
-          value_brl: Number(lkValue),
+          value_brl: numericValue,
         }),
       });
       const d = await r.json().catch(() => ({}));
@@ -282,6 +296,11 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
     setNfSubmitting(true);
     setNotice(null);
     try {
+      const numericValue = unmaskCurrencyToNumber(nfValue);
+      if (numericValue < 1) {
+        setNotice({ ok: false, text: 'Informe um valor válido para a NFS-e.' });
+        return;
+      }
       const r = await authFetch('/api/admin/billing/nfse', {
         method: 'POST',
         body: JSON.stringify({
@@ -290,9 +309,9 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
           service_description: nfDesc.trim(),
           municipal_service_name: nfServiceName.trim(),
           municipal_service_code: nfServiceCode.trim() || undefined,
-          value_brl: Number(nfValue),
+          value_brl: numericValue,
           effective_date: nfDate,
-          iss_pct: Number(nfIssPct),
+          iss_pct: parsePercentBR(nfIssPct),
           retain_iss: nfRetainIss,
           emit_now: nfEmitNow,
           ...(nfCpfCnpj.trim() ? { cpf_cnpj: nfCpfCnpj.trim() } : {}),
@@ -478,10 +497,10 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
       {subTab === 'overview' && (
         <div className="space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <KpiCard icon={DollarSign} label="MRR Ativo" value={`R$ ${fmt(mrr)}`} sub={`${dash?.clients?.active ?? 0} clientes ativos`} color="emerald" />
+            <KpiCard icon={DollarSign} label="MRR Ativo" value={`R$ ${fmt(mrr)}`} sub={`${formatIntBR(dash?.clients?.active ?? 0)} clientes ativos`} color="emerald" />
             <KpiCard icon={TrendingUp} label="ARR Projetado" value={`R$ ${fmt(arr)}`} sub="Receita recorrente anual" color="sky" />
-            <KpiCard icon={CheckCircle2} label="Faturas Pagas" value={`R$ ${fmt(data.summary.paid)}`} sub={`${data.summary.paid_count} liquidadas`} color="amber" />
-            <KpiCard icon={AlertTriangle} label="Inadimplente / Vencido" value={`R$ ${fmt(data.summary.overdue)}`} sub={`${data.summary.overdue_count} faturas vencidas`} color="red" />
+            <KpiCard icon={CheckCircle2} label="Faturas Pagas" value={`R$ ${fmt(data.summary.paid)}`} sub={`${formatIntBR(data.summary.paid_count)} liquidadas`} color="amber" />
+            <KpiCard icon={AlertTriangle} label="Inadimplente / Vencido" value={`R$ ${fmt(data.summary.overdue)}`} sub={`${formatIntBR(data.summary.overdue_count)} faturas vencidas`} color="red" />
           </div>
 
           {/* Faturas Asaas (PIX / Boleto / Cartão) */}
@@ -715,24 +734,30 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
               <div>
                 <label className="text-xs text-gray-400 block mb-1">CPF / CNPJ do Pagador</label>
                 <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={18}
                   value={chCpfCnpj}
-                  onChange={(e) => setChCpfCnpj(e.target.value)}
-                  placeholder="00.000.000/0001-00"
+                  onChange={(e) => setChCpfCnpj(maskCpfCnpj(e.target.value))}
+                  placeholder="000.000.000-00 ou 00.000.000/0001-00"
                   required={chargeMode === 'subscription'}
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white"
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-[#0E2E9B]"
                 />
               </div>
               <div>
                 <label className="text-xs text-gray-400 block mb-1">Valor (R$)</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="5"
-                  value={chValue}
-                  onChange={(e) => setChValue(e.target.value)}
-                  required
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white"
-                />
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={chValue}
+                    onChange={(e) => setChValue(maskCurrencyBRL(e.target.value))}
+                    placeholder="0,00"
+                    required
+                    className="w-full bg-gray-950 border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-[#0E2E9B]"
+                  />
+                </div>
               </div>
               <div>
                 <label className="text-xs text-gray-400 block mb-1">Data de Vencimento</label>
@@ -860,7 +885,18 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
               </div>
               <div>
                 <label className="text-xs text-gray-400 block mb-1">Valor (R$)</label>
-                <input type="number" step="0.01" min="5" value={lkValue} onChange={(e) => setLkValue(e.target.value)} required className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white" />
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={lkValue}
+                    onChange={(e) => setLkValue(maskCurrencyBRL(e.target.value))}
+                    placeholder="0,00"
+                    required
+                    className="w-full bg-gray-950 border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-[#0E2E9B]"
+                  />
+                </div>
               </div>
               <div>
                 <label className="text-xs text-gray-400 block mb-1">Formas Aceitas</label>
@@ -968,28 +1004,59 @@ export function FinancialTab({ dash, clients, onSelectClient, onRefreshAll }: Fi
               <div>
                 <label className="text-xs text-gray-400 block mb-1">CPF / CNPJ do Tomador</label>
                 <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={18}
                   value={nfCpfCnpj}
-                  onChange={(e) => setNfCpfCnpj(e.target.value)}
-                  placeholder="00.000.000/0001-00"
-                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white"
+                  onChange={(e) => setNfCpfCnpj(maskCpfCnpj(e.target.value))}
+                  placeholder="000.000.000-00 ou 00.000.000/0001-00"
+                  className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-[#0E2E9B]"
                 />
               </div>
               <div>
                 <label className="text-xs text-gray-400 block mb-1">Valor da Nota (R$)</label>
-                <input type="number" step="0.01" min="1" value={nfValue} onChange={(e) => setNfValue(e.target.value)} required className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white" />
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-gray-500 font-semibold">R$</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={nfValue}
+                    onChange={(e) => setNfValue(maskCurrencyBRL(e.target.value))}
+                    placeholder="0,00"
+                    required
+                    className="w-full bg-gray-950 border border-gray-700 rounded-lg pl-9 pr-3 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-[#0E2E9B]"
+                  />
+                </div>
               </div>
               <div>
                 <label className="text-xs text-gray-400 block mb-1">Data de Competência</label>
-                <input type="date" value={nfDate} onChange={(e) => setNfDate(e.target.value)} required className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white" />
+                <input type="date" value={nfDate} onChange={(e) => setNfDate(e.target.value)} required className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-[#0E2E9B]" />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <label className="text-xs text-gray-400 block mb-1">Cód. Serviço</label>
-                  <input value={nfServiceCode} onChange={(e) => setNfServiceCode(e.target.value)} className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white" />
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={nfServiceCode}
+                    onChange={(e) => setNfServiceCode(maskServiceCode(e.target.value))}
+                    placeholder="1.05"
+                    className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white font-mono focus:outline-none focus:border-[#0E2E9B]"
+                  />
                 </div>
                 <div>
                   <label className="text-xs text-gray-400 block mb-1">ISS (%)</label>
-                  <input type="number" step="0.01" min="0" max="10" value={nfIssPct} onChange={(e) => setNfIssPct(e.target.value)} className="w-full bg-gray-950 border border-gray-700 rounded-lg px-3 py-2 text-sm text-white" />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={nfIssPct}
+                      onChange={(e) => setNfIssPct(maskPercentBR(e.target.value, 10))}
+                      placeholder="2,00"
+                      className="w-full bg-gray-950 border border-gray-700 rounded-lg pl-3 pr-7 py-2 text-sm text-white font-mono tabular-nums focus:outline-none focus:border-[#0E2E9B]"
+                    />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs text-gray-500">%</span>
+                  </div>
                 </div>
               </div>
               <div className="md:col-span-3">

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { CheckCircle2, Eye, EyeOff, ShieldCheck, ArrowRight } from 'lucide-react';
 import { SpektrLogo } from '@/components/SpektrLogo';
+import { maskCpfCnpj, maskPhone } from '@/lib/utils';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? '';
@@ -167,21 +168,27 @@ export default function RegisterPage() {
               <div>
                 <label className="text-gray-400 block mb-1">WhatsApp / Telefone (opcional)</label>
                 <input
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={15}
                   value={phone}
-                  onChange={e => setPhone(e.target.value)}
+                  onChange={e => setPhone(maskPhone(e.target.value))}
                   placeholder="(11) 99999-9999"
-                  className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#0E2E9B]"
+                  className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#0E2E9B]"
                 />
               </div>
             </div>
 
             <div>
-              <label className="text-gray-400 block mb-1">CNPJ (opcional)</label>
+              <label className="text-gray-400 block mb-1">CPF / CNPJ (opcional)</label>
               <input
+                type="text"
+                inputMode="numeric"
+                maxLength={18}
                 value={cnpj}
-                onChange={e => setCnpj(e.target.value)}
-                placeholder="00.000.000/0001-00"
-                className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-[#0E2E9B]"
+                onChange={e => setCnpj(maskCpfCnpj(e.target.value))}
+                placeholder="000.000.000-00 ou 00.000.000/0001-00"
+                className="w-full bg-gray-900 border border-gray-700 rounded-lg px-3 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-[#0E2E9B]"
               />
             </div>
 

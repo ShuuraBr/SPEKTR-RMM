@@ -90,11 +90,17 @@ test.describe('Spektr RMM — Public & Auth Flows', () => {
 });
 
 test.describe('Spektr RMM — Enterprise UI (Mocked API)', () => {
-  test.beforeEach(async ({ page }) => {
+  test.beforeEach(async ({ page, context }) => {
+    await context.addCookies([
+      {
+        name: 'spektr_token',
+        value: 'e2e-mock-jwt',
+        url: process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:3000',
+      },
+    ]);
     await page.addInitScript(() => {
       localStorage.setItem('spektr_token', 'e2e-mock-jwt');
       localStorage.setItem('spektr_refresh_token', 'e2e-mock-refresh');
-      document.cookie = 'spektr_token=e2e-mock-jwt; path=/; SameSite=Lax';
       localStorage.setItem(
         'spektr_user',
         JSON.stringify({
@@ -145,6 +151,6 @@ test.describe('Spektr RMM — Enterprise UI (Mocked API)', () => {
 
     await page.goto('/tickets');
     await expect(page.getByText(/Conformidade SLA:/i)).toBeVisible();
-    await expect(page.getByText('95%')).toBeVisible();
+    await expect(page.getByText('95,0%')).toBeVisible();
   });
 });
