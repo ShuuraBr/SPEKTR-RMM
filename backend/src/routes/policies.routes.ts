@@ -55,7 +55,8 @@ export const policiesRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/usb/policies/:id/apply', { preHandler: requireAuth }, async (req: any, reply) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [policies] = await db.execute(
-      `SELECT * FROM usb_policies WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
+      `SELECT id, client_id, name, description, action, target_type, target_machine_id, target_group_id, schedule_type, scheduled_at, cron_expression, enabled, last_applied_at, created_at
+       FROM usb_policies WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
       cid ? [req.params.id, cid] : [req.params.id]
     ) as any;
     if (!policies.length) return reply.status(404).send({ error: 'Política não encontrada' });
@@ -130,7 +131,8 @@ export const policiesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/policies', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [rows] = await db.execute(
-      `SELECT * FROM general_policies ${cid ? 'WHERE client_id=?' : ''} ORDER BY created_at DESC`,
+      `SELECT id, client_id, name, description, policy_type, action, target_type, target_machine_id, target_group_id, enabled, last_applied_at, created_at
+       FROM general_policies ${cid ? 'WHERE client_id=?' : ''} ORDER BY created_at DESC`,
       cid ? [cid] : []
     ) as any;
     return rows;
@@ -172,7 +174,8 @@ export const policiesRoutes: FastifyPluginAsync = async (app) => {
   app.post('/api/policies/:id/apply', { preHandler: requireAuth }, async (req: any, reply) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [policies] = await db.execute(
-      `SELECT * FROM general_policies WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
+      `SELECT id, client_id, name, description, policy_type, action, target_type, target_machine_id, target_group_id, enabled, last_applied_at, created_at
+       FROM general_policies WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
       cid ? [req.params.id, cid] : [req.params.id]
     ) as any;
     if (!policies.length) return reply.status(404).send({ error: 'Not found' });

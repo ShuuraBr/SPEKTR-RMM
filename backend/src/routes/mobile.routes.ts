@@ -32,7 +32,8 @@ async function authMobileDevice(req: any): Promise<any | null> {
   if (!token) return null;
   const hash = sha256(token);
   const [rows]: any = await db.execute(
-    `SELECT * FROM mobile_devices WHERE device_token_hash=? LIMIT 1`,
+    `SELECT id, client_id, device_name, owner_name, platform, os_version, device_model, battery_pct, battery_charging, storage_used_gb, storage_total_gb, network_type, ip_address, latitude, longitude, app_version, last_seen, created_at
+     FROM mobile_devices WHERE device_token_hash=? LIMIT 1`,
     [hash]
   ).catch(() => [[]]);
   return rows?.[0] ?? null;
@@ -146,7 +147,8 @@ export const mobileRoutes: FastifyPluginAsync = async (app) => {
     const d = v.data;
 
     const [tRows]: any = await db.execute(
-      `SELECT * FROM mobile_enrollment_tokens WHERE token=? LIMIT 1`,
+      `SELECT token, client_id, label, created_by, expires_at, used_count, max_uses, created_at
+       FROM mobile_enrollment_tokens WHERE token=? LIMIT 1`,
       [d.enroll_token.toUpperCase()]
     );
     const tk = tRows?.[0];

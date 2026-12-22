@@ -19,13 +19,14 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
   // AGENT KEYS & REGISTRATION
   // ══════════════════════════════════════════════════════════════
   app.get('/api/agent/keys', { preHandler: requireAuth }, async (req: any) => {
+    const cols = 'id, client_id, key_value, name, is_active, created_at';
     if (req.user.role === 'superadmin' && !req.user.client_id) {
-      const [rows] = await db.execute(`SELECT * FROM agent_keys WHERE is_active=1 ORDER BY created_at DESC`) as any;
+      const [rows] = await db.execute(`SELECT ${cols} FROM agent_keys WHERE is_active=1 ORDER BY created_at DESC`) as any;
       return rows;
     }
     const cid = req.user.client_id;
     if (!cid) return [];
-    const [rows] = await db.execute(`SELECT * FROM agent_keys WHERE client_id=? AND is_active=1`, [cid]) as any;
+    const [rows] = await db.execute(`SELECT ${cols} FROM agent_keys WHERE client_id=? AND is_active=1`, [cid]) as any;
     return rows;
   });
 
@@ -251,7 +252,7 @@ export const agentRoutes: FastifyPluginAsync = async (app) => {
     if (!keys?.length) {
       return reply.status(404).type('text/plain').send('# Erro: chave inativa ou não encontrada\nexit 1\n');
     }
-    const keyValue = String(keys[0].key_value).replace(/[^a-zA-Z0-9_\-]/g, '');
+    const keyValue = String(keys[0].key_value).replace(/[^a-zA-Z0-9_-]/g, '');
     const rawHost = (req.headers['host'] as string) ?? `localhost:${process.env.PORT ?? 3001}`;
     const safeHost = rawHost.includes('objetivaatacadista.com.br') ? 'api-spektr.objetivaatacadista.com.br' : rawHost;
     const proto = rawHost.includes('objetivaatacadista.com.br') ? 'https' : ((req.headers['x-forwarded-proto'] as string) ?? req.protocol ?? 'http');

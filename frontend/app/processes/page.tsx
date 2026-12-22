@@ -32,6 +32,29 @@ type ConfirmKillTarget =
   | { kind: 'single'; pid: number; name: string }
   | { kind: 'group'; key: string; name: string; pids: number[] };
 
+function SortableTH({
+  label,
+  k,
+  sortKey,
+  sortDir,
+  onToggle,
+}: {
+  label: string;
+  k: keyof Process;
+  sortKey: keyof Process;
+  sortDir: 'asc' | 'desc';
+  onToggle: (k: keyof Process) => void;
+}) {
+  return (
+    <th onClick={() => onToggle(k)} className="text-left text-xs text-gray-500 px-3 py-2 cursor-pointer hover:text-gray-300 select-none whitespace-nowrap">
+      <span className="flex items-center gap-1">
+        {label}
+        {sortKey === k ? (sortDir === 'asc' ? <ChevronUp size={11} /> : <ChevronDown size={11} />) : null}
+      </span>
+    </th>
+  );
+}
+
 export default function ProcessesPage() {
   const { t } = useI18n();
   const [machines, setMachines] = useState<any[]>([]);
@@ -172,15 +195,6 @@ export default function ProcessesPage() {
   const totalProcesses = useMemo(() => groups.reduce((s, g) => s + g.items.length, 0), [groups]);
   const totalRamGB = useMemo(() => (groups.reduce((s, g) => s + g.mem_mb, 0) / 1024).toFixed(1), [groups]);
 
-  const TH = ({ label, k }: { label: string; k: keyof Process }) => (
-    <th onClick={() => toggleSort(k)} className="text-left text-xs text-gray-500 px-3 py-2 cursor-pointer hover:text-gray-300 select-none whitespace-nowrap">
-      <span className="flex items-center gap-1">
-        {label}
-        {sortKey === k ? (sortDir === 'asc' ? <ChevronUp size={11} /> : <ChevronDown size={11} />) : null}
-      </span>
-    </th>
-  );
-
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -240,11 +254,11 @@ export default function ProcessesPage() {
         <table className="w-full text-sm min-w-[660px]">
           <thead className="border-b border-gray-800">
             <tr>
-              <TH label={t('proc.pid', 'PID')} k="pid" />
-              <TH label={t('proc.name', 'Processo')} k="name" />
-              <TH label={t('proc.memory', 'Memória MB')} k="mem_mb" />
-              <TH label={t('proc.threads', 'Threads')} k="threads" />
-              <TH label={t('proc.handles', 'Handles')} k="handles" />
+              <SortableTH label={t('proc.pid', 'PID')} k="pid" sortKey={sortKey} sortDir={sortDir} onToggle={toggleSort} />
+              <SortableTH label={t('proc.name', 'Processo')} k="name" sortKey={sortKey} sortDir={sortDir} onToggle={toggleSort} />
+              <SortableTH label={t('proc.memory', 'Memória MB')} k="mem_mb" sortKey={sortKey} sortDir={sortDir} onToggle={toggleSort} />
+              <SortableTH label={t('proc.threads', 'Threads')} k="threads" sortKey={sortKey} sortDir={sortDir} onToggle={toggleSort} />
+              <SortableTH label={t('proc.handles', 'Handles')} k="handles" sortKey={sortKey} sortDir={sortDir} onToggle={toggleSort} />
               <th className="text-left text-xs text-gray-500 px-3 py-2">{t('dash.col_actions', 'Ação')}</th>
             </tr>
           </thead>

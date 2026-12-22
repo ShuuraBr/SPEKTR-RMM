@@ -118,14 +118,6 @@ export default function BackstagePage() {
     return () => clearTimeout(t);
   }, [svcSearch]);
 
-  useEffect(() => {
-    if (!selectedId) return;
-    if (tab === 'files') loadDir('');
-    else if (tab === 'services') loadServices();
-    else if (tab === 'registry') loadRegistry(regKey);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, tab]);
-
   // ── Files actions ──
   const loadDir = async (targetPath: string) => {
     if (!selectedId) return;
@@ -314,6 +306,14 @@ export default function BackstagePage() {
       setRegLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!selectedId) return;
+    if (tab === 'files') loadDir('');
+    else if (tab === 'services') loadServices();
+    else if (tab === 'registry') loadRegistry(regKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedId, tab]);
 
   const goParentReg = () => {
     const idx = regKey.lastIndexOf('\\');

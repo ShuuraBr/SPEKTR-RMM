@@ -50,12 +50,6 @@ export default function DeployPage() {
     machine_ids: [] as string[],
   });
 
-  useEffect(() => {
-    fetchMachines();
-    fetchJobs();
-    fetchCatalog();
-  }, []);
-
   const fetchMachines = () =>
     authFetch(`${API}/api/machines`).then(r => r.json()).then(d => setMachines(Array.isArray(d) ? d : []));
 
@@ -64,6 +58,12 @@ export default function DeployPage() {
 
   const fetchCatalog = () =>
     authFetch(`${API}/api/deploy/catalog`).then(r => r.json()).then(d => setCatalog(Array.isArray(d) ? d : [])).catch(() => {});
+
+  useEffect(() => {
+    fetchMachines();
+    fetchJobs();
+    fetchCatalog();
+  }, []);
 
   const categories = useMemo(() => {
     const cats = Array.from(new Set(catalog.map(c => c.category)));

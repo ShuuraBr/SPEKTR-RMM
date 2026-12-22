@@ -86,12 +86,6 @@ export default function PatchesPage() {
   const [mwSaving, setMwSaving] = useState(false);
   const [mwRunningId, setMwRunningId] = useState<string | null>(null);
 
-  useEffect(() => { fetchAll(); }, []);
-  useEffect(() => {
-    if (selectedMachine) fetchPatches(selectedMachine);
-    else setPatches([]);
-  }, [selectedMachine]);
-
   const fetchAll = async () => {
     setLoading(true);
     try {
@@ -114,6 +108,12 @@ export default function PatchesPage() {
     const data = await authFetch(`${API}/api/patches?machine_id=${machineId}`).then(r => r.json()).catch(() => []);
     setPatches(Array.isArray(data) ? data : []);
   };
+
+  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => {
+    if (selectedMachine) fetchPatches(selectedMachine);
+    else setPatches([]);
+  }, [selectedMachine]);
 
   const installPatches = async () => {
     if (!selectedMachine || !selectedKBs.length) return;

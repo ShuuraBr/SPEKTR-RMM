@@ -199,9 +199,12 @@ async function applyProbeResults(
   return updated;
 }
 
+const NETWORK_DEVICE_COLS =
+  'id, client_id, name, device_type, ip_address, mac_address, snmp_community, check_port, proxy_machine_id, status, latency_ms, sys_descr, page_count, toner_json, rx_mbps, tx_mbps, active_ports, last_checked_at, created_at';
+
 export async function pollAllNetworkDevices(logger?: { info: (m: string) => void; error: (m: string) => void }) {
   try {
-    const [rows]: any = await db.execute(`SELECT * FROM network_devices ORDER BY client_id`);
+    const [rows]: any = await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices ORDER BY client_id`);
     if (!Array.isArray(rows) || rows.length === 0) return;
 
     const byClient = new Map<string, any[]>();
@@ -287,9 +290,9 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/network/devices', { preHandler: requireAuth }, async (req: any) => {
     const isSuper = req.user?.role === 'superadmin';
     const [rows]: any = isSuper
-      ? await db.execute(`SELECT * FROM network_devices ORDER BY device_type='printer' DESC, name ASC`)
+      ? await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices ORDER BY device_type='printer' DESC, name ASC`)
       : await db.execute(
-          `SELECT * FROM network_devices WHERE client_id=? ORDER BY device_type='printer' DESC, name ASC`,
+          `SELECT ${NETWORK_DEVICE_COLS} FROM network_devices WHERE client_id=? ORDER BY device_type='printer' DESC, name ASC`,
           [req.user?.client_id ?? 'default']
         );
     return (rows || []).map((r: any) => {
@@ -361,8 +364,8 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/network/devices/:id/details', { preHandler: requireAuth }, async (req: any, reply) => {
     const isSuper = req.user?.role === 'superadmin';
     const [rows]: any = isSuper
-      ? await db.execute(`SELECT * FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
-      : await db.execute(`SELECT * FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
+      ? await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
+      : await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
     const dev = rows?.[0];
     if (!dev) return reply.status(404).send({ error: 'Dispositivo não encontrado' });
 
@@ -462,8 +465,8 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     }
 
     const [rows]: any = isSuper
-      ? await db.execute(`SELECT * FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
-      : await db.execute(`SELECT * FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
+      ? await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices WHERE id=? LIMIT 1`, [req.params.id])
+      : await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices WHERE id=? AND client_id=? LIMIT 1`, [req.params.id, req.user?.client_id ?? 'default']);
     const existing = rows?.[0];
     if (!existing) return reply.status(404).send({ error: 'Dispositivo não encontrado' });
 
@@ -556,8 +559,8 @@ export const networkRoutes: FastifyPluginAsync = async (app) => {
     const isSuper = req.user?.role === 'superadmin';
     const cid = isSuper ? null : (req.user?.client_id ?? 'default');
     const [devs]: any = cid
-      ? await db.execute(`SELECT * FROM network_devices WHERE client_id=?`, [cid])
-      : await db.execute(`SELECT * FROM network_devices`);
+      ? await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices WHERE client_id=?`, [cid])
+      : await db.execute(`SELECT ${NETWORK_DEVICE_COLS} FROM network_devices`);
     if (!devs?.length) return reply.send({ ok: true, probed: 0 });
 
     const proxyId = await findOnlineProxyAgent(cid, req.body?.proxy_machine_id || devs[0]?.proxy_machine_id);

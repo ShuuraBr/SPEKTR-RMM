@@ -10,8 +10,13 @@
     "start": "node dist/index.js",
     "worker": "node dist/workers/ai-worker.js",
     "worker:dev": "ts-node-dev --respawn --transpile-only src/workers/ai-worker.ts",
-    "lint": "eslint src --ext .ts",
+    "lint": "eslint src",
     "typecheck": "tsc --noEmit",
+    "test": "node -r ts-node/register/transpile-only --test test/*.test.ts",
+    "migrate:status": "ts-node src/scripts/migrate.ts status",
+    "migrate:dry-run": "ts-node src/scripts/migrate.ts dry-run",
+    "migrate:up": "ts-node src/scripts/migrate.ts up",
+    "migrate:baseline": "ts-node src/scripts/migrate.ts baseline",
     "seed:admin": "ts-node src/scripts/create-superadmin.ts"
   },
   "dependencies": {

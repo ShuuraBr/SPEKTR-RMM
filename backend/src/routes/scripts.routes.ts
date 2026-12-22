@@ -23,7 +23,8 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/scripts', { preHandler: requireAuth }, async (req: any) => {
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [r] = await db.execute(
-      `SELECT * FROM scripts ${cid ? 'WHERE client_id = ?' : ''} ORDER BY created_at DESC`,
+      `SELECT id, client_id, name, description, shell, content, created_at
+       FROM scripts ${cid ? 'WHERE client_id = ?' : ''} ORDER BY created_at DESC`,
       cid ? [cid] : []
     ) as any;
     return r;
@@ -80,7 +81,8 @@ export const scriptsRoutes: FastifyPluginAsync = async (app) => {
     const { machine_ids, schedule_id } = v.data;
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
     const [scripts] = await db.execute(
-      `SELECT * FROM scripts WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
+      `SELECT id, client_id, name, shell, content
+       FROM scripts WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
       cid ? [req.params.id, cid] : [req.params.id]
     ) as any;
     if (!scripts.length) return reply.status(404).send({ error: 'Script não encontrado' });

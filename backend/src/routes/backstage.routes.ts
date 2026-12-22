@@ -222,11 +222,12 @@ export const backstageRoutes: FastifyPluginAsync = async (app) => {
   // MAINTENANCE WINDOWS (JANELAS DE MANUTENÇÃO AGENDADAS)
   // ══════════════════════════════════════════════════════════════
   app.get('/api/maintenance-windows', { preHandler: requireAuth }, async (req: any, reply) => {
+    const mwCols = 'id, client_id, name, target_type, target_value, days_of_week, start_hour, start_minute, duration_minutes, action_type, allow_reboot, is_active, last_run_at, created_at';
     const isSuper = req.user?.role === 'superadmin';
     const [rows]: any = isSuper
-      ? await db.execute(`SELECT * FROM maintenance_windows ORDER BY created_at DESC LIMIT 100`)
+      ? await db.execute(`SELECT ${mwCols} FROM maintenance_windows ORDER BY created_at DESC LIMIT 100`)
       : await db.execute(
-          `SELECT * FROM maintenance_windows WHERE client_id=? ORDER BY created_at DESC LIMIT 100`,
+          `SELECT ${mwCols} FROM maintenance_windows WHERE client_id=? ORDER BY created_at DESC LIMIT 100`,
           [req.user?.client_id ?? 'default']
         );
     return reply.send(rows || []);
@@ -296,11 +297,12 @@ export const backstageRoutes: FastifyPluginAsync = async (app) => {
   });
 
   app.post('/api/maintenance-windows/:id/run-now', { preHandler: requireAuth }, async (req: any, reply) => {
+    const mwCols = 'id, client_id, name, target_type, target_value, days_of_week, start_hour, start_minute, duration_minutes, action_type, allow_reboot, is_active, last_run_at, created_at';
     const isSuper = req.user?.role === 'superadmin';
     const [rows]: any = isSuper
-      ? await db.execute(`SELECT * FROM maintenance_windows WHERE id=?`, [req.params.id])
+      ? await db.execute(`SELECT ${mwCols} FROM maintenance_windows WHERE id=?`, [req.params.id])
       : await db.execute(
-          `SELECT * FROM maintenance_windows WHERE id=? AND client_id=?`,
+          `SELECT ${mwCols} FROM maintenance_windows WHERE id=? AND client_id=?`,
           [req.params.id, req.user?.client_id ?? 'default']
         );
     const win = rows?.[0] as MaintenanceWindowRow | undefined;

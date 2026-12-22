@@ -12,11 +12,15 @@ on:
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'agent/**'
+      - 'agent-unix/**'
   pull_request:
     branches: [main]
     paths:
       - 'backend/**'
       - 'frontend/**'
+      - 'agent/**'
+      - 'agent-unix/**'
 
 jobs:
   backend:
@@ -41,6 +45,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Unit tests
+        run: npm test
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -60,9 +67,28 @@ jobs:
       - name: Build (includes typecheck)
         run: npm run build
 
+      - name: Unit tests
+        run: npm test
+
       - name: Lint
-        # Advisory only for now: ~200 pre-existing lint errors (mostly
-        # react-hooks/refs in components/ui/map.tsx) predate this workflow.
-        # Flip this to blocking once that debt is paid down.
         run: npm run lint
-        continue-on-error: true
+
+  agent-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Test Windows agent (cross-compile check + unit tests)
+        working-directory: agent
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: go test -c ./... -o /dev/null
+
+      - name: Test Unix agent
+        working-directory: agent-unix
+        run: go test -race ./...

@@ -182,19 +182,27 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
   app.get('/api/machines/:id', { preHandler: requireAuth }, async (req: any, reply) => {
     const { id } = req.params;
     const cid = req.user.role === 'superadmin' ? null : req.user.client_id;
-    const [machines] = await db.execute(`SELECT * FROM machines WHERE id=? ${cid ? 'AND client_id=?' : ''}`, cid ? [id, cid] : [id]) as any;
+    const [machines] = await db.execute(
+      `SELECT id, client_id, hostname, os_name, os_version, os_arch, cpu_model, ram_total_mb,
+              hardware_hash, previous_hash, hash_changed_at, agent_version, agent_update_target,
+              last_seen, \`current_user\`, last_logins, ip_address, latitude, longitude, location_source,
+              public_ip, city, region, country, country_code, isp, volumes, license, status, uptime_hours,
+              created_at, updated_at, deleted_at
+       FROM machines WHERE id=? ${cid ? 'AND client_id=?' : ''}`,
+      cid ? [id, cid] : [id]
+    ) as any;
     if (!machines.length) return reply.status(404).send({ error: 'Not found' });
     const [
       [cpu], [bios], [board], [ram], [disks], [gpus], [network], [software], [latestTel]
     ]: any = await Promise.all([
-      db.execute('SELECT * FROM cpu_inventory WHERE machine_id=?', [id]),
-      db.execute('SELECT * FROM bios_inventory WHERE machine_id=?', [id]),
-      db.execute('SELECT * FROM baseboard_inventory WHERE machine_id=?', [id]),
-      db.execute('SELECT * FROM ram_inventory WHERE machine_id=? ORDER BY slot', [id]),
-      db.execute('SELECT * FROM disk_inventory WHERE machine_id=? ORDER BY size_gb DESC', [id]),
-      db.execute('SELECT * FROM gpu_inventory WHERE machine_id=?', [id]),
-      db.execute('SELECT * FROM network_inventory WHERE machine_id=?', [id]),
-      db.execute('SELECT * FROM software_inventory WHERE machine_id=? ORDER BY name', [id]),
+      db.execute('SELECT id, machine_id, name, manufacturer, processor_id, cores, logical_cores, max_clock_mhz, architecture, socket, collected_at FROM cpu_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT id, machine_id, manufacturer, version, serial_number, release_date, collected_at FROM bios_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT id, machine_id, manufacturer, product, serial_number, version, collected_at FROM baseboard_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT id, machine_id, slot, bank, capacity_mb, speed_mhz, manufacturer, serial_number, part_number, memory_type, voltage_v, collected_at FROM ram_inventory WHERE machine_id=? ORDER BY slot', [id]),
+      db.execute('SELECT id, machine_id, device_id, model, serial_number, size_gb, interface_type, media_type, firmware, health_status, temperature_c, power_on_hours, wear_pct, smart_reallocated_sectors, smart_read_errors, smart_write_errors, collected_at FROM disk_inventory WHERE machine_id=? ORDER BY size_gb DESC', [id]),
+      db.execute('SELECT id, machine_id, name, vram_mb, driver_version, pnp_device_id, collected_at FROM gpu_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT id, machine_id, mac_address, description, network_name, adapter_type, ip_addresses, gateway, collected_at FROM network_inventory WHERE machine_id=?', [id]),
+      db.execute('SELECT id, machine_id, name, version, publisher, install_date, size_kb, detected_at FROM software_inventory WHERE machine_id=? ORDER BY name', [id]),
       db.execute('SELECT uptime_hours, recorded_at FROM telemetry WHERE machine_id=? AND uptime_hours IS NOT NULL ORDER BY recorded_at DESC LIMIT 1', [id]).catch(() => [[]]),
     ]);
     const m = machines[0];
@@ -371,7 +379,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
       };
     }
 
-    let query = q;
+    const query = q;
     const cleanBase = query.split(',')[0].trim();
     const queryVariants = [
       query,
@@ -967,7 +975,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     const { id } = req.params;
     if (!await assertMachineOwnership(id, req.user, reply)) return;
     try {
-      const [rows]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=? ORDER BY name', [id]);
+      const [rows]: any = await db.execute('SELECT id, machine_id, name, service_name, auto_restart, created_at FROM resilience_rules WHERE machine_id=? ORDER BY name', [id]);
       return reply.send(rows);
     } catch {
       return reply.send([]);
@@ -987,7 +995,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     );
     const socket = agentSockets.get(id);
     if (socket) {
-      const [rules]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=?', [id]);
+      const [rules]: any = await db.execute('SELECT id, machine_id, name, service_name, auto_restart, created_at FROM resilience_rules WHERE machine_id=?', [id]);
       const signed = signCommand('set_resilience_rules', rules);
       socket.send(JSON.stringify(signed));
     }
@@ -1008,7 +1016,7 @@ export const machinesRoutes: FastifyPluginAsync = async (app) => {
     await db.execute('DELETE FROM resilience_rules WHERE id=? AND machine_id=?', [ruleId, id]);
     const socket = agentSockets.get(id);
     if (socket) {
-      const [rules]: any = await db.execute('SELECT * FROM resilience_rules WHERE machine_id=?', [id]);
+      const [rules]: any = await db.execute('SELECT id, machine_id, name, service_name, auto_restart, created_at FROM resilience_rules WHERE machine_id=?', [id]);
       const signed = signCommand('set_resilience_rules', rules);
       socket.send(JSON.stringify(signed));
     }

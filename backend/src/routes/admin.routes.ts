@@ -130,14 +130,23 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/api/admin/clients/:id', { preHandler: requireSuperAdmin }, async (req: any, reply) => {
     const { id } = req.params;
-    const [clientRows] = await db.execute(`SELECT * FROM clients WHERE id=?`, [id]) as any;
+    const [clientRows] = await db.execute(
+      `SELECT id, name, cnpj, plan, max_devices, contact_email, contact_phone, timezone, is_active,
+              monthly_value, payment_day, payment_method, contract_start, contract_end,
+              responsible_name, responsible_phone, notes, created_at, updated_at, deleted_at
+       FROM clients WHERE id=?`,
+      [id]
+    ) as any;
     const client = (clientRows as any[])[0];
     if (!client) return reply.status(404).send({ error: 'Not found' });
 
     let payments: any[] = [];
     try {
       const [r] = await db.execute(
-        `SELECT * FROM client_payments WHERE client_id=? ORDER BY due_date DESC LIMIT 36`, [id]) as any;
+        `SELECT id, client_id, reference, due_date, amount, payment_method, status, paid_date, notes, created_at, updated_at
+         FROM client_payments WHERE client_id=? ORDER BY due_date DESC LIMIT 36`,
+        [id]
+      ) as any;
       payments = r as any[];
     } catch (_) {}
 
@@ -298,7 +307,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // SUPER ADMIN — Planos
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/plans', { preHandler: requireSuperAdmin }, async () => {
-    const [rows] = await db.execute(`SELECT * FROM plans ORDER BY price_monthly ASC`) as any;
+    const [rows] = await db.execute(
+      `SELECT id, slug, name, price_monthly, max_machines, features, created_at, updated_at FROM plans ORDER BY price_monthly ASC`
+    ) as any;
     if (!Array.isArray(rows) || rows.length === 0) return [];
     const result = await Promise.all((rows as any[]).map(async (p: any) => {
       if (!p || !p.slug) return null;
@@ -333,7 +344,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   // ══════════════════════════════════════════════════════════════
   app.get('/api/admin/clients/:id/payments', { preHandler: requireSuperAdmin }, async (req: any) => {
     const [rows] = await db.execute(
-      `SELECT * FROM client_payments WHERE client_id=? ORDER BY due_date DESC`, [req.params.id]) as any;
+      `SELECT id, client_id, reference, due_date, amount, payment_method, status, paid_date, notes, created_at, updated_at
+       FROM client_payments WHERE client_id=? ORDER BY due_date DESC`,
+      [req.params.id]
+    ) as any;
     return rows;
   });
 

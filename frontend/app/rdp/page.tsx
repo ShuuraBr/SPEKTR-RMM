@@ -1480,7 +1480,7 @@ export default function RDPPage() {
         {connected && !inputEnabled && (
           <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-2 px-4 py-2 bg-gray-900/95 border border-gray-700 rounded-full text-xs text-gray-400 shadow-lg">
             <Eye size={12} className="text-amber-400"/>
-            Modo somente visualização — clique em "Controle ativo" para interagir
+            Modo somente visualização — clique em &ldquo;Controle ativo&rdquo; para interagir
           </div>
         )}
       </div>

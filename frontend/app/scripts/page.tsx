@@ -60,10 +60,6 @@ export default function ScriptsPage() {
   const [expandedScript, setExpandedScript]     = useState<string|null>(null);
   const [executions, setExecutions]             = useState<Execution[]>([]);
 
-  useEffect(() => {
-    fetchAll();
-  }, []);
-
   const fetchAll = async () => {
     setLoading(true);
     const [s, sc, g, m] = await Promise.all([
@@ -78,6 +74,10 @@ export default function ScriptsPage() {
     setMachines(Array.isArray(m) ? m : []);
     setLoading(false);
   };
+
+  useEffect(() => {
+    fetchAll();
+  }, []);
 
   // ── Scripts ───────────────────────────────────────────────────
   const saveScript = async () => {

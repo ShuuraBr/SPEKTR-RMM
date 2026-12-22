@@ -159,7 +159,7 @@ export const reportsRoutes: FastifyPluginAsync = async (app) => {
     ) as any;
 
     const loginEntries: any[] = [];
-    const cleanUser = (u: any) => String(u ?? '').toLowerCase().replace(/^.*[\\\/]/, '').trim();
+    const cleanUser = (u: any) => String(u ?? '').toLowerCase().replace(/^.*[\\/]/, '').trim();
 
     for (const m of machines) {
       let parsed: any[] = [];

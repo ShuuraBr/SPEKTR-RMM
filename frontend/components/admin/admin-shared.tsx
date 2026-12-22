@@ -1,0 +1,91 @@
+'use client';
+import { useState } from 'react';
+import { Copy, Check } from 'lucide-react';
+
+export const PLAN_LABEL: Record<string, string> = {
+  basico: 'Básico', basic: 'Básico',
+  intermediario: 'Intermediário', intermediate: 'Intermediário',
+  premium: 'Premium',
+  empresarial: 'Empresarial', enterprise: 'Empresarial',
+};
+
+export const PLAN_COLOR: Record<string, string> = {
+  basico: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
+  intermediario: 'bg-violet-500/10 text-violet-400 border-violet-500/20',
+  premium: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
+  empresarial: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+  basic: 'bg-sky-500/10 text-sky-400 border-sky-500/20',
+  intermediate: 'bg-violet-500/10 text-violet-400 border-violet-500/20',
+  enterprise: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
+};
+
+export const PAY_LABEL: Record<string, string> = {
+  pending: 'Pendente',
+  paid: 'Pago',
+  overdue: 'Vencido',
+  cancelled: 'Cancelado',
+};
+
+export const PAY_COLOR: Record<string, string> = {
+  pending: 'bg-yellow-500/10 text-yellow-400',
+  paid: 'bg-emerald-500/10 text-emerald-400',
+  overdue: 'bg-red-500/10 text-red-400',
+  cancelled: 'bg-gray-500/10 text-gray-400',
+};
+
+export function fmt(v: number) {
+  return Number(v ?? 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+}
+
+export function fmtDate(d: any) {
+  return d ? new Date(d).toLocaleDateString('pt-BR') : '—';
+}
+
+export function toDateInput(d: any) {
+  if (!d) return '';
+  try {
+    return new Date(d).toISOString().slice(0, 10);
+  } catch {
+    return '';
+  }
+}
+
+export function Badge({ plan }: { plan: string }) {
+  return (
+    <span className={`text-xs px-2 py-0.5 rounded-full border ${PLAN_COLOR[plan] ?? 'bg-gray-700 text-gray-300'}`}>
+      {PLAN_LABEL[plan] ?? plan}
+    </span>
+  );
+}
+
+export function KpiCard({ icon: Icon, label, value, sub, color = 'amber' }: any) {
+  const cl = { amber: 'text-amber-400', emerald: 'text-emerald-400', sky: 'text-sky-400', red: 'text-red-400' } as any;
+  return (
+    <div className="bg-gray-900 border border-gray-800 rounded-xl p-5 flex gap-4 items-start">
+      <div className="w-10 h-10 rounded-lg bg-gray-800 flex items-center justify-center flex-shrink-0">
+        <Icon size={18} className={cl[color]} />
+      </div>
+      <div>
+        <p className="text-xs text-gray-500 mb-0.5">{label}</p>
+        <p className={`text-2xl font-bold ${cl[color]}`}>{value}</p>
+        {sub && <p className="text-xs text-gray-500 mt-0.5">{sub}</p>}
+      </div>
+    </div>
+  );
+}
+
+export function CopyBtn({ text }: { text: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button
+      onClick={() => {
+        navigator.clipboard.writeText(text);
+        setOk(true);
+        setTimeout(() => setOk(false), 1500);
+      }}
+      className="p-1 text-gray-500 hover:text-amber-400 transition-colors"
+    >
+      {ok ? <Check size={14} className="text-emerald-400" /> : <Copy size={14} />}
+    </button>
+  );
+}

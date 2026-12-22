@@ -39,6 +39,12 @@ export default function TerminalPage() {
     setTimeout(() => outputRef.current?.scrollTo(0, outputRef.current.scrollHeight), 50);
   };
 
+  const loadSessions = () => {
+    authFetch(`${API}/api/machines/${id}/terminal/sessions`)
+      .then(r => r.json())
+      .then(d => setSessions(Array.isArray(d) ? d : []));
+  };
+
   // Carrega dados da máquina
   useEffect(() => {
     authFetch(`${API}/api/machines/${id}`)
@@ -46,12 +52,6 @@ export default function TerminalPage() {
       .then(d => setMachine(d.machine));
     loadSessions();
   }, [id]);
-
-  const loadSessions = () => {
-    authFetch(`${API}/api/machines/${id}/terminal/sessions`)
-      .then(r => r.json())
-      .then(d => setSessions(Array.isArray(d) ? d : []));
-  };
 
   const connect = async () => {
     setConnecting(true);

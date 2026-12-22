@@ -156,10 +156,10 @@ export default function PrivacidadePage() {
           </p>
           <ul className="list-disc pl-5 space-y-1">
             <li>
-              Toda sessão remota realizada em computadores com sessão de usuário interativa exibe um <strong>banner visual flutuante</strong> no topo da tela indicando expressamente: <em>"Sessão Remota Ativa — Operador: [Nome do Técnico]"</em>.
+              Toda sessão remota realizada em computadores com sessão de usuário interativa exibe um <strong>banner visual flutuante</strong> no topo da tela indicando expressamente: <em>&ldquo;Sessão Remota Ativa — Operador: [Nome do Técnico]&rdquo;</em>.
             </li>
             <li>
-              O usuário local possui à disposição o botão <strong>"Encerrar"</strong>, permitindo desativar a conexão remota a qualquer instante.
+              O usuário local possui à disposição o botão <strong>&ldquo;Encerrar&rdquo;</strong>, permitindo desativar a conexão remota a qualquer instante.
             </li>
             <li>
               Todas as ações de conexão geram registros imutáveis de início, término, duração e operador responsável no módulo de auditoria da plataforma.

@@ -159,7 +159,11 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     }
     let users: any[];
     try {
-      const [rows] = await db.execute(`SELECT * FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`, [email]) as any;
+      const [rows] = await db.execute(
+        `SELECT id, client_id, email, name, role, pwd_hash, totp_secret, mfa_method, must_change_password, lgpd_consent_at, tos_accepted_at
+         FROM users WHERE email=? AND is_active=1 AND deleted_at IS NULL`,
+        [email]
+      ) as any;
       users = rows;
     } catch (err: any) {
       req.log.error(`[AUTH] Falha ao consultar banco no login: ${err.message}`);
@@ -202,12 +206,20 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     if (payload.method === 'email') {
       const codeHash = createHash('sha256').update(String(code).replace(/\s/g, '')).digest('hex');
       if (codeHash !== payload.codeHash) return reply.status(401).send({ error: 'Código incorreto' });
-      const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
+      const [users2] = await db.execute(
+        `SELECT id, client_id, email, name, role, must_change_password, lgpd_consent_at, tos_accepted_at
+         FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`,
+        [payload.id]
+      ) as any;
       if (!users2.length) return reply.status(401).send({ error: 'Usuário inválido' });
       return finishLogin(users2[0], clientIp);
     }
 
-    const [users2] = await db.execute(`SELECT * FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`, [payload.id]) as any;
+    const [users2] = await db.execute(
+      `SELECT id, client_id, email, name, role, totp_secret, must_change_password, lgpd_consent_at, tos_accepted_at
+       FROM users WHERE id=? AND is_active=1 AND deleted_at IS NULL`,
+      [payload.id]
+    ) as any;
     if (!users2.length || !users2[0].totp_secret) return reply.status(401).send({ error: 'Usuário inválido' });
     const user2 = users2[0];
     if (!verifyTotpCode(user2.totp_secret, code)) return reply.status(401).send({ error: 'Código incorreto' });
@@ -246,7 +258,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(ChangePasswordSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { current_password, new_password } = v.data;
-    const [users] = await db.execute('SELECT * FROM users WHERE id=?', [req.user.id]) as any;
+    const [users] = await db.execute('SELECT pwd_hash FROM users WHERE id=?', [req.user.id]) as any;
     if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
     const valid = await bcrypt.compare(current_password, users[0].pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Senha atual incorreta' });
@@ -307,7 +319,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
     const v = validate(TwoFaDisableSchema, req.body);
     if ('error' in v) return reply.status(400).send({ error: v.error });
     const { password } = v.data;
-    const [users] = await db.execute('SELECT * FROM users WHERE id=?', [req.user.id]) as any;
+    const [users] = await db.execute('SELECT pwd_hash FROM users WHERE id=?', [req.user.id]) as any;
     if (!users.length) return reply.status(404).send({ error: 'Usuário não encontrado' });
     const valid = await bcrypt.compare(password, users[0].pwd_hash);
     if (!valid) return reply.status(401).send({ error: 'Senha incorreta' });

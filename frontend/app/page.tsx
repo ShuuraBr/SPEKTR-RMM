@@ -45,6 +45,35 @@ export default function MachinesPage() {
   const [wakingId, setWakingId]           = useState<string | null>(null);
   const [wolNotice, setWolNotice]         = useState<{ ok: boolean; text: string } | null>(null);
 
+  const fetchSilent = async () => {
+    try {
+      const [activeRes, inactiveRes, groupsRes] = await Promise.all([
+        authFetch(`${API}/api/machines`).then(r => r.json()),
+        authFetch(`${API}/api/machines/inactive`).then(r => r.json()),
+        authFetch(`${API}/api/groups`).then(r => r.json()),
+      ]);
+      const activeData = Array.isArray(activeRes) ? activeRes.filter((m: Machine) => m.status !== 'inactive' && !m.deleted_at) : [];
+      setMachines(activeData);
+      setInactive(Array.isArray(inactiveRes) ? inactiveRes : []);
+      const grps = Array.isArray(groupsRes) ? groupsRes : [];
+      setGroups(grps);
+      const members: Record<string, string[]> = {};
+      await Promise.all(grps.map(async (g: Group) => {
+        const res = await authFetch(`${API}/api/groups/${g.id}/machines`).then(r => r.json());
+        members[g.id] = Array.isArray(res) ? res.map((m: any) => m.id) : [];
+      }));
+      setGroupMembers(members);
+    } catch (e) {
+      console.warn('[POLLING] Sincronização em background falhou:', e);
+    }
+  };
+
+  const fetchAll = async () => {
+    setLoading(true);
+    await fetchSilent();
+    setLoading(false);
+  };
+
   useEffect(() => {
     try {
       const u = JSON.parse(localStorage.getItem('spektr_user') ?? '{}');
@@ -82,35 +111,6 @@ export default function MachinesPage() {
       window.removeEventListener('click', close);
     };
   }, []);
-
-  const fetchSilent = async () => {
-    try {
-      const [activeRes, inactiveRes, groupsRes] = await Promise.all([
-        authFetch(`${API}/api/machines`).then(r => r.json()),
-        authFetch(`${API}/api/machines/inactive`).then(r => r.json()),
-        authFetch(`${API}/api/groups`).then(r => r.json()),
-      ]);
-      const activeData = Array.isArray(activeRes) ? activeRes.filter((m: Machine) => m.status !== 'inactive' && !m.deleted_at) : [];
-      setMachines(activeData);
-      setInactive(Array.isArray(inactiveRes) ? inactiveRes : []);
-      const grps = Array.isArray(groupsRes) ? groupsRes : [];
-      setGroups(grps);
-      const members: Record<string, string[]> = {};
-      await Promise.all(grps.map(async (g: Group) => {
-        const res = await authFetch(`${API}/api/groups/${g.id}/machines`).then(r => r.json());
-        members[g.id] = Array.isArray(res) ? res.map((m: any) => m.id) : [];
-      }));
-      setGroupMembers(members);
-    } catch (e) {
-      console.warn('[POLLING] Sincronização em background falhou:', e);
-    }
-  };
-
-  const fetchAll = async () => {
-    setLoading(true);
-    await fetchSilent();
-    setLoading(false);
-  };
 
   const doAction = async (id: string, action: 'deactivate'|'restore'|'delete') => {
     setConfirming(null); setMenuOpen(null);

@@ -147,21 +147,6 @@ export default function SettingsPage() {
       .catch(() => setTwofa({ enabled: false, method: null, loading: false }));
   };
 
-  useEffect(() => {
-    loadTwofaStatus();
-    try {
-      const u = JSON.parse(localStorage.getItem('spektr_user') ?? 'null');
-      if (u?.id) setUserId(u.id);
-      if (u?.role) setUserRole(u.role);
-      if (u?.role === 'superadmin') setIsSuperAdmin(true);
-
-      const stored = JSON.parse(localStorage.getItem('spektr_settings_prefs') ?? 'null');
-      if (stored?.general) setGeneral((prev) => ({ ...prev, ...stored.general }));
-      if (stored?.remotePolicy) setRemotePolicy((prev) => ({ ...prev, ...stored.remotePolicy }));
-      if (stored?.alerts) setAlerts((prev) => ({ ...prev, ...stored.alerts }));
-    } catch {}
-  }, []);
-
   const startEnroll = async () => {
     setTwofaErr('');
     const r = await authFetch(`${API}/api/auth/2fa/setup`, { method: 'POST', body: '{}' });
@@ -283,6 +268,21 @@ export default function SettingsPage() {
     emailAlerts: false,
     emailRecipient: '',
   });
+
+  useEffect(() => {
+    loadTwofaStatus();
+    try {
+      const u = JSON.parse(localStorage.getItem('spektr_user') ?? 'null');
+      if (u?.id) setUserId(u.id);
+      if (u?.role) setUserRole(u.role);
+      if (u?.role === 'superadmin') setIsSuperAdmin(true);
+
+      const stored = JSON.parse(localStorage.getItem('spektr_settings_prefs') ?? 'null');
+      if (stored?.general) setGeneral((prev) => ({ ...prev, ...stored.general }));
+      if (stored?.remotePolicy) setRemotePolicy((prev) => ({ ...prev, ...stored.remotePolicy }));
+      if (stored?.alerts) setAlerts((prev) => ({ ...prev, ...stored.alerts }));
+    } catch {}
+  }, []);
 
   const [server, setServer] = useState({
     apiUrl: API,

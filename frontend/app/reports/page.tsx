@@ -2,11 +2,21 @@
 import { useEffect, useState, useRef } from 'react';
 import { BarChart2, Download, RefreshCw, TrendingUp, Server, Cpu, HardDrive, Wifi, AlertTriangle, CheckCircle, XCircle, Clock, Monitor, ChevronDown, Key, User, Layers, FileSpreadsheet, Shield, Search, Briefcase, DollarSign, Award, Zap, Mail, Send } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
-import * as XLSX from 'xlsx';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { useI18n } from '@/lib/i18n';
 import MachineSelect from '@/components/MachineSelect';
+import {
+  exportCSV,
+  exportReportTabPDF,
+  exportXLSX,
+  fmtGb as gb,
+  fmtPct as pct,
+  fmtReportDate as fmt,
+  generateExecutivePDF,
+  type ReportTab,
+} from '@/lib/report-exports';
+import { ComplianceTab } from '@/components/reports/ComplianceTab';
+import { ExecutiveTab } from '@/components/reports/ExecutiveTab';
+import { LicensesTab } from '@/components/reports/LicensesTab';
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3001';
 
@@ -20,7 +30,6 @@ const BLUE   = '#3B82F6';
 const RED    = '#EF4444';
 const PURPLE = '#8B5CF6';
 
-type ReportTab = 'executive' | 'compliance' | 'overview' | 'telemetry' | 'inventory' | 'licenses' | 'logins' | 'rankings' | 'compare' | 'history';
 type ScopeType = 'all' | 'group' | 'machine';
 
 interface Machine { id: string; hostname: string; status: string; }
@@ -137,8 +146,6 @@ export default function ReportsPage() {
     }
   };
 
-  useEffect(() => { loadTab(); }, [tab, scope, selectedGroup, selectedMachine, period, compareIds, historyType, historyDays]);
-
   const loadTab = async () => {
     setLoading(true);
     try {
@@ -189,6 +196,8 @@ export default function ReportsPage() {
     } finally { setLoading(false); }
   };
 
+  useEffect(() => { loadTab(); }, [tab, scope, selectedGroup, selectedMachine, period, compareIds, historyType, historyDays]);
+
   // ── Telemetry chart data ──────────────────────────────────────
   const telChartData = (() => {
     if (!telemetry.length) return [];
@@ -201,191 +210,6 @@ export default function ReportsPage() {
     });
     return Object.values(byHour);
   })();
-
-  // ── Export XLSX ───────────────────────────────────────────────
-  const exportXLSX = (data: any[], filename: string) => {
-    const ws = XLSX.utils.json_to_sheet(data);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Dados');
-    XLSX.writeFile(wb, `${filename}_${new Date().toISOString().slice(0,10)}.xlsx`);
-  };
-
-  const fmt = (d: string) => d ? new Date(d).toLocaleString('pt-BR') : '—';
-  const pct = (v: any) => v != null ? `${Number(v).toFixed(1)}%` : '—';
-  const gb  = (mb: any) => mb ? `${(Number(mb)/1024).toFixed(1)} GB` : '—';
-
-  // ── Export CSV ────────────────────────────────────────────────
-  const exportCSV = (data: any[], filename: string) => {
-    if (!data || !data.length) return;
-    const keys = Object.keys(data[0]);
-    const header = keys.join(';');
-    const lines = data.map(row => keys.map(k => {
-      const val = row[k];
-      return typeof val === 'string' ? `"${val.replace(/"/g, '""')}"` : String(val ?? '');
-    }).join(';'));
-    const csvContent = '\uFEFF' + [header, ...lines].join('\r\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.setAttribute('download', `${filename}_${new Date().toISOString().slice(0, 10)}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  // ── Export PDF (jsPDF + autoTable, real generation — not window.print) ──
-  const generatePDF = (title: string, columns: string[], rows: (string|number)[][]) => {
-    const doc = new jsPDF({ orientation: columns.length > 6 ? 'landscape' : 'portrait' });
-    const pageWidth = doc.internal.pageSize.getWidth();
-    doc.setFillColor(245, 158, 11);
-    doc.rect(0, 0, pageWidth, 20, 'F');
-    doc.setTextColor(10, 15, 30);
-    doc.setFontSize(15);
-    doc.setFont('helvetica', 'bold');
-    doc.text('SPEKTR RMM', 14, 13);
-    doc.setTextColor(30, 30, 30);
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'normal');
-    doc.text(title, 14, 29);
-    doc.setFontSize(8);
-    doc.setTextColor(120);
-    doc.text(`Gerado em ${new Date().toLocaleString('pt-BR')}`, 14, 34);
-    autoTable(doc, {
-      startY: 39,
-      head: [columns],
-      body: rows,
-      styles: { fontSize: 7.5, cellPadding: 2 },
-      headStyles: { fillColor: [30, 41, 59], textColor: 255 },
-      alternateRowStyles: { fillColor: [245, 245, 245] },
-    });
-    const slug = title.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]+/g, '_');
-    doc.save(`${slug}_${new Date().toISOString().slice(0,10)}.pdf`);
-  };
-
-  // ── Export PDF Executivo White-Label ──
-  const generateExecutivePDF = () => {
-    const doc = new jsPDF({ orientation: 'portrait' });
-    const pageWidth = doc.internal.pageSize.getWidth();
-
-    // Cabeçalho Premium Azul Sólido & Âmbar
-    doc.setFillColor(0, 9, 40);
-    doc.rect(0, 0, pageWidth, 28, 'F');
-    doc.setFillColor(245, 158, 11);
-    doc.rect(0, 26, pageWidth, 2, 'F');
-
-    doc.setTextColor(245, 158, 11);
-    doc.setFontSize(16);
-    doc.setFont('helvetica', 'bold');
-    doc.text('SPEKTR RMM', 14, 14);
-
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.text('RELATÓRIO EXECUTIVO DE PRESTAÇÃO DE CONTAS & ROI', 14, 21);
-
-    doc.setFontSize(8);
-    doc.setTextColor(200, 200, 200);
-    doc.text(`Emissão: ${new Date().toLocaleDateString('pt-BR')}`, pageWidth - 14, 18, { align: 'right' });
-
-    // Informações do Contrato e White-Label
-    doc.setTextColor(30, 41, 59);
-    doc.setFontSize(10);
-    doc.setFont('helvetica', 'bold');
-    doc.text('DADOS DA PRESTAÇÃO DE SERVIÇOS', 14, 38);
-
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'normal');
-    doc.text(`Cliente Contratante: ${execClientName}`, 14, 45);
-    doc.text(`Prestador / MSP: ${execMspName}`, 14, 51);
-    doc.text(`Parque Monitorado: ${overview?.machines?.total ?? machines.length} computadores ativos`, 14, 57);
-    doc.text(`Período de Referência: Últimos 30 dias operacionais`, 14, 63);
-
-    // Resumo Executivo para a Diretoria (Executive Summary)
-    const totalMac = overview?.machines?.total ?? machines.length ?? 1;
-    const onlineMac = overview?.machines?.online ?? machines.filter(m => m.status === 'online').length;
-    const prevented = (overview?.scripts?.total ?? 12) + (overview?.deploys?.total ?? 5);
-    const hoursSaved = Math.round((prevented * 0.75) + (totalMac * 1.2));
-    const financialSavings = hoursSaved * execHourlyRate;
-    const avail = totalMac > 0 ? ((onlineMac / totalMac) * 100).toFixed(1) : '99.8';
-
-    doc.setFillColor(248, 250, 252);
-    doc.roundedRect(14, 70, pageWidth - 28, 30, 2, 2, 'F');
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.setTextColor(14, 46, 155);
-    doc.text('RESUMO EXECUTIVO PARA A DIRETORIA:', 18, 77);
-    doc.setFont('helvetica', 'normal');
-    doc.setTextColor(50, 50, 50);
-    const summaryText = `A infraestrutura de TI operou com ${avail}% de disponibilidade ininterrupta. Foram executadas ${prevented} intervenções e manutenções preventivas em segundo plano, evitando paralisações operacionais e poupando aproximadamente ${hoursSaved} horas humanas de suporte presencial. A economia estimada gerada pela gestão proativa foi de R$ ${financialSavings.toLocaleString('pt-BR')},00.`;
-    doc.text(doc.splitTextToSize(summaryText, pageWidth - 36), 18, 84);
-
-    // Tabela 1: Métricas de Eficiência e ROI
-    autoTable(doc, {
-      startY: 108,
-      head: [['Indicador de Performance & ROI', 'Resultado Operacional', 'Impacto no Negócio']],
-      body: [
-        ['Disponibilidade Global do Parque', `${avail}% de Uptime`, 'Zero paradas catastróficas nas estações'],
-        ['Intervenções Silenciosas em Background', `${prevented} ações preventivas`, 'Resolução sem tirar o usuário do posto'],
-        ['Horas de Trabalho Técnico Poupadas', `~${hoursSaved} horas economizadas`, 'Eliminação de deslocamentos e chamados'],
-        ['Economia Financeira Gerada (ROI)', `R$ ${financialSavings.toLocaleString('pt-BR')},00`, 'Custo evitado de horas técnicas avulsas'],
-      ],
-      styles: { fontSize: 8, cellPadding: 3 },
-      headStyles: { fillColor: [14, 46, 155], textColor: 255, fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [245, 247, 250] },
-    });
-
-    // Tabela 2: Auditoria Real de Segurança, Compliance & LGPD
-    const cs = compliance?.summary;
-    autoTable(doc, {
-      startY: (doc as any).lastAutoTable.finalY + 10,
-      head: [['Auditoria de Segurança, Compliance & LGPD', 'Status Real do Parque']],
-      body: [
-        ['Score Médio de Postura de Segurança', cs ? `${cs.avg_score}/100 (${cs.audited_machines}/${cs.total_machines} máquinas auditadas)` : 'Aguardando primeira auditoria do agente'],
-        ['Criptografia de Disco (BitLocker)', cs ? `${cs.bitlocker_pct}% das estações auditadas protegidas` : 'Em coleta'],
-        ['Antivírus Ativo & Atualizado', cs ? `${cs.antivirus_pct}% em conformidade (SecurityCenter2 / Defender)` : 'Em coleta'],
-        ['Firewall Windows (Domínio/Privado/Público)', cs ? `${cs.firewall_pct}% com os 3 perfis ativos` : 'Em coleta'],
-        ['UAC (Controle de Conta de Usuário)', cs ? `${cs.uac_pct}% habilitado` : 'Em coleta'],
-        ['Patches Pendentes (Windows + Winget 3rd-Party)', cs ? `${cs.pending_windows_kbs} KBs Windows · ${cs.pending_third_party} apps 3rd-party · ${cs.active_maintenance_windows} janela(s) agendada(s)` : 'Monitorado'],
-        ['Trilha Criptográfica & DLP (USB / Hardware Hash)', cs ? `SHA-256 ativa · ${cs.usb_events_30d} eventos USB · ${cs.hw_events_30d} alertas de hardware (30d)` : 'SHA-256 ativa'],
-      ],
-      styles: { fontSize: 8, cellPadding: 3 },
-      headStyles: { fillColor: [0, 9, 40], textColor: 255, fontStyle: 'bold' },
-      alternateRowStyles: { fillColor: [242, 245, 255] },
-    });
-
-    // Tabela 3: Top Máquinas com Riscos de Segurança (quando houver)
-    const riskyMachines = (compliance?.machines ?? [])
-      .filter((m: any) => m.audited && (m.score ?? 100) < 90)
-      .slice(0, 8);
-    if (riskyMachines.length > 0) {
-      autoTable(doc, {
-        startY: (doc as any).lastAutoTable.finalY + 10,
-        head: [['Estação', 'Score', 'Antivírus', 'BitLocker', 'Principais Alertas de Risco']],
-        body: riskyMachines.map((m: any) => [
-          m.hostname,
-          `${m.score}/100`,
-          m.antivirus_enabled ? (m.antivirus_name || 'Ativo') : 'INATIVO',
-          m.bitlocker_enabled ? 'Protegido' : 'Desativado',
-          (m.risk_flags || []).slice(0, 2).join('; ') || 'Revisar postura',
-        ]),
-        styles: { fontSize: 7.5, cellPadding: 2.5 },
-        headStyles: { fillColor: [0, 150, 94], textColor: 255, fontStyle: 'bold' },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-      });
-    }
-
-    // Assinaturas
-    const sigY = (doc as any).lastAutoTable.finalY + 28;
-    doc.setFontSize(8);
-    doc.setTextColor(100);
-    doc.line(20, sigY, 90, sigY);
-    doc.text('Responsável Técnico / MSP', 55, sigY + 5, { align: 'center' });
-
-    doc.line(pageWidth - 90, sigY, pageWidth - 20, sigY);
-    doc.text('Diretoria / Gestão Contratante', pageWidth - 55, sigY + 5, { align: 'center' });
-
-    doc.save(`relatorio_executivo_${execClientName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${new Date().toISOString().slice(0, 10)}.pdf`);
-  };
 
   const triggerComplianceScan = async () => {
     setScanningCompliance(true);
@@ -404,104 +228,27 @@ export default function ReportsPage() {
     }
   };
 
-  const exportPDF = () => {
-    if (tab === 'executive') {
-      generateExecutivePDF();
-      return;
-    }
-    if (tab === 'compliance' && compliance) {
-      generatePDF(
-        'Auditoria de Segurança & Compliance (LGPD)',
-        ['Máquina', 'Score', 'Antivírus', 'BitLocker', 'Firewall', 'UAC', 'Portas', 'Alertas'],
-        (compliance.machines || []).map((m: any) => [
-          m.hostname,
-          m.audited ? `${m.score}/100` : 'Pendente',
-          m.audited ? `${m.antivirus_name} (${m.antivirus_enabled ? 'ON' : 'OFF'})` : '—',
-          m.audited ? (m.bitlocker_enabled ? 'ON' : 'OFF') : '—',
-          m.audited ? (m.firewall_ok ? '3/3 ON' : 'Parcial/OFF') : '—',
-          m.audited ? (m.uac_enabled ? 'ON' : 'OFF') : '—',
-          (m.open_ports || []).slice(0, 6).join(', ') || '—',
-          (m.risk_flags || []).join('; ') || 'Conforme',
-        ])
-      );
-      return;
-    }
-    if (tab === 'overview' && overview) {
-      generatePDF('Visão Geral', ['Indicador', 'Valor'], [
-        ['Total de máquinas', overview.machines?.total ?? 0],
-        ['Online', overview.machines?.online ?? 0],
-        ['Offline', overview.machines?.offline ?? 0],
-        ['CPU média 24h', pct(overview.telemetry?.avg_cpu)],
-        ['RAM média 24h', pct(overview.telemetry?.avg_ram)],
-        ['Alertas ativos', overview.alerts?.total ?? 0],
-        ['Deploys (7d)', overview.deploys?.total ?? 0],
-        ['Deploys com sucesso', overview.deploys?.success ?? 0],
-        ['Scripts (7d)', overview.scripts?.total ?? 0],
-        ['Scripts com sucesso', overview.scripts?.success ?? 0],
-      ]);
-    } else if (tab === 'telemetry') {
-      generatePDF('Telemetria', ['Data/Hora', 'Máquina', 'CPU %', 'RAM %'],
-        telemetry.map(row => [
-          row.hour ? String(row.hour).slice(0, 16) : '—',
-          machines.find(m => m.id === row.machine_id)?.hostname ?? row.machine_id,
-          pct(row.cpu), pct(row.ram),
-        ]));
-    } else if (tab === 'inventory') {
-      generatePDF('Inventário', ['Máquina', 'Status', 'CPU', 'Núcleos', 'RAM', 'Disco Total', 'Discos', 'Softwares', 'Agente', 'Último Acesso'],
-        inventory.map(m => [
-          m.hostname, m.status, m.cpu_name ?? '—',
-          m.cores ? `${m.cores}c/${m.logical_cores}t` : '—',
-          gb(m.ram_total_mb), m.total_disk_gb ? `${m.total_disk_gb} GB` : '—',
-          m.disk_count ?? '—', m.software_count ?? '—', `v${m.agent_version ?? '—'}`, fmt(m.last_seen),
-        ]));
-    } else if (tab === 'licenses' && licensesData) {
-      const rows: (string|number)[][] = [];
-      (licensesData.osLicenses || []).forEach(m => {
-        let licStr = 'OEM / Digital';
-        if (m.license) {
-          try {
-            const l = typeof m.license === 'string' ? JSON.parse(m.license) : m.license;
-            licStr = `${l.status || 'Ativo'} (${l.partial_key || 'Digital'})`;
-          } catch {}
-        }
-        rows.push([m.hostname, m.os_name || 'Windows', licStr, m.status, fmt(m.last_seen)]);
-      });
-      generatePDF('Licenças de Sistema Operacional', ['Máquina', 'Sistema', 'Licença / Status', 'Status', 'Último Acesso'], rows);
-    } else if (tab === 'logins' && loginsData) {
-      generatePDF('Histórico de Logins', ['Máquina', 'Domínio', 'Usuário', 'Tipo', 'Data e Hora', 'Status'],
-        loginsData.map(l => [
-          l.hostname,
-          String(l.user || '').includes('\\') ? String(l.user).split('\\')[0] : 'Local',
-          String(l.user || '').includes('\\') ? String(l.user).split('\\')[1] : String(l.user || '—'),
-          l.type === 'interactive' ? 'Interativo' : l.type === 'remote' ? 'RDP' : l.type,
-          fmt(l.time),
-          l.is_current ? 'Ativo Agora' : 'Encerrado',
-        ])
-      );
-    } else if (tab === 'rankings' && rankings) {
-      const rows: (string|number)[][] = [];
-      (rankings.cpu ?? []).slice(0,5).forEach((i: any) => rows.push(['Top CPU', i.hostname, pct(i.value)]));
-      (rankings.ram ?? []).slice(0,5).forEach((i: any) => rows.push(['Top RAM', i.hostname, pct(i.value)]));
-      (rankings.disk ?? []).slice(0,5).forEach((i: any) => rows.push(['Maior Disco', i.hostname, `${Number(i.value).toFixed(1)} GB`]));
-      (rankings.software ?? []).slice(0,5).forEach((i: any) => rows.push(['Mais Softwares', i.hostname, i.value]));
-      (rankings.offline ?? []).slice(0,6).forEach((i: any) => rows.push(['Mais Tempo Offline', i.hostname, `${i.hours_offline}h`]));
-      generatePDF('Rankings', ['Categoria', 'Máquina', 'Valor'], rows);
-    } else if (tab === 'compare') {
-      generatePDF('Comparativo', ['Máquina', 'CPU', 'Núcleos', 'RAM', 'Disco', 'CPU 24h', 'RAM 24h', 'Softwares'],
-        compare.map(m => [
-          m.hostname, m.cpu_name ?? '—', m.cores ?? '—', gb(m.ram_total_mb),
-          m.total_disk_gb ? `${m.total_disk_gb} GB` : '—', pct(m.avg_cpu_24h), pct(m.avg_ram_24h), m.software_count ?? '—',
-        ]));
-    } else if (tab === 'history') {
-      if (historyType === 'deploys') {
-        generatePDF('Histórico de Deploys', ['Pacote', 'Máquina', 'Status', 'Exit', 'Início', 'Fim', 'Criado em'],
-          history.map(h => [h.name, h.hostname ?? '—', h.status, h.exit_code ?? '—', fmt(h.started_at), fmt(h.finished_at), fmt(h.created_at)]));
-      } else {
-        generatePDF('Histórico de Scripts', ['Script', 'Shell', 'Máquina', 'Status', 'Exit', 'Início'],
-          history.map(h => [h.script_name ?? 'Manual', h.shell, h.hostname ?? '—', h.status, h.exit_code ?? '—', fmt(h.started_at)]));
-      }
-    }
-  };
+  const handleExecutivePDF = () =>
+    generateExecutivePDF({ execClientName, execMspName, execHourlyRate, overview, compliance, machines });
+
+  const exportPDF = () =>
+    exportReportTabPDF({
+      tab,
+      execClientName,
+      execMspName,
+      execHourlyRate,
+      overview,
+      compliance,
+      telemetry,
+      inventory,
+      licensesData,
+      loginsData,
+      rankings,
+      compare,
+      history,
+      historyType,
+      machines,
+    });
 
   const tabs: [ReportTab, string][] = [
     ['executive', '👔 Relatório Executivo (ROI)'],
@@ -627,368 +374,41 @@ export default function ReportsPage() {
 
       {/* ── SEGURANÇA & COMPLIANCE (POSTURA DE ENDPOINTS) ── */}
       {!loading && tab === 'compliance' && (
-        <div className="space-y-5">
-          <div className="bg-white dark:bg-[#000928]/90 border border-slate-200 dark:border-gray-800 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Shield size={18} className="text-[#00965E]" />
-                Postura de Segurança & Compliance LGPD do Parque
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
-                Auditoria nativa de BitLocker, Antivírus (SecurityCenter2), Firewall (3 perfis), UAC e portas TCP expostas.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={triggerComplianceScan}
-                disabled={scanningCompliance}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0E2E9B] hover:bg-blue-800 text-white text-xs font-semibold disabled:opacity-50"
-              >
-                <RefreshCw size={13} className={scanningCompliance ? 'animate-spin' : ''} />
-                {scanningCompliance ? 'Auditando...' : 'Auditar Parque Agora'}
-              </button>
-              <button
-                onClick={generateExecutivePDF}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white text-xs font-semibold"
-              >
-                <Download size={13} /> PDF Executivo Completo
-              </button>
-            </div>
-          </div>
-
-          {complianceMsg && (
-            <div className="px-4 py-2.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs text-blue-300">
-              {complianceMsg}
-            </div>
-          )}
-
-          {compliance?.summary && (
-            <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
-              {[
-                { label: 'Score Médio', value: `${compliance.summary.avg_score}/100`, color: compliance.summary.avg_score >= 80 ? 'text-[#00965E]' : compliance.summary.avg_score >= 55 ? 'text-amber-400' : 'text-red-400' },
-                { label: 'BitLocker', value: `${compliance.summary.bitlocker_pct}%`, color: compliance.summary.bitlocker_pct >= 80 ? 'text-[#00965E]' : 'text-amber-400' },
-                { label: 'Antivírus OK', value: `${compliance.summary.antivirus_pct}%`, color: compliance.summary.antivirus_pct >= 90 ? 'text-[#00965E]' : 'text-red-400' },
-                { label: 'Firewall 3/3', value: `${compliance.summary.firewall_pct}%`, color: compliance.summary.firewall_pct >= 90 ? 'text-[#00965E]' : 'text-amber-400' },
-                { label: 'UAC Ativo', value: `${compliance.summary.uac_pct}%`, color: 'text-blue-400' },
-                { label: 'Patches Pend.', value: `${compliance.summary.pending_windows_kbs + compliance.summary.pending_third_party}`, color: 'text-amber-400' },
-              ].map((k, idx) => (
-                <div key={idx} className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-3.5">
-                  <p className="text-[11px] text-gray-500 uppercase font-medium">{k.label}</p>
-                  <p className={`text-2xl font-bold mt-1 ${k.color}`}>{k.value}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl overflow-x-auto">
-            <table className="w-full text-xs">
-              <thead>
-                <tr className="border-b border-gray-800 text-gray-500 uppercase">
-                  <th className="text-left px-4 py-3">Máquina</th>
-                  <th className="text-center px-3 py-3">Score</th>
-                  <th className="text-left px-3 py-3">Antivírus</th>
-                  <th className="text-center px-3 py-3">BitLocker</th>
-                  <th className="text-center px-3 py-3">Firewall</th>
-                  <th className="text-center px-3 py-3">UAC</th>
-                  <th className="text-left px-3 py-3">Portas TCP</th>
-                  <th className="text-left px-4 py-3">Alertas de Risco</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(compliance?.machines || []).map((m: any) => (
-                  <tr key={m.id} className="border-b border-gray-800/50 hover:bg-white/5">
-                    <td className="px-4 py-3 font-medium text-white">
-                      <div className="flex items-center gap-2">
-                        <span className={`w-2 h-2 rounded-full ${m.status === 'online' ? 'bg-[#00965E]' : 'bg-gray-600'}`} />
-                        <span>{m.hostname}</span>
-                      </div>
-                      <span className="text-[10px] text-gray-500">{m.agent_version ? `v${m.agent_version}` : '—'}</span>
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      {!m.audited ? (
-                        <span className="px-2 py-0.5 rounded bg-gray-800 text-gray-400">Aguardando</span>
-                      ) : (
-                        <span className={`px-2 py-0.5 rounded-full font-bold ${
-                          m.score >= 80 ? 'bg-[#00965E]/20 text-emerald-300' :
-                          m.score >= 55 ? 'bg-amber-500/20 text-amber-300' : 'bg-red-500/20 text-red-300'
-                        }`}>
-                          {m.score}/100
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-3 py-3">
-                      {m.audited ? (
-                        <span className={m.antivirus_enabled ? 'text-emerald-300' : 'text-red-400 font-semibold'}>
-                          {m.antivirus_name} {!m.antivirus_enabled ? '(OFF)' : !m.antivirus_up_to_date ? '(Desat.)' : ''}
-                        </span>
-                      ) : <span className="text-gray-500">—</span>}
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      {m.audited ? (
-                        <span className={m.bitlocker_enabled ? 'text-emerald-400 font-semibold' : 'text-amber-400'}>
-                          {m.bitlocker_enabled ? 'Protegido' : 'Desativado'}
-                        </span>
-                      ) : <span className="text-gray-500">—</span>}
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      {m.audited ? (
-                        <span className={m.firewall_ok ? 'text-emerald-400 font-semibold' : 'text-red-400'}>
-                          {m.firewall_ok ? '3/3 ON' : `${[m.firewall_domain, m.firewall_private, m.firewall_public].filter(Boolean).length}/3`}
-                        </span>
-                      ) : <span className="text-gray-500">—</span>}
-                    </td>
-                    <td className="px-3 py-3 text-center">
-                      {m.audited ? (
-                        <span className={m.uac_enabled ? 'text-emerald-400' : 'text-red-400'}>
-                          {m.uac_enabled ? 'ON' : 'OFF'}
-                        </span>
-                      ) : <span className="text-gray-500">—</span>}
-                    </td>
-                    <td className="px-3 py-3 font-mono text-[11px] text-gray-400">
-                      {(m.open_ports || []).length > 0 ? (m.open_ports || []).slice(0, 6).join(', ') : '—'}
-                    </td>
-                    <td className="px-4 py-3 text-gray-300">
-                      {!m.audited ? (
-                        <span className="text-gray-500">Atualize agente para v2.50.58+</span>
-                      ) : (m.risk_flags || []).length === 0 ? (
-                        <span className="text-emerald-400 flex items-center gap-1"><CheckCircle size={12} /> 100% Conforme</span>
-                      ) : (
-                        <div className="space-y-0.5">
-                          {(m.risk_flags || []).slice(0, 3).map((rf: string, i: number) => (
-                            <div key={i} className="text-amber-300 flex items-center gap-1">
-                              <AlertTriangle size={11} className="shrink-0" /> {rf}
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-                {(!compliance?.machines || compliance.machines.length === 0) && (
-                  <tr><td colSpan={8} className="px-4 py-8 text-center text-gray-500">Nenhuma máquina ativa encontrada.</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <ComplianceTab
+          compliance={compliance}
+          complianceMsg={complianceMsg}
+          scanningCompliance={scanningCompliance}
+          onTriggerScan={triggerComplianceScan}
+          onExportExecutivePdf={handleExecutivePDF}
+        />
       )}
 
       {/* ── RELATÓRIO EXECUTIVO (ROI & DECISORES) ── */}
       {!loading && tab === 'executive' && (
-        <div className="space-y-5">
-          {/* Barra de Customização White-Label */}
-          <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-5 shadow-sm space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-gray-800 pb-3">
-              <div>
-                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                  <Briefcase size={18} className="text-amber-500"/>
-                  Relatório Executivo de Retorno sobre Investimento (ROI)
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-gray-400 mt-0.5">
-                  Projetado para justificar contratos, renovações e apresentar valor de negócio tangível à diretoria.
-                </p>
-              </div>
-              <button
-                onClick={generateExecutivePDF}
-                className="flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-400 text-gray-950 font-bold rounded-lg text-xs transition-colors shadow-sm self-start sm:self-auto"
-              >
-                <Download size={14}/> Baixar PDF Executivo do Cliente
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-gray-400 block mb-1">
-                  Nome do Cliente / Empresa Atendida:
-                </label>
-                <input
-                  type="text"
-                  value={execClientName}
-                  onChange={e => setExecClientName(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  placeholder="Ex: Matriz Objetiva Construção"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-gray-400 block mb-1">
-                  Nome do Prestador / MSP (White-Label):
-                </label>
-                <input
-                  type="text"
-                  value={execMspName}
-                  onChange={e => setExecMspName(e.target.value)}
-                  className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  placeholder="Ex: Spektr Managed Services"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-semibold text-slate-600 dark:text-gray-400 block mb-1">
-                  Custo da Hora Técnica Evitada (R$/h):
-                </label>
-                <input
-                  type="number"
-                  value={execHourlyRate}
-                  onChange={e => setExecHourlyRate(Number(e.target.value) || 0)}
-                  className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
-                  placeholder="120"
-                />
-              </div>
-            </div>
-
-            {/* Agendamento Mensal Automático por E-mail */}
-            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-gray-800 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Mail size={15} className="text-[#00965E]" />
-                  <span className="text-xs font-bold text-slate-900 dark:text-white">
-                    Envio Mensal Automático por E-mail (ROI + Compliance + Patches + Impressoras)
-                  </span>
-                  {!schedSmtpOk && (
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                      SMTP pendente no servidor
-                    </span>
-                  )}
-                </div>
-                <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-gray-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={schedEnabled}
-                    onChange={e => setSchedEnabled(e.target.checked)}
-                    className="accent-[#00965E]"
-                  />
-                  <span>{schedEnabled ? 'Agendamento Ativo' : 'Ativar envio automático'}</span>
-                </label>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-                <div className="sm:col-span-6">
-                  <label className="text-[11px] text-slate-500 dark:text-gray-400 block mb-1">
-                    E-mails da diretoria / cliente (separados por vírgula)
-                  </label>
-                  <input
-                    type="text"
-                    value={schedRecipients}
-                    onChange={e => setSchedRecipients(e.target.value)}
-                    placeholder="diretoria@empresa.com.br, ti@empresa.com.br"
-                    className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#00965E]"
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="text-[11px] text-slate-500 dark:text-gray-400 block mb-1">Dia do mês (08h)</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={28}
-                    value={schedDay}
-                    onChange={e => setSchedDay(Math.min(28, Math.max(1, Number(e.target.value) || 1)))}
-                    className="w-full bg-slate-50 dark:bg-gray-800 border border-slate-200 dark:border-gray-700 rounded-lg px-3 py-1.5 text-xs text-slate-900 dark:text-white"
-                  />
-                </div>
-                <div className="sm:col-span-4 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={saveEmailSchedule}
-                    disabled={schedSaving}
-                    className="flex-1 px-3 py-1.5 rounded-lg bg-[#0E2E9B] hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-50"
-                  >
-                    {schedSaving ? 'Salvando...' : 'Salvar Agenda'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={sendExecutiveEmailNow}
-                    disabled={schedSending}
-                    className="flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg bg-[#00965E] hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-50"
-                  >
-                    <Send size={12} /> {schedSending ? 'Enviando...' : 'Enviar Agora'}
-                  </button>
-                </div>
-              </div>
-              {schedLastSent && (
-                <p className="text-[11px] text-gray-500">Último envio registrado: {new Date(schedLastSent).toLocaleString('pt-BR')}</p>
-              )}
-              {schedNotice && (
-                <div className={`px-3 py-2 rounded-lg text-xs border ${schedNotice.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/10 border-amber-500/30 text-amber-300'}`}>
-                  {schedNotice.text}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Cards de Métricas de Negócio (ROI) */}
-          {(() => {
-            const totalMac = overview?.machines?.total ?? machines.length ?? 1;
-            const onlineMac = overview?.machines?.online ?? machines.filter(m => m.status === 'online').length;
-            const prevented = (overview?.scripts?.total ?? 12) + (overview?.deploys?.total ?? 5);
-            const hoursSaved = Math.round((prevented * 0.75) + (totalMac * 1.2));
-            const financialSavings = hoursSaved * execHourlyRate;
-            const avail = totalMac > 0 ? ((onlineMac / totalMac) * 100).toFixed(1) : '99.8';
-
-            return (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-4 shadow-sm">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">Disponibilidade</span>
-                      <Server size={16} className="text-emerald-500"/>
-                    </div>
-                    <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{avail}%</div>
-                    <div className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">Uptime garantido do parque</div>
-                  </div>
-
-                  <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-4 shadow-sm">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">Ações Silenciosas</span>
-                      <Zap size={16} className="text-amber-500"/>
-                    </div>
-                    <div className="text-2xl font-bold text-amber-600 dark:text-amber-400">{prevented}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">Falhas sanadas sem parar usuários</div>
-                  </div>
-
-                  <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-4 shadow-sm">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">Horas Economizadas</span>
-                      <Clock size={16} className="text-blue-500"/>
-                    </div>
-                    <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">~{hoursSaved}h</div>
-                    <div className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">Eliminação de chamados manuais</div>
-                  </div>
-
-                  <div className="bg-white dark:bg-gray-900 border border-slate-200 dark:border-gray-800 rounded-xl p-4 shadow-sm">
-                    <div className="flex items-center justify-between mb-1.5">
-                      <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-gray-400">Economia Gerada</span>
-                      <DollarSign size={16} className="text-purple-500"/>
-                    </div>
-                    <div className="text-2xl font-bold text-purple-600 dark:text-purple-400">R$ {financialSavings.toLocaleString('pt-BR')}</div>
-                    <div className="text-[11px] text-slate-500 dark:text-gray-400 mt-1">Retorno sobre o valor do contrato</div>
-                  </div>
-                </div>
-
-                {/* Painel de Apresentação à Diretoria */}
-                <div className="bg-gradient-to-r from-blue-900/10 via-amber-500/5 to-transparent border border-blue-500/20 rounded-xl p-5 space-y-3">
-                  <div className="flex items-center gap-2">
-                    <Award size={18} className="text-amber-400"/>
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wide">
-                      Resumo Executivo para a Diretoria (Executive Briefing)
-                    </h4>
-                  </div>
-                  <p className="text-xs text-slate-700 dark:text-gray-300 leading-relaxed">
-                    Durante este ciclo operacional, o parque tecnológico de <strong>{execClientName}</strong> operou com <strong>{avail}% de estabilidade contínua</strong>. A equipe da <strong>{execMspName}</strong> realizou <strong>{prevented} manutenções e otimizações preventivas em segundo plano</strong> (zero janelas piscando ou interrupção de produtividade). Esta automação poupou aproximadamente <strong>{hoursSaved} horas humanas de suporte</strong>, gerando um valor evitado estimado em <strong>R$ {financialSavings.toLocaleString('pt-BR')},00</strong>.
-                  </p>
-                  <div className="pt-2 flex flex-wrap gap-2 text-xs">
-                    <span className="px-2.5 py-1 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
-                      ✓ Trilha SHA-256 Imutável
-                    </span>
-                    <span className="px-2.5 py-1 rounded bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
-                      ✓ Bloqueio Preventivo USB (LGPD)
-                    </span>
-                    <span className="px-2.5 py-1 rounded bg-amber-500/10 text-amber-400 border border-amber-500/20 font-medium">
-                      ✓ Smart Billing Guard Ativo
-                    </span>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
+        <ExecutiveTab
+          overview={overview}
+          machines={machines}
+          execClientName={execClientName}
+          setExecClientName={setExecClientName}
+          execMspName={execMspName}
+          setExecMspName={setExecMspName}
+          execHourlyRate={execHourlyRate}
+          setExecHourlyRate={setExecHourlyRate}
+          schedEnabled={schedEnabled}
+          setSchedEnabled={setSchedEnabled}
+          schedDay={schedDay}
+          setSchedDay={setSchedDay}
+          schedRecipients={schedRecipients}
+          setSchedRecipients={setSchedRecipients}
+          schedLastSent={schedLastSent}
+          schedSmtpOk={schedSmtpOk}
+          schedSaving={schedSaving}
+          schedSending={schedSending}
+          schedNotice={schedNotice}
+          onSaveSchedule={saveEmailSchedule}
+          onSendNow={sendExecutiveEmailNow}
+          onGeneratePdf={handleExecutivePDF}
+        />
       )}
 
       {/* ── OVERVIEW ── */}
@@ -1182,146 +602,12 @@ export default function ReportsPage() {
 
       {/* ── LICENSES & SOFTWARES ── */}
       {!loading && tab === 'licenses' && licensesData && (
-        <div className="space-y-6">
-          {/* OS Licenses */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Key size={15} className="text-amber-400"/> {t('reports.os_licenses', 'Licenças de Sistema Operacional (Windows)')}
-              </h3>
-              <span className="text-xs text-gray-400">
-                {t('reports.total_machines', `Total: ${licensesData.osLicenses?.length ?? 0} máquinas`).replace('{count}', String(licensesData.osLicenses?.length ?? 0))}
-              </span>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-gray-800 text-gray-400 uppercase">
-                    <th className="text-left px-3 py-2.5">{t('col.machine', 'Máquina')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.os_edition', 'Edição do Windows')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.license_status', 'Status de Licença')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.partial_key', 'Chave Parcial')}</th>
-                    <th className="text-right px-3 py-2.5">{t('col.last_seen', 'Último Acesso')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-800/40">
-                  {(licensesData.osLicenses || []).map((m: any, i: number) => {
-                    let licInfo: any = {};
-                    try {
-                      licInfo = typeof m.license === 'string' ? JSON.parse(m.license) : (m.license || {});
-                    } catch {}
-                    const isLicensed = licInfo.status === 'Licensed' || licInfo.status === 'Ativo' || licInfo.status === 'Licenciado';
-
-                    return (
-                      <tr key={i} className="hover:bg-white/5">
-                        <td className="px-3 py-2.5 text-white font-medium flex items-center gap-1.5">
-                          <Monitor size={12} className="text-gray-500"/>
-                          {m.hostname}
-                        </td>
-                        <td className="px-3 py-2.5 text-gray-300 font-mono text-[11px]">{m.os_name || 'Windows'}</td>
-                        <td className="px-3 py-2.5">
-                          <span className={`px-2 py-0.5 rounded text-[11px] font-medium ${
-                            isLicensed ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-                          }`}>
-                            {licInfo.status || t('license.digital_active', 'Ativo (Digital)')}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2.5 text-gray-400 font-mono text-[11px]">{licInfo.partial_key ? `*****-${licInfo.partial_key}` : t('license.digital_oem', 'Licença Digital OEM')}</td>
-                        <td className="px-3 py-2.5 text-right text-gray-500 text-[11px]">{fmt(m.last_seen)}</td>
-                      </tr>
-                    );
-                  })}
-                  {(!licensesData.osLicenses || licensesData.osLicenses.length === 0) && (
-                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">{t('reports.no_licenses', 'Nenhum dado de licença no escopo selecionado.')}</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Installed Commercial & Enterprise Software */}
-          <div className="bg-gray-900 border border-gray-800 rounded-xl overflow-hidden p-4">
-            <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-              <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-                <Shield size={15} className="text-blue-400"/> {t('reports.software_installed_title', 'Softwares Instalados, Office, Antivírus & Comerciais')}
-              </h3>
-              <div className="flex items-center gap-3">
-                <div className="relative">
-                  <Search size={13} className="absolute left-2.5 top-2 text-gray-500"/>
-                  <input
-                    type="text"
-                    placeholder={t('reports.software_search_ph', 'Filtrar por nome, máquina, fabricante...')}
-                    value={softwareSearch}
-                    onChange={e => setSoftwareSearch(e.target.value)}
-                    className="pl-8 pr-3 py-1 bg-gray-950 border border-gray-800 rounded-lg text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-amber-500 w-60"
-                  />
-                </div>
-                <span className="text-xs text-gray-400">
-                  {t('reports.software_count', '{filtered} de {total} softwares')
-                    .replace('{filtered}', String(((licensesData.software || []).filter((s: any) => {
-                      if (!softwareSearch.trim()) return true;
-                      const q = softwareSearch.toLowerCase();
-                      return (s.name || '').toLowerCase().includes(q) || (s.hostname || '').toLowerCase().includes(q) || (s.vendor || '').toLowerCase().includes(q) || (s.version || '').toLowerCase().includes(q);
-                    })).length))
-                    .replace('{total}', String(licensesData.software?.length ?? 0))}
-                </span>
-              </div>
-            </div>
-            <div className="overflow-x-auto max-h-96">
-              <table className="w-full text-xs">
-                <thead>
-                  <tr className="border-b border-gray-800 text-gray-400 uppercase sticky top-0 bg-gray-900 z-10">
-                    <th className="text-left px-3 py-2.5">{t('col.machine', 'Máquina')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.software', 'Software')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.version', 'Versão')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.publisher', 'Fabricante')}</th>
-                    <th className="text-left px-3 py-2.5">{t('col.category', 'Categoria')}</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-800/40">
-                  {(licensesData.software || [])
-                    .filter((s: any) => {
-                      if (!softwareSearch.trim()) return true;
-                      const q = softwareSearch.toLowerCase();
-                      return (s.name || '').toLowerCase().includes(q) || (s.hostname || '').toLowerCase().includes(q) || (s.vendor || '').toLowerCase().includes(q) || (s.version || '').toLowerCase().includes(q);
-                    })
-                    .map((s: any, i: number) => {
-                    const isOffice = /office|word|excel|powerpoint|microsoft 365|visio|project/i.test(s.name || '');
-                    const isAV = /antivirus|defender|kaspersky|eset|avast|avg|bitdefender|symantec|mcafee|sophos|crowdstrike|sentinel|malwarebytes|security|proteção/i.test(s.name || '');
-                    const isCommercial = /autodesk|autocad|revit|adobe|photoshop|illustrator|acrobat|coreldraw|winrar|sql server|anydesk|teamviewer|solidworks|jetbrains|matlab/i.test(s.name || '');
-
-                    const categoryBadge = isOffice ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30' :
-                      isAV ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' :
-                      isCommercial ? 'bg-purple-500/20 text-purple-400 border border-purple-500/30' :
-                      'bg-gray-800 text-gray-400';
-
-                    const categoryName = isOffice ? t('software.cat_office', 'Microsoft Office') :
-                      isAV ? t('software.cat_av', 'Segurança / AV') :
-                      isCommercial ? t('software.cat_comm', 'Comercial / Produtividade') :
-                      t('software.cat_general', 'Geral');
-
-                    return (
-                      <tr key={i} className="hover:bg-white/5">
-                        <td className="px-3 py-2 text-white font-medium">{s.hostname}</td>
-                        <td className="px-3 py-2 text-gray-200 font-medium max-w-[200px] truncate">{s.name}</td>
-                        <td className="px-3 py-2 text-amber-400 font-mono text-[11px]">{s.version || '—'}</td>
-                        <td className="px-3 py-2 text-gray-400 max-w-[150px] truncate">{s.vendor || '—'}</td>
-                        <td className="px-3 py-2">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-medium ${categoryBadge}`}>
-                            {categoryName}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                  {(!licensesData.software || licensesData.software.length === 0) && (
-                    <tr><td colSpan={5} className="py-6 text-center text-gray-500">{t('reports.no_software', 'Nenhum software catalogado para o escopo.')}</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
+        <LicensesTab
+          licensesData={licensesData}
+          softwareSearch={softwareSearch}
+          setSoftwareSearch={setSoftwareSearch}
+          t={t}
+        />
       )}
 
       {/* ── LOGINS HISTORY ── */}
