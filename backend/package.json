@@ -39,7 +39,6 @@
     "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.24.6",
     "nodemailer": "^10.6.0",
-    "openai": "^4.28.4",
     "otpauth": "^9.6.0",
     "qrcode": "^1.5.4",
     "typescript": "^5.3.3",
