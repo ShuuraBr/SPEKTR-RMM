@@ -19,7 +19,7 @@
     "axios": "^1.21.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "eslint": "^9",
+    "eslint": "^10",
     "eslint-config-next": "16.5.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.9",
